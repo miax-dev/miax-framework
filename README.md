@@ -10,7 +10,7 @@ belongs here.
 - `miax.conversation`: immutable messages, the model protocol, assistant
   composition, and provider errors. No web-framework dependency.
 - `miax.ollama`: an HTTP adapter using a caller-owned `httpx.AsyncClient`.
-- `miax.http`: optional FastAPI chat/health endpoints, validation, and error
+- `miax.http_api`: optional FastAPI chat/health endpoints, validation, and error
   mapping. The host supplies an assistant, identity, model metadata, and any
   resource lifespan. Install the `http` extra to use it.
 

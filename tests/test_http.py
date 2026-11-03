@@ -3,7 +3,7 @@ import unittest
 from fastapi.testclient import TestClient
 
 from miax.conversation import Assistant, ModelError
-from miax.http import create_chat_app
+from miax.http_api import create_chat_app
 
 
 class RecordingModel:
