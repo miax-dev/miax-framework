@@ -4,27 +4,28 @@ from miax.conversation import Assistant, Message, ModelError
 
 
 class ConversationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_supplies_instructions_and_preserves_history(self):
+    async def test_preserves_instructions_history_and_per_request_model(self):
         calls = []
 
-        class RecordingModel:
-            async def complete(self, messages):
-                calls.append(list(messages))
-                return "Reply"
+        class Provider:
+            async def complete(self, messages, *, model):
+                calls.append((list(messages), model))
+                return f"Reply from {model}"
 
         history = [Message("user", "Hello"), Message("assistant", "Hi"), Message("user", "Continue")]
-        assistant = Assistant(RecordingModel(), "Supplied instructions")
-        self.assertEqual(await assistant.reply(history), Message("assistant", "Reply"))
-        self.assertEqual(calls, [[Message("system", "Supplied instructions"), *history]])
+        assistant = Assistant(Provider(), "Supplied instructions")
+        self.assertEqual(await assistant.reply(history, model="small"), Message("assistant", "Reply from small"))
+        self.assertEqual(await assistant.reply(history, model="large"), Message("assistant", "Reply from large"))
+        self.assertEqual(calls, [([Message("system", "Supplied instructions"), *history], name) for name in ["small", "large"]])
         self.assertEqual(len(history), 3)
 
     async def test_empty_reply_is_an_error(self):
-        class EmptyModel:
-            async def complete(self, messages):
+        class EmptyProvider:
+            async def complete(self, messages, *, model):
                 return " "
 
         with self.assertRaises(ModelError) as result:
-            await Assistant(EmptyModel(), "Instructions").reply([Message("user", "Hello")])
+            await Assistant(EmptyProvider(), "Instructions").reply([Message("user", "Hello")], model="test")
         self.assertEqual(result.exception.code, "empty_response")
 
 
