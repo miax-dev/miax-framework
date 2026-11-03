@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
+import json
 
 import httpx
 
@@ -63,7 +64,7 @@ class OllamaProvider:
             models[name] = ModelInfo(name, size)
         return list(models.values())
 
-    async def complete(self, messages: Sequence[Message], *, model: str) -> str:
+    async def _validate_model(self, model: str):
         # Validate on every request: the browser's saved selection may be stale.
         # Listing/inspecting models never pulls weights or starts a cloud request.
         if _is_remote({"name": model}):
@@ -77,6 +78,8 @@ class OllamaProvider:
         capabilities = details.get("capabilities")
         if isinstance(capabilities, list) and "completion" not in capabilities:
             raise ModelError("model_not_supported", "This model does not support chat. Choose a text-generation model.", 409)
+    async def complete(self, messages: Sequence[Message], *, model: str) -> str:
+        await self._validate_model(model)
         body = await self._request("/api/chat", {
             "model": model, "messages": [asdict(message) for message in messages], "stream": False,
         })
@@ -88,3 +91,39 @@ class OllamaProvider:
         except (ValueError, KeyError, TypeError) as error:
             raise ModelError("invalid_response", "Ollama returned an unexpected response. Please try again.") from error
         return content
+
+    async def stream(self, messages: Sequence[Message], *, model: str):
+        await self._validate_model(model)
+        url = self.base_url.rstrip("/") + "/api/chat" if self.base_url else "/api/chat"
+        try:
+            async with self.client.stream("POST", url, json={
+                "model": model, "messages": [asdict(message) for message in messages], "stream": True,
+            }, timeout=120) as response:
+                if response.status_code == 404:
+                    raise ModelError("model_not_available", "This model is no longer available. Refresh the model list and choose another.", 409)
+                if response.status_code == 429:
+                    raise ModelError("provider_busy", "Ollama is busy. Please try again shortly.", 503)
+                if response.is_error:
+                    raise ModelError("provider_error", "Ollama could not complete this request. Check that it is running and try again.")
+                async for line in response.aiter_lines():
+                    if not line.strip():
+                        continue
+                    try:
+                        body = json.loads(line)
+                        message = body["message"]
+                        content = message["content"]
+                        if message.get("role") != "assistant" or not isinstance(content, str) or type(body.get("done")) is not bool:
+                            raise ValueError()
+                    except (ValueError, KeyError, TypeError):
+                        raise ModelError("invalid_response", "Ollama returned an unexpected streaming response.") from None
+                    if content:
+                        yield content
+                    if body["done"]:
+                        if body.get("done_reason", "stop") != "stop":
+                            raise ModelError("response_incomplete", "The model stopped before completing its response. Try a shorter request.")
+                        return
+                raise ModelError("response_interrupted", "The connection ended before the response completed.")
+        except httpx.TimeoutException:
+            raise ModelError("provider_timeout", "Ollama took too long to respond. Please try again.", 504) from None
+        except httpx.HTTPError:
+            raise ModelError("provider_unavailable", "The connection to Ollama was interrupted. Check that it is running.", 503) from None
