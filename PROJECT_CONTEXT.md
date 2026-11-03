@@ -11,7 +11,8 @@ Current language: Python 3.12+. `miax.conversation` stays independent of FastAPI
 the HTTP adapter is an optional `http` extra. Provider HTTP clients are owned by
 the application and closed through its lifecycle.
 
-Keep scope to the text-conversation implementation. No routers, paid providers,
+Keep scope to the text-conversation implementation. Configured OpenAI-compatible
+HTTP endpoints are supported alongside local-only Ollama. No routers, implicit paid calls,
 audio, workflow engines, persistent memory, or multi-assistant host is required.
 Add repositories or abstractions when a concrete need establishes their boundary.
 Do not add nested submodules.
@@ -36,8 +37,15 @@ The initial bootstrap commits remain preserved; no release/tag is implied.
 ## Explicit model selection
 
 `ModelProvider` supplies discovery plus generation with a model argument.
-`Assistant.reply` takes a per-request model selection. `miax.http_api` exposes
-/models and requires a model in /chat. The Ollama adapter filters cloud entries
+`Assistant.reply` takes a per-request connection ID plus model selection.
+`ModelConnection` identifies the provider independently of the model name.
+`miax.http_api` exposes per-connection discovery/status in /models and requires
+both identities in /chat. Discovery failures do not hide healthy connections.
+The host owns configuration/persistence and can atomically replace the mapping;
+an in-flight reply retains its captured provider. The Ollama adapter filters cloud entries
 and verifies installed availability/metadata before generation. Do not infer
 readiness from configuration, install/pull models, silently substitute a model,
 or add a process-wide mutable selection. Preferences are a consumer/UI concern.
+The compatible API adapter requires /models and /chat/completions, scopes keys to
+its own requests, and exposes only explicitly enabled chat IDs. Never return
+upstream error bodies or keys in public errors. No fallback or retry is automatic.

@@ -1,5 +1,6 @@
 """Optional FastAPI adapter; install miax-framework[http] to use it."""
 
+import asyncio
 from dataclasses import asdict
 from typing import Annotated, Literal
 
@@ -21,6 +22,7 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    connection_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
     model: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
     model_config = ConfigDict(extra="forbid")
     messages: list[ChatMessage] = Field(min_length=1, max_length=64)
@@ -36,6 +38,7 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     message: ChatMessage
+    connection_id: str
     model: str
 
 
@@ -43,7 +46,6 @@ def create_chat_app(
     assistant: Assistant,
     *,
     assistant_name: str,
-    provider_name: str,
     lifespan: Lifespan[FastAPI] | None = None,
 ) -> FastAPI:
     """Expose shared chat handling for an application-owned assistant.
@@ -68,17 +70,29 @@ def create_chat_app(
 
     @app.get("/health")
     async def health():
-        return {"assistant": assistant_name, "provider": provider_name}
+        return {"assistant": assistant_name}
 
     @app.get("/models")
     async def models():
-        return {"provider": provider_name, "models": [asdict(model) for model in await assistant.provider.list_models()]}
+        async def discover(connection):
+            summary = {"id": connection.id, "name": connection.name, "kind": connection.kind}
+            try:
+                found = await connection.provider.list_models()
+                return {**summary, "status": "ready" if found else "empty"}, [
+                    {**asdict(model), "connection_id": connection.id, "connection_name": connection.name, "provider": connection.kind}
+                    for model in found
+                ]
+            except ModelError as error:
+                return {**summary, "status": "error", "error": {"code": error.code, "message": str(error)}}, []
+
+        results = await asyncio.gather(*(discover(connection) for connection in list(assistant.connections.values())))
+        return {"connections": [summary for summary, _ in results], "models": [model for _, found in results for model in found]}
 
     @app.post("/chat", response_model=ChatResponse)
     async def chat(body: ChatRequest):
         reply = await assistant.reply(
-            [Message(message.role, message.content) for message in body.messages], model=body.model
+            [Message(message.role, message.content) for message in body.messages], connection_id=body.connection_id, model=body.model
         )
-        return {"message": asdict(reply), "model": body.model}
+        return {"message": asdict(reply), "connection_id": body.connection_id, "model": body.model}
 
     return app
