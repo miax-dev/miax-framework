@@ -43,6 +43,11 @@ Roscoe's Python environment. Do not add Roscoe-specific setup to this library.
 
 ## Git workflow
 
+Follow Git Flow with `master` for releases, `develop` as integration/default,
+`feature/<name>` for development, `release/<version>` for release preparation,
+and `hotfix/<name>` for released fixes. Preserve individual commits using normal
+merge commits (`--no-ff`), not squash merges. See [the full workflow](docs/git-flow.md).
+
 This repository has no submodules. When checked out as Roscoe's submodule,
 commit and push framework changes first, then commit and push the updated
 submodule reference in Roscoe. Its initial package version is `0.1.0`; it is
