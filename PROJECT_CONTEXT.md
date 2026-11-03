@@ -1,0 +1,22 @@
+# MIAX framework context
+
+Read README.md for modules, setup, tests, and packaging.
+
+Own the reusable Python functionality consumed by Roscoe: shared types and
+contracts, conversation composition, provider adapters, and common HTTP handling.
+Keep assistant-specific instructions, environment configuration, runtime assembly,
+and interface applications in the consuming repository.
+
+Current language: Python 3.12+. `miax.conversation` stays independent of FastAPI;
+the HTTP adapter is an optional `http` extra. Provider HTTP clients are owned by
+the application and closed through its lifecycle.
+
+Keep scope to the text-conversation implementation. No routers, paid providers,
+audio, workflow engines, persistent memory, or multi-assistant host is required.
+Add repositories or abstractions when a concrete need establishes their boundary.
+Do not add nested submodules.
+
+Run `python -m unittest discover -s tests -v` in an environment with this package
+and its `http` extra installed. Test the actual consuming application after
+changes to the shared API or packaging. A controlled provider is not evidence
+of real-model inference.

@@ -1,0 +1,49 @@
+# MIAX framework
+
+Reusable modular Python components for building assistants. The first slice
+contains conversation composition, a local Ollama adapter, and optional shared
+HTTP handling. Roscoe consumes this repository; no assistant identity or web UI
+belongs here.
+
+## Modules
+
+- `miax.conversation`: immutable messages, the model protocol, assistant
+  composition, and provider errors. No web-framework dependency.
+- `miax.ollama`: an HTTP adapter using a caller-owned `httpx.AsyncClient`.
+- `miax.http`: optional FastAPI chat/health endpoints, validation, and error
+  mapping. The host supplies an assistant, identity, model metadata, and any
+  resource lifespan. Install the `http` extra to use it.
+
+These are Python modules in one repository. No plugin registry, nested
+submodules, separate conversation repository, or workflow engine is introduced.
+
+## Standalone development
+
+Requires Python 3.12+. From this repository:
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -e '.[http]'
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+Tests use controlled providers and HTTP transports; they do not download or
+call a real model. The application consuming this library owns the lock of its
+resolved third-party dependencies; this package declares compatible ranges.
+
+Build a wheel without installing application code:
+
+```sh
+.venv/bin/python -m pip wheel --no-deps . --wheel-dir dist
+```
+
+For development through Roscoe, use Roscoe's `npm run setup:api` and
+`npm run test:framework`. That installs this package in editable mode into
+Roscoe's Python environment. Do not add Roscoe-specific setup to this library.
+
+## Git workflow
+
+This repository has no submodules. When checked out as Roscoe's submodule,
+commit and push framework changes first, then commit and push the updated
+submodule reference in Roscoe. Its initial package version is `0.1.0`; it is
+consumed from source and is not published to a package index.
