@@ -49,3 +49,14 @@ or add a process-wide mutable selection. Preferences are a consumer/UI concern.
 The compatible API adapter requires /models and /chat/completions, scopes keys to
 its own requests, and exposes only explicitly enabled chat IDs. Never return
 upstream error bodies or keys in public errors. No fallback or retry is automatic.
+
+
+## Streaming text
+
+Providers expose `stream` and Assistant exposes `stream_reply` as cancellable text
+iterators. Clean exhaustion alone means completion; malformed/truncated streams
+and non-stop finish reasons raise safe errors. Always close iterators on early
+exit; cancellation closes the upstream HTTP response without closing the shared
+client. Capture connection identity before scheduling work. Hosts own persistence,
+partial history policy, generation deadlines, and observation/reconnection. Keep
+complete-response contracts available; never retry/fallback automatically.
