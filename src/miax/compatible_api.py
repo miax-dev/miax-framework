@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
+import json
 
 import httpx
 
@@ -66,3 +67,58 @@ class CompatibleAPIProvider:
             return message["content"]
         except (KeyError, IndexError, TypeError, ValueError) as error:
             raise ModelError("invalid_response", "The provider returned an unexpected chat response.") from error
+
+    async def stream(self, messages: Sequence[Message], *, model: str):
+        if model not in self.models:
+            raise ModelError("model_not_available", "This model is not enabled for this connection.", 409)
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        try:
+            async with self.client.stream("POST", self.base_url.rstrip("/") + "/chat/completions", headers=headers, json={
+                "model": model, "messages": [asdict(message) for message in messages], "stream": True,
+            }, timeout=120) as response:
+                if response.status_code in {401, 403}:
+                    raise ModelError("provider_auth", "This connection needs a valid API key. Review it in Settings.", 401)
+                if response.status_code == 429:
+                    raise ModelError("provider_limit", "This provider's usage limit has been reached. Try later or choose another model.", 429)
+                if response.status_code == 404:
+                    raise ModelError("model_not_available", "This model is unavailable. Choose another model or review Settings.", 409)
+                if response.is_error:
+                    raise ModelError("provider_error", "The provider could not complete this request. Try again.")
+                data, finished = [], False
+                async for line in response.aiter_lines():
+                    if line.startswith("data:"):
+                        data.append(line[5:].lstrip(" "))
+                    elif not line and data:
+                        event, data = "\n".join(data), []
+                        if event == "[DONE]":
+                            if not finished:
+                                raise ModelError("response_interrupted", "The provider ended before completing its response.")
+                            return
+                        try:
+                            body = json.loads(event)
+                            choices = body["choices"]
+                            if not isinstance(choices, list):
+                                raise ValueError()
+                            if not choices:  # Optional usage-only event.
+                                continue
+                            choice = choices[0]
+                            delta = choice["delta"]
+                            content = delta.get("content")
+                            if choice.get("index", 0) != 0 or delta.get("tool_calls") or (content is not None and not isinstance(content, str)):
+                                raise ValueError()
+                            if finished and content:
+                                raise ValueError()
+                            reason = choice.get("finish_reason")
+                        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+                            raise ModelError("invalid_response", "The provider returned an unexpected streaming response.") from None
+                        if content:
+                            yield content
+                        if reason is not None:
+                            if reason != "stop":
+                                raise ModelError("response_incomplete", "The provider stopped before completing its response. Try a shorter request.")
+                            finished = True
+                raise ModelError("response_interrupted", "The connection ended before the response completed.")
+        except httpx.TimeoutException:
+            raise ModelError("provider_timeout", "The provider took too long to respond. Try again.", 504) from None
+        except httpx.HTTPError:
+            raise ModelError("provider_unavailable", "The connection to this provider was interrupted. Review it in Settings.", 503) from None

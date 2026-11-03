@@ -11,8 +11,8 @@ belongs here.
   protocol, assistant composition, and provider errors. No web-framework dependency.
 - `miax.ollama`: `OllamaProvider`, using a caller-owned `httpx.AsyncClient`.
   Discovers installed models with names/disk sizes, rejects remote-backed entries,
-  and validates each selected model before requesting a complete response.
-- `miax.compatible_api`: enabled-model discovery and non-streaming text chat
+  and validates each selected model before requesting a complete or streamed response.
+- `miax.compatible_api`: enabled-model discovery and complete/streamed text chat
   through a caller-configured OpenAI-compatible HTTP endpoint. Keys are scoped
   to that adapter's requests and excluded from its representation. Safe errors
   distinguish authentication, usage limits, and unavailable providers/models.
@@ -93,3 +93,22 @@ This repository has no submodules. When checked out as Roscoe's submodule,
 commit and push framework changes first, then commit and push the updated
 submodule reference in Roscoe. Its initial package version is `0.1.0`; it is
 consumed from source and is not published to a package index.
+
+
+## Streaming contract
+
+`provider.stream(messages, model=...)` and
+`assistant.stream_reply(history, connection_id=..., model=...)` yield text deltas.
+Clean exhaustion means completion; errors (including missing completion markers
+or length stops) raise safe `ModelError`s. Hosts must use `contextlib.aclosing`
+and cancel/close the iterator on Stop, timeout, or early exit. Cancellation closes
+the caller-owned HTTP response; it does not close the shared client. Selection is
+captured when `stream_reply` is called, before background task scheduling.
+
+Ollama streams NDJSON with its existing installed-local-model guards. Compatible
+APIs stream SSE text deltas and require a `stop` finish followed by `[DONE]`.
+Neither protocol supplies acknowledged cancellation; socket closure cannot
+guarantee immediate remote compute termination or reversal of charges. Persistence,
+observer reconnection, deadlines, output limits, and partial-turn context policy
+belong to the host. Existing `complete`, `reply`, and HTTP `/chat` remain available.
+No automatic retry or non-streaming fallback is performed.
