@@ -1,0 +1,19 @@
+# MIAX framework working agreements
+
+Read PROJECT_CONTEXT.md, README.md, and docs/git-flow.md before changing this
+repository.
+
+- Follow Git Flow: `master` for releases, `develop` for integration/default, and
+  `feature/<name>` from `develop` for normal work. Do not use `main`.
+- Prepare releases on `release/<version>`; start released hotfixes on
+  `hotfix/<name>` from `master`. Do not create releases/tags as part of ordinary
+  development.
+- Preserve commits with normal merge commits (`git merge --no-ff`). Do not squash
+  merge, rebase shared history, or force-push.
+- A Roscoe submodule checkout can be detached. Fetch and create the appropriate
+  feature branch before making framework changes; preserve any local work.
+- Test, commit, and push framework changes before updating the parent assistant's
+  pinned reference. Never stage framework source as ordinary parent files.
+- Keep reusable functionality independent of Roscoe's identity/configuration.
+  Run relevant framework tests; API changes also need consuming-app validation.
+- Do not install global Git tools/hooks or change machine-wide Git settings.
