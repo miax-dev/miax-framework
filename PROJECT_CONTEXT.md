@@ -20,3 +20,14 @@ Run `python -m unittest discover -s tests -v` in an environment with this packag
 and its `http` extra installed. Test the actual consuming application after
 changes to the shared API or packaging. A controlled provider is not evidence
 of real-model inference.
+
+
+## Git workflow
+
+Use `master` for the release line and `develop` for integration and the GitHub
+default branch. Normal work starts on `feature/<name>` from `develop`; release
+preparation uses `release/<version>`, and released hotfixes use `hotfix/<name>`
+from `master`. Preserve individual commits with normal merge commits (`--no-ff`),
+not squash merges. Do not rewrite shared history or force-push. Read
+AGENTS.md and docs/git-flow.md for the full lifecycle and submodule coordination.
+The initial bootstrap commits remain preserved; no release/tag is implied.
