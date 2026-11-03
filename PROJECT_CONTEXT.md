@@ -31,3 +31,13 @@ from `master`. Preserve individual commits with normal merge commits (`--no-ff`)
 not squash merges. Do not rewrite shared history or force-push. Read
 AGENTS.md and docs/git-flow.md for the full lifecycle and submodule coordination.
 The initial bootstrap commits remain preserved; no release/tag is implied.
+
+
+## Explicit model selection
+
+`ModelProvider` supplies discovery plus generation with a model argument.
+`Assistant.reply` takes a per-request model selection. `miax.http_api` exposes
+/models and requires a model in /chat. The Ollama adapter filters cloud entries
+and verifies installed availability/metadata before generation. Do not infer
+readiness from configuration, install/pull models, silently substitute a model,
+or add a process-wide mutable selection. Preferences are a consumer/UI concern.

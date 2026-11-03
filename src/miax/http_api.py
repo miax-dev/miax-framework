@@ -21,6 +21,7 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    model: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
     model_config = ConfigDict(extra="forbid")
     messages: list[ChatMessage] = Field(min_length=1, max_length=64)
 
@@ -42,7 +43,6 @@ def create_chat_app(
     assistant: Assistant,
     *,
     assistant_name: str,
-    model_name: str,
     provider_name: str,
     lifespan: Lifespan[FastAPI] | None = None,
 ) -> FastAPI:
@@ -63,19 +63,22 @@ def create_chat_app(
     async def validation_error(_request: Request, _error: RequestValidationError):
         return JSONResponse(status_code=422, content={"error": {
             "code": "invalid_messages",
-            "message": "Send a non-empty message (up to 16,000 characters). If the conversation is full, start a new chat."
+            "message": "Choose a model and send a non-empty message (up to 16,000 characters). If the conversation is full, start a new chat."
         }})
 
     @app.get("/health")
     async def health():
-        return {"assistant": assistant_name, "provider": provider_name,
-                "model": model_name or None, "configured": bool(model_name)}
+        return {"assistant": assistant_name, "provider": provider_name}
+
+    @app.get("/models")
+    async def models():
+        return {"provider": provider_name, "models": [asdict(model) for model in await assistant.provider.list_models()]}
 
     @app.post("/chat", response_model=ChatResponse)
     async def chat(body: ChatRequest):
         reply = await assistant.reply(
-            [Message(message.role, message.content) for message in body.messages]
+            [Message(message.role, message.content) for message in body.messages], model=body.model
         )
-        return {"message": asdict(reply), "model": model_name}
+        return {"message": asdict(reply), "model": body.model}
 
     return app
