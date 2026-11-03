@@ -7,15 +7,36 @@ belongs here.
 
 ## Modules
 
-- `miax.conversation`: immutable messages, the model protocol, assistant
-  composition, and provider errors. No web-framework dependency.
-- `miax.ollama`: an HTTP adapter using a caller-owned `httpx.AsyncClient`.
-- `miax.http`: optional FastAPI chat/health endpoints, validation, and error
-  mapping. The host supplies an assistant, identity, model metadata, and any
+- `miax.conversation`: immutable messages, installed-model metadata, the provider
+  protocol, assistant composition, and provider errors. No web-framework dependency.
+- `miax.ollama`: `OllamaProvider`, using a caller-owned `httpx.AsyncClient`.
+  Discovers installed models with names/disk sizes, rejects remote-backed entries,
+  and validates each selected model before requesting a complete response.
+- `miax.http_api`: optional FastAPI chat/models/health endpoints, validation, and error
+  mapping. The host supplies an assistant, identity, provider label, and any
   resource lifespan. Install the `http` extra to use it.
 
 These are Python modules in one repository. No plugin registry, nested
 submodules, separate conversation repository, or workflow engine is introduced.
+
+## Conversation and HTTP contract
+
+The application constructs `Assistant(provider, instructions)`. A provider
+implements `list_models()` and `complete(messages, model=...)`. Every
+`assistant.reply(history, model=...)` supplies its selection explicitly; no
+process-wide mutable model setting, router, or automatic fallback is introduced.
+
+- `GET /health`: application identity/provider label, not model readiness.
+- `GET /models`: installed local names and `size_bytes`; an empty list is a valid
+  response, while an unreachable service returns a structured provider error.
+- `POST /chat`: `{ "model": "installed-name", "messages": [...] }`; response
+  contains the assistant message and the selected model name.
+
+The Ollama adapter checks `/api/tags` before each generation and inspects the
+selected `/api/show` metadata to reject cloud aliases. It never pulls a missing
+model. Catalog and inspection calls time out after 3 seconds; generation after
+120 seconds. Missing, stale, cloud, or non-generation models fail clearly rather
+than changing the model. Browser preferences and UI belong to the consumer.
 
 ## Standalone development
 
