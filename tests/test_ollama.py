@@ -1,59 +1,137 @@
+import json
 import unittest
 
 import httpx
 
-from miax.conversation import Message, ModelError
-from miax.ollama import OllamaModel
+from miax.conversation import Message, ModelError, ModelInfo
+from miax.ollama import OllamaProvider
 
 
 class OllamaTests(unittest.IsolatedAsyncioTestCase):
-    async def test_uses_configured_model_full_history_and_complete_response(self):
-        import json
+    async def test_catalog_returns_sizes_and_filters_cloud_tags_and_aliases(self):
+        entries = [
+            {"name": "small", "size": 100}, {"name": "large", "size": 200},
+            {"name": "remote:cloud", "size": 0}, {"name": "remote:large-cloud", "size": 0},
+            {"name": "alias", "size": 1, "remote_model": "remote"},
+            {"name": "other", "size": 1, "remote_host": "https://example.com"},
+        ]
+        async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"models": entries}))) as client:
+            self.assertEqual(await OllamaProvider(client).list_models(), [ModelInfo("small", 100), ModelInfo("large", 200)])
 
+    async def test_switching_models_and_forwarding_full_history(self):
+        calls = []
         history = [Message("system", "Be helpful"), Message("user", "Hello")]
 
         def handler(request):
-            self.assertEqual(request.url.path, "/api/chat")
-            self.assertEqual(json.loads(request.content), {
-                "model": "local-test",
-                "messages": [{"role": message.role, "content": message.content} for message in history],
-                "stream": False,
-            })
-            return httpx.Response(200, json={"message": {"role": "assistant", "content": "Hello back"}})
+            calls.append(request.url.path)
+            if request.url.path == "/api/tags":
+                return httpx.Response(200, json={"models": [{"name": name, "size": 100} for name in ["small", "large"]]})
+            if request.url.path == "/api/show":
+                return httpx.Response(200, json={"capabilities": ["completion"]})
+            body = json.loads(request.content)
+            self.assertEqual(body["messages"], [{"role": message.role, "content": message.content} for message in history])
+            self.assertFalse(body["stream"])
+            return httpx.Response(200, json={"message": {"role": "assistant", "content": body["model"]}})
 
         async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(handler)) as client:
-            self.assertEqual(await OllamaModel(client, "local-test").complete(history), "Hello back")
+            provider = OllamaProvider(client)
+            self.assertEqual(await provider.complete(history, model="small"), "small")
+            self.assertEqual(await provider.complete(history, model="large"), "large")
+        self.assertEqual(calls, ["/api/tags", "/api/show", "/api/chat"] * 2)
 
-    async def test_provider_failures_are_reported_without_upstream_details(self):
-        cases = [(404, "model_not_found", 503), (429, "model_busy", 503), (500, "model_failed", 502)]
-        for upstream_status, code, api_status in cases:
-            with self.subTest(status=upstream_status):
-                transport = httpx.MockTransport(lambda request: httpx.Response(upstream_status, text="private upstream details"))
-                async with httpx.AsyncClient(base_url="http://localhost", transport=transport) as client:
+    async def test_missing_and_cloud_models_never_reach_generation(self):
+        for selected, entries, details in [
+            ("missing", [], {}), ("test:cloud", [], {}),
+            ("alias", [{"name": "alias", "size": 100}], {"remote_host": "https://example.com"}),
+            ("alias", [{"name": "alias", "size": 100}], {"remote_model": "cloud"}),
+        ]:
+            paths = []
+
+            def handler(request):
+                paths.append(request.url.path)
+                return httpx.Response(200, json={"models": entries} if request.url.path == "/api/tags" else details)
+
+            with self.subTest(model=selected):
+                async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(handler)) as client:
                     with self.assertRaises(ModelError) as result:
-                        await OllamaModel(client, "test").complete([Message("user", "Hello")])
-                self.assertEqual(result.exception.code, code)
-                self.assertEqual(result.exception.status, api_status)
-                self.assertNotIn("private upstream", str(result.exception))
+                        await OllamaProvider(client).complete([Message("user", "Hello")], model=selected)
+                self.assertEqual(result.exception.code, "model_not_available")
+                self.assertNotIn("/api/chat", paths)
 
-    async def test_malformed_responses_are_errors(self):
-        for body in [{}, {"message": {"role": "assistant", "content": 5}}, {"message": None}, {"message": {"role": "user", "content": "wrong role"}}]:
+    async def test_removed_model_is_rejected_on_next_request(self):
+        entries = [{"name": "test", "size": 100}]
+        generations = []
+
+        def handler(request):
+            if request.url.path == "/api/tags":
+                return httpx.Response(200, json={"models": entries})
+            if request.url.path == "/api/show":
+                return httpx.Response(200, json={"capabilities": ["completion"]})
+            generations.append(request)
+            return httpx.Response(200, json={"message": {"role": "assistant", "content": "Reply"}})
+
+        async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(handler)) as client:
+            provider = OllamaProvider(client)
+            await provider.complete([Message("user", "Hello")], model="test")
+            entries.clear()
+            with self.assertRaises(ModelError):
+                await provider.complete([Message("user", "Again")], model="test")
+        self.assertEqual(len(generations), 1)
+
+    async def test_invalid_model_catalogs_fail_clearly(self):
+        for body in [{}, [], {"models": None}, {"models": [None]}, {"models": [{"name": "test", "size": -1}]}, {"models": [{"name": "test", "size": True}]}]:
             with self.subTest(body=body):
                 async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(lambda request: httpx.Response(200, json=body))) as client:
                     with self.assertRaises(ModelError) as result:
-                        await OllamaModel(client, "test").complete([Message("user", "Hello")])
+                        await OllamaProvider(client).list_models()
                     self.assertEqual(result.exception.code, "invalid_response")
 
-    async def test_connection_and_timeout_errors(self):
-        for error_type, code in [(httpx.ConnectError, "model_unavailable"), (httpx.ReadTimeout, "model_timeout")]:
+    async def test_provider_failures_are_safe_and_distinguishable(self):
+        for error_type, code in [(httpx.ConnectError, "provider_unavailable"), (httpx.ReadTimeout, "provider_timeout")]:
             def handler(request):
-                raise error_type("test transport failure", request=request)
+                raise error_type("private transport detail", request=request)
 
-            with self.subTest(error=code):
+            with self.subTest(code=code):
                 async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(handler)) as client:
                     with self.assertRaises(ModelError) as result:
-                        await OllamaModel(client, "test").complete([Message("user", "Hello")])
-                self.assertEqual(result.exception.code, code)
+                        await OllamaProvider(client).list_models()
+                    self.assertEqual(result.exception.code, code)
+                    self.assertNotIn("private transport detail", str(result.exception))
+        for status, code in [(429, "provider_busy"), (500, "provider_error")]:
+            with self.subTest(status=status):
+                async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(lambda request: httpx.Response(status, text="private upstream detail"))) as client:
+                    with self.assertRaises(ModelError) as result:
+                        await OllamaProvider(client).list_models()
+                    self.assertEqual(result.exception.code, code)
+                    self.assertNotIn("private upstream detail", str(result.exception))
+
+    async def test_embedding_model_does_not_reach_generation(self):
+        paths = []
+
+        def handler(request):
+            paths.append(request.url.path)
+            return httpx.Response(200, json={"models": [{"name": "embed", "size": 100}]} if request.url.path == "/api/tags" else {"capabilities": ["embedding"]})
+
+        async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(handler)) as client:
+            with self.assertRaises(ModelError) as result:
+                await OllamaProvider(client).complete([Message("user", "Hello")], model="embed")
+        self.assertEqual(result.exception.code, "model_not_supported")
+        self.assertNotIn("/api/chat", paths)
+
+    async def test_bad_generation_and_disappearance_after_discovery(self):
+        for status, body, code in [(200, {}, "invalid_response"), (200, {"message": {"role": "user", "content": "bad"}}, "invalid_response"), (404, {}, "model_not_available")]:
+            def handler(request):
+                if request.url.path == "/api/tags":
+                    return httpx.Response(200, json={"models": [{"name": "test", "size": 100}]})
+                if request.url.path == "/api/show":
+                    return httpx.Response(200, json={"capabilities": ["completion"]})
+                return httpx.Response(status, json=body)
+
+            with self.subTest(code=code):
+                async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(handler)) as client:
+                    with self.assertRaises(ModelError) as result:
+                        await OllamaProvider(client).complete([Message("user", "Hello")], model="test")
+                    self.assertEqual(result.exception.code, code)
 
 
 if __name__ == "__main__":
