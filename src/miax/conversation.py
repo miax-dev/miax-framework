@@ -14,7 +14,7 @@ class Message:
 @dataclass(frozen=True)
 class ModelInfo:
     name: str
-    size_bytes: int
+    size_bytes: int | None = None
 
 
 class ModelError(Exception):
@@ -32,12 +32,25 @@ class ModelProvider(Protocol):
 
 
 @dataclass(frozen=True)
-class Assistant:
+class ModelConnection:
+    id: str
+    name: str
+    kind: str
     provider: ModelProvider
+
+
+@dataclass
+class Assistant:
+    connections: dict[str, ModelConnection]
     instructions: str
 
-    async def reply(self, history: Sequence[Message], *, model: str) -> Message:
-        content = await self.provider.complete(
+    async def reply(self, history: Sequence[Message], *, connection_id: str, model: str) -> Message:
+        # Capture the connection before awaiting: configuration can change while
+        # another request is in flight, but its selected provider must not.
+        connection = self.connections.get(connection_id)
+        if connection is None:
+            raise ModelError("connection_not_available", "This connection is no longer available. Choose another model.", 409)
+        content = await connection.provider.complete(
             [Message("system", self.instructions), *history], model=model
         )
         if not isinstance(content, str) or not content.strip():

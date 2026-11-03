@@ -16,13 +16,15 @@ def _is_remote(details: dict) -> bool:
 @dataclass(frozen=True)
 class OllamaProvider:
     client: httpx.AsyncClient
+    base_url: str = ""
 
     async def _request(self, path: str, payload: dict | None = None) -> dict:
+        url = self.base_url.rstrip("/") + path if self.base_url else path
         try:
             if payload is None:
-                response = await self.client.get(path, timeout=3)
+                response = await self.client.get(url, timeout=3)
             else:
-                response = await self.client.post(path, json=payload, timeout=120 if path == "/api/chat" else 3)
+                response = await self.client.post(url, json=payload, timeout=120 if path == "/api/chat" else 3)
         except httpx.TimeoutException as error:
             raise ModelError("provider_timeout", "Ollama took too long to respond. Please try again.", 504) from error
         except httpx.RequestError as error:
@@ -51,6 +53,9 @@ class OllamaProvider:
             if not isinstance(entry, dict):
                 raise ModelError("invalid_response", "Ollama returned an unexpected model list. Please try again.")
             if _is_remote(entry):
+                continue
+            capabilities = entry.get("capabilities")
+            if isinstance(capabilities, list) and "completion" not in capabilities:
                 continue
             name, size = entry.get("name"), entry.get("size")
             if not isinstance(name, str) or not name.strip() or len(name) > 256 or type(size) is not int or size < 0:

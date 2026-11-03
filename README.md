@@ -1,19 +1,23 @@
 # MIAX framework
 
 Reusable modular Python components for building assistants. The first slice
-contains conversation composition, a local Ollama adapter, and optional shared
+contains conversation composition, local Ollama and compatible API adapters, and optional shared
 HTTP handling. Roscoe consumes this repository; no assistant identity or web UI
 belongs here.
 
 ## Modules
 
-- `miax.conversation`: immutable messages, installed-model metadata, the provider
+- `miax.conversation`: immutable messages and model/connection metadata, the provider
   protocol, assistant composition, and provider errors. No web-framework dependency.
 - `miax.ollama`: `OllamaProvider`, using a caller-owned `httpx.AsyncClient`.
   Discovers installed models with names/disk sizes, rejects remote-backed entries,
   and validates each selected model before requesting a complete response.
+- `miax.compatible_api`: enabled-model discovery and non-streaming text chat
+  through a caller-configured OpenAI-compatible HTTP endpoint. Keys are scoped
+  to that adapter's requests and excluded from its representation. Safe errors
+  distinguish authentication, usage limits, and unavailable providers/models.
 - `miax.http_api`: optional FastAPI chat/models/health endpoints, validation, and error
-  mapping. The host supplies an assistant, identity, provider label, and any
+  mapping. The host supplies an assistant, identity, and any
   resource lifespan. Install the `http` extra to use it.
 
 These are Python modules in one repository. No plugin registry, nested
@@ -21,22 +25,38 @@ submodules, separate conversation repository, or workflow engine is introduced.
 
 ## Conversation and HTTP contract
 
-The application constructs `Assistant(provider, instructions)`. A provider
+The application constructs `Assistant(connections, instructions)`, where each
+`ModelConnection(id, name, kind, provider)` has stable application-owned identity. A provider
 implements `list_models()` and `complete(messages, model=...)`. Every
-`assistant.reply(history, model=...)` supplies its selection explicitly; no
+`assistant.reply(history, connection_id=..., model=...)` supplies its selection explicitly; no
 process-wide mutable model setting, router, or automatic fallback is introduced.
 
-- `GET /health`: application identity/provider label, not model readiness.
-- `GET /models`: installed local names and `size_bytes`; an empty list is a valid
-  response, while an unreachable service returns a structured provider error.
-- `POST /chat`: `{ "model": "installed-name", "messages": [...] }`; response
-  contains the assistant message and the selected model name.
+- `GET /health`: application identity, not model readiness.
+- `GET /models`: `{connections: [...], models: [...]}`. Connection summaries
+  include ready/empty/error status and safe errors. Models include `name`,
+  nullable `size_bytes`, `connection_id`, `connection_name`, and provider kind.
+  Discovery runs concurrently and isolates connection failures.
+- `POST /chat`: `{ "connection_id": "local", "model": "installed-name", "messages": [...] }`;
+  response contains the assistant message and the connection/model selection.
+
+The same model name can exist on several connections; it is never a global key.
+The application may replace the connection mapping after saving settings. Each
+reply captures its provider before awaiting generation, so an in-flight turn
+keeps its original target. Removed connections fail without fallback. Configuration
+storage, credential entry, and enabled-model decisions belong to the host.
 
 The Ollama adapter checks `/api/tags` before each generation and inspects the
 selected `/api/show` metadata to reject cloud aliases. It never pulls a missing
 model. Catalog and inspection calls time out after 3 seconds; generation after
 120 seconds. Missing, stale, cloud, or non-generation models fail clearly rather
 than changing the model. Browser preferences and UI belong to the consumer.
+
+The compatible API adapter expects `GET /models` with `data[].id` and
+`POST /chat/completions` with `choices[0].message.content`. It exposes only
+caller-enabled IDs present in the catalog; catalog capabilities are not guessed.
+The caller supplies an API base URL and optional key plus a shared HTTP client.
+Catalog requests time out after 5 seconds; generation after 120 seconds. It does
+not implement native provider APIs, automatic retries, routing, or paid fallback.
 
 ## Standalone development
 
