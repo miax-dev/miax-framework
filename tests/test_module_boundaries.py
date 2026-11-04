@@ -12,6 +12,7 @@ class ModuleBoundaryTests(unittest.TestCase):
     def test_core_imports_do_not_load_http_or_provider_implementations(self):
         subprocess.run([sys.executable, '-c', '''
 import sys
+from miax.assistant import AssistantRuntime
 from miax.conversation import ConversationRunner
 from miax.messages import Message
 from miax.models import ModelInfo
