@@ -2,7 +2,10 @@ import unittest
 
 from fastapi.testclient import TestClient
 
-from miax.conversation import Assistant, ModelConnection, ModelError, ModelInfo
+from miax.conversation import ConversationRunner
+from miax.providers.base import ModelConnection
+from miax.providers.errors import ProviderError
+from miax.models import ModelInfo
 from miax.http_api import create_chat_app
 
 
@@ -23,7 +26,7 @@ class HttpTests(unittest.TestCase):
     def setUp(self):
         self.local = RecordingProvider()
         self.api = RecordingProvider("API")
-        self.assistant = Assistant({
+        self.assistant = ConversationRunner({
             "local": ModelConnection("local", "My laptop", "ollama", self.local),
             "api": ModelConnection("api", "My provider", "compatible-api", self.api),
         }, "Test instructions")
@@ -60,7 +63,7 @@ class HttpTests(unittest.TestCase):
     def test_unavailable_connection_does_not_hide_healthy_models(self):
         class Unavailable(RecordingProvider):
             async def list_models(self):
-                raise ModelError("provider_unavailable", "Unavailable", 503)
+                raise ProviderError("provider_unavailable", "Unavailable", 503)
 
         self.assistant.connections = {**self.assistant.connections, "offline": ModelConnection("offline", "Offline", "ollama", Unavailable())}
         response = self.client.get("/models")
