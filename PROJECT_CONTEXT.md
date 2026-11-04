@@ -11,9 +11,9 @@ Current language: Python 3.12+. `miax.conversation` stays independent of FastAPI
 the HTTP adapter is an optional `http` extra. Provider HTTP clients are owned by
 the application and closed through its lifecycle.
 
-Keep scope to the text-conversation implementation. Configured OpenAI-compatible
+The current implementation includes text conversation. Configured OpenAI-compatible
 HTTP endpoints are supported alongside local-only Ollama. No routers, implicit paid calls,
-audio, workflow engines, persistent memory, or multi-assistant host is required.
+workflow engines, or multi-assistant host is required.
 Add repositories or abstractions when a concrete need establishes their boundary.
 Do not add nested submodules.
 
@@ -21,6 +21,18 @@ Run `python -m unittest discover -s tests -v` in an environment with this packag
 and its `http` extra installed. Test the actual consuming application after
 changes to the shared API or packaging. A controlled provider is not evidence
 of real-model inference.
+
+## Approved speech and audio architecture
+
+Before speech or audio work, read [the accepted architecture](docs/speech-and-audio.md).
+It separates Speech Transcriber, Speech Synthesizer, Audio subsystem, and the
+future Voice Interaction Engine. Use speech for language capabilities, audio for
+signal handling, and sound for effects. The audio subsystem must provide a portable
+processing baseline; device/browser enhancements can supplement it through an explicit
+processing configuration. Dictation comes first, independent read-aloud follows,
+and live conversation remains a later feature. These are planned capabilities,
+not implemented APIs. Discuss and agree proposed boundary or terminology changes
+before replacing them; update the architecture record with an agreed replacement.
 
 
 ## Git workflow
