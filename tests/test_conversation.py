@@ -1,7 +1,10 @@
 import asyncio
 import unittest
 
-from miax.conversation import Assistant, Message, ModelConnection, ModelError
+from miax.conversation import ConversationRunner
+from miax.messages import Message
+from miax.providers.base import ModelConnection
+from miax.providers.errors import ProviderError
 
 
 class ConversationTests(unittest.IsolatedAsyncioTestCase):
@@ -14,7 +17,7 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
                 return f"Reply from {model}"
 
         history = [Message("user", "Hello"), Message("assistant", "Hi"), Message("user", "Continue")]
-        assistant = Assistant({"local": ModelConnection("local", "Local", "controlled", Provider())}, "Supplied instructions")
+        assistant = ConversationRunner({"local": ModelConnection("local", "Local", "controlled", Provider())}, "Supplied instructions")
         self.assertEqual(await assistant.reply(history, connection_id="local", model="small"), Message("assistant", "Reply from small"))
         self.assertEqual(await assistant.reply(history, connection_id="local", model="large"), Message("assistant", "Reply from large"))
         self.assertEqual(calls, [([Message("system", "Supplied instructions"), *history], name) for name in ["small", "large"]])
@@ -25,8 +28,8 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
             async def complete(self, messages, *, model):
                 return " "
 
-        with self.assertRaises(ModelError) as result:
-            await Assistant({"local": ModelConnection("local", "Local", "controlled", EmptyProvider())}, "Instructions").reply([Message("user", "Hello")], connection_id="local", model="test")
+        with self.assertRaises(ProviderError) as result:
+            await ConversationRunner({"local": ModelConnection("local", "Local", "controlled", EmptyProvider())}, "Instructions").reply([Message("user", "Hello")], connection_id="local", model="test")
         self.assertEqual(result.exception.code, "empty_response")
 
     async def test_inflight_reply_keeps_its_connection_after_settings_change(self):
@@ -38,13 +41,13 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
                 await finish.wait()
                 return "Original connection reply"
 
-        assistant = Assistant({"local": ModelConnection("local", "Local", "controlled", WaitingProvider())}, "Instructions")
+        assistant = ConversationRunner({"local": ModelConnection("local", "Local", "controlled", WaitingProvider())}, "Instructions")
         reply = asyncio.create_task(assistant.reply([Message("user", "Hello")], connection_id="local", model="test"))
         await asyncio.wait_for(started.wait(), timeout=1)
         assistant.connections = {}
         finish.set()
         self.assertEqual(await reply, Message("assistant", "Original connection reply"))
-        with self.assertRaises(ModelError):
+        with self.assertRaises(ProviderError):
             await assistant.reply([Message("user", "Next turn")], connection_id="local", model="test")
 
 

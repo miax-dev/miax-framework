@@ -10,7 +10,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from starlette.types import Lifespan
 
-from .conversation import Assistant, Message, ModelError
+from .conversation import ConversationRunner
+from .messages import Message
+from .providers.errors import ProviderError
+from .http_status import error_status
 
 Content = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16000)]
 
@@ -43,7 +46,7 @@ class ChatResponse(BaseModel):
 
 
 def create_chat_app(
-    assistant: Assistant,
+    assistant: ConversationRunner,
     *,
     assistant_name: str,
     lifespan: Lifespan[FastAPI] | None = None,
@@ -55,9 +58,9 @@ def create_chat_app(
     """
     app = FastAPI(title=assistant_name, lifespan=lifespan)
 
-    @app.exception_handler(ModelError)
-    async def model_error(_request: Request, error: ModelError):
-        return JSONResponse(status_code=error.status, content={
+    @app.exception_handler(ProviderError)
+    async def model_error(_request: Request, error: ProviderError):
+        return JSONResponse(status_code=error_status(error), content={
             "error": {"code": error.code, "message": str(error)}
         })
 
@@ -65,7 +68,7 @@ def create_chat_app(
     async def validation_error(_request: Request, _error: RequestValidationError):
         return JSONResponse(status_code=422, content={"error": {
             "code": "invalid_messages",
-            "message": "Choose a model and send a non-empty message (up to 16,000 characters). If the conversation is full, start a new chat."
+            "message": "Invalid chat request. Supply a connection, model, and non-empty messages within the conversation limits."
         }})
 
     @app.get("/health")
@@ -82,7 +85,7 @@ def create_chat_app(
                     {**asdict(model), "connection_id": connection.id, "connection_name": connection.name, "provider": connection.kind}
                     for model in found
                 ]
-            except ModelError as error:
+            except ProviderError as error:
                 return {**summary, "status": "error", "error": {"code": error.code, "message": str(error)}}, []
 
         results = await asyncio.gather(*(discover(connection) for connection in list(assistant.connections.values())))
