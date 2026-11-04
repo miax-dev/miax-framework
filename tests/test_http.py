@@ -63,7 +63,7 @@ class HttpTests(unittest.TestCase):
     def test_unavailable_connection_does_not_hide_healthy_models(self):
         class Unavailable(RecordingProvider):
             async def list_models(self):
-                raise ProviderError("provider_unavailable", "Unavailable", 503)
+                raise ProviderError("provider_unavailable", "Unavailable")
 
         self.assistant.connections = {**self.assistant.connections, "offline": ModelConnection("offline", "Offline", "ollama", Unavailable())}
         response = self.client.get("/models")
