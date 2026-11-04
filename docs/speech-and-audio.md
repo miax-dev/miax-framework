@@ -1,10 +1,10 @@
 # Speech and audio architecture
 
-Status: accepted architecture; implementation pending.
+Status: accepted architecture; initial dictation components implemented.
 
-This record defines the boundaries for speech and audio work. It does not claim
-that these capabilities exist yet. Build working components as each feature
-needs them; the record preserves the design without empty runtime scaffolding.
+Audio preparation and local transcription are implemented. Synthesis,
+reference-based echo cancellation and live interaction remain future capabilities.
+Build working components as each feature needs them, without empty runtime scaffolding.
 
 ## Terminology and responsibilities
 
