@@ -58,6 +58,19 @@ The caller supplies an API base URL and optional key plus a shared HTTP client.
 Catalog requests time out after 5 seconds; generation after 120 seconds. It does
 not implement native provider APIs, automatic retries, routing, or paid fallback.
 
+## Speech transcription
+
+`miax.audio` supplies `AudioClip`, `PreparedAudio`, and `FFmpegAudioProcessor` for
+bounded decoding, PCM conversion and optional light denoising independent of a
+browser. `miax.speech.transcription` supplies `Transcriber` and `Transcript`;
+`miax.speech.whisper_cpp.WhisperCppTranscriber` uses an application-configured
+whisper.cpp executable and model, kept warm over a loopback worker with a private request namespace on POSIX.
+The host owns setup/resource locations and calls `close()` on shutdown. Cancelling
+transcription terminates the owned worker; later requests explicitly restart it.
+No downloads or assistant interactions occur here. Read the
+[approved speech architecture](docs/speech-and-audio.md) before extending it.
+Speech synthesis and live coordination remain future work.
+
 ## Standalone development
 
 Requires Python 3.12+. From this repository:
