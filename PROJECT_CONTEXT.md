@@ -30,8 +30,9 @@ future Voice Interaction Engine. Use speech for language capabilities, audio for
 signal handling, and sound for effects. The audio subsystem must provide a portable
 processing baseline; device/browser enhancements can supplement it through an explicit
 processing configuration. Dictation comes first, independent read-aloud follows,
-and live conversation remains a later feature. These are planned capabilities,
-not implemented APIs. Discuss and agree proposed boundary or terminology changes
+and live conversation remains a later feature. `miax.audio` now provides portable
+audio preparation; `miax.speech` provides transcription with an owned local
+Whisper worker. Synthesis and live voice remain planned. Discuss and agree proposed boundary or terminology changes
 before replacing them; update the architecture record with an agreed replacement.
 
 
