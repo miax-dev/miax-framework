@@ -91,7 +91,9 @@ class WhisperCppTranscriber:
                 text = response.json().get("text")
                 if not isinstance(text, str) or len(text) > 16000:
                     raise ValueError("Invalid transcription response")
-                return Transcript(text.strip(), language, self.model_name)
+                # whisper.cpp adds a newline per decoding segment, not per paragraph.
+                segments = (line.strip() for line in text.splitlines())
+                return Transcript(" ".join(segment for segment in segments if segment), language, self.model_name)
             except asyncio.CancelledError:
                 # Disconnecting an HTTP request alone cannot prove inference has
                 # stopped. Terminate our worker before acknowledging cancellation.
