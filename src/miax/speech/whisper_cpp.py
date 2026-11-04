@@ -1,9 +1,11 @@
-"""Owned, warm whisper.cpp worker over a private Unix socket (POSIX hosts)."""
+"""Owned, warm whisper.cpp worker on loopback with a private request namespace."""
 
 import asyncio
 import os
 from pathlib import Path
 import tempfile
+import socket
+from uuid import uuid4
 
 import httpx
 
@@ -42,26 +44,28 @@ class WhisperCppTranscriber:
         if not self.available:
             raise TranscriptionError("speech_unavailable", "Complete local speech setup to enable dictation.")
         self._loading = True
-        # A short private path avoids Unix socket limits. No browser can access
-        # the worker's model-loading API, and uploads never reach shared files.
+        # The pinned server release uses TCP. Bind only to loopback and put every
+        # route behind an unpredictable, app-private request namespace.
         self._directory = tempfile.TemporaryDirectory(prefix="miax-stt-", dir="/tmp")
         root = Path(self._directory.name)
-        socket_path = root / "worker.sock"
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            port = reservation.getsockname()[1]
+        namespace = "/" + uuid4().hex
         try:
             self._process = await asyncio.create_subprocess_exec(
                 str(self.executable.resolve()), "--model", str(self.model.resolve()),
-                "--host", str(socket_path), "--language", "en", "--no-context",
+                "--host", "127.0.0.1", "--port", str(port), "--request-path", namespace, "--language", "en",
                 "--suppress-nst", "--threads", "4", "--public", str(root),
                 cwd=root, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-            self._client = httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(uds=str(socket_path)),
-                                             base_url="http://localhost", timeout=self.timeout, trust_env=False)
+            self._client = httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}{namespace}/", timeout=self.timeout, trust_env=False)
             async with asyncio.timeout(self.startup_timeout):
                 while True:
                     if self._process.returncode is not None:
                         raise TranscriptionError("speech_unavailable", "The local speech worker could not start.")
                     try:
-                        response = await self._client.get("/health", timeout=.5)
-                        if response.status_code == 200:
+                        response = await self._client.get("health", timeout=.5)
+                        if response.status_code == 200 and response.json().get("status") == "ok":
                             break
                     except httpx.TransportError:
                         pass
@@ -79,7 +83,7 @@ class WhisperCppTranscriber:
             try:
                 await self._start()
                 assert self._client is not None
-                response = await self._client.post("/inference", files={"file": ("clip.wav", audio.wav(), "audio/wav")},
+                response = await self._client.post("inference", files={"file": ("clip.wav", audio.wav(), "audio/wav")},
                     data={"response_format": "json", "language": language, "translate": "false",
                           "temperature": "0", "temperature_inc": "0", "no_context": "true"})
                 if response.status_code != 200:
