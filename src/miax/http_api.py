@@ -1,6 +1,7 @@
 """Optional FastAPI adapter; install miax-framework[http] to use it."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from typing import Annotated, Literal
 
@@ -50,6 +51,7 @@ def create_chat_app(
     *,
     assistant_name: str,
     lifespan: Lifespan[FastAPI] | None = None,
+    reply_handler: Callable[..., Awaitable[Message]] | None = None,
 ) -> FastAPI:
     """Expose shared chat handling for an application-owned assistant.
 
@@ -57,6 +59,7 @@ def create_chat_app(
     Identity, instructions, model configuration, and deployment remain with it.
     """
     app = FastAPI(title=assistant_name, lifespan=lifespan)
+    execute_reply = reply_handler if reply_handler is not None else assistant.reply
 
     @app.exception_handler(ProviderError)
     async def model_error(_request: Request, error: ProviderError):
@@ -93,7 +96,7 @@ def create_chat_app(
 
     @app.post("/chat", response_model=ChatResponse)
     async def chat(body: ChatRequest):
-        reply = await assistant.reply(
+        reply = await execute_reply(
             [Message(message.role, message.content) for message in body.messages], connection_id=body.connection_id, model=body.model
         )
         return {"message": asdict(reply), "connection_id": body.connection_id, "model": body.model}
