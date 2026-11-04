@@ -77,7 +77,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.model.write_bytes(b"controlled model fixture")
         self.executable = Path(__file__).with_name("whisper_stub.py")
 
-    async def test_warm_worker_binary_upload_and_cleanup(self):
+    async def test_segmented_output_warm_worker_binary_upload_and_cleanup(self):
         worker = WhisperCppTranscriber(self.executable, self.model)
         try:
             first = await worker.transcribe(PreparedAudio(b"\x01\x00" * 1600), language="en")
