@@ -15,5 +15,5 @@ _STATUS_BY_CODE = {
 
 
 def error_status(error: ProviderError) -> int:
-    """Honor explicitly supplied legacy statuses, otherwise map the error code."""
-    return error._legacy_status if error._legacy_status is not None else _STATUS_BY_CODE.get(error.code, 502)
+    """Map a provider failure to its HTTP response status."""
+    return _STATUS_BY_CODE.get(error.code, 502)
