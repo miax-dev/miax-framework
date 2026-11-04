@@ -3,13 +3,18 @@
 import argparse
 import http.server
 from pathlib import Path
-import socketserver
 import time
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--host")
 parser.add_argument("--model")
-args, _ = parser.parse_known_args()
+parser.add_argument("--port", type=int)
+parser.add_argument("--request-path")
+parser.add_argument("--language")
+parser.add_argument("--suppress-nst", action="store_true")
+parser.add_argument("--threads")
+parser.add_argument("--public")
+args = parser.parse_args()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -31,5 +36,5 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(b'{"text":"A reusable speech module."}')
 
 
-with socketserver.UnixStreamServer(args.host, Handler) as server:
+with http.server.HTTPServer((args.host, args.port), Handler) as server:
     server.serve_forever()
