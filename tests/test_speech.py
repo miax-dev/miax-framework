@@ -68,7 +68,7 @@ class AudioTests(unittest.IsolatedAsyncioTestCase):
                 os.kill(pid, 0)
 
 
-@unittest.skipUnless(os.name == "posix", "Private Unix worker currently supports POSIX")
+@unittest.skipUnless(os.name == "posix", "Local worker setup currently supports POSIX")
 class WorkerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.directory = tempfile.TemporaryDirectory()

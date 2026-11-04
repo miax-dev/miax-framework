@@ -20,6 +20,11 @@ class Transcript:
 
 
 class Transcriber(Protocol):
+    @property
+    def available(self) -> bool:
+        """Whether required resources are present; loading can remain lazy."""
+        ...
+
     async def transcribe(self, audio: PreparedAudio, *, language: str) -> Transcript: ...
 
     async def close(self) -> None: ...
