@@ -2,6 +2,7 @@
 """Controlled private worker for lifecycle tests; does not perform inference."""
 import argparse
 import http.server
+import json
 from pathlib import Path
 import time
 
@@ -33,7 +34,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             time.sleep(60)
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b'{"text":"A reusable speech module."}')
+        # Match whisper.cpp's segment boundaries and leading segment whitespace.
+        self.wfile.write(json.dumps({"text": " \tA reusable \r\n \n  speech module.\n"}).encode())
 
 
 with http.server.HTTPServer((args.host, args.port), Handler) as server:
