@@ -53,12 +53,3 @@ class ConversationRunner:
             if not received_text:
                 raise ProviderError("empty_response", "The model returned an empty response.")
         return stream()
-
-
-# Compatibility exports for existing applications. New consumers should import
-# each contract from its owning module and use ConversationRunner explicitly.
-from .models import ModelInfo as ModelInfo
-from .providers.base import ChatProvider as ModelProvider
-
-Assistant = ConversationRunner
-ModelError = ProviderError
