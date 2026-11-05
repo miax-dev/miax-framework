@@ -69,7 +69,14 @@ The host owns setup/resource locations and calls `close()` on shutdown. Cancelli
 transcription terminates the owned worker; later requests explicitly restart it.
 No downloads or assistant interactions occur here. Read the
 [approved speech architecture](docs/speech-and-audio.md) before extending it.
-Speech synthesis and live coordination remain future work.
+`miax.speech.synthesis` defines `Synthesizer` and `VoiceProfile` (model,
+speaker and supported timing settings). `miax.speech.piper.PiperSynthesizer`
+uses a host-installed Piper Python executable to produce bounded mono PCM16 WAV
+`AudioClip`s. Each explicit utterance owns a subprocess; cancellation, timeout
+and shutdown terminate it and remove temporary audio. The host selects profiles,
+installs resources and handles transport; interfaces own playback. No browser,
+chat model, paid service or automatic downloads are required. Model loading is
+per utterance; live coordination remains future work.
 
 ## Standalone development
 
