@@ -1,9 +1,9 @@
 # Speech and audio architecture
 
-Status: accepted architecture; initial dictation components implemented.
+Status: accepted architecture; dictation and independent synthesis implemented.
 
-Audio preparation and local transcription are implemented. Synthesis,
-reference-based echo cancellation and live interaction remain future capabilities.
+Audio preparation, local transcription and independent local synthesis are
+implemented. Reference-based echo cancellation and live interaction remain future capabilities.
 Build working components as each feature needs them, without empty runtime scaffolding.
 
 ## Terminology and responsibilities
