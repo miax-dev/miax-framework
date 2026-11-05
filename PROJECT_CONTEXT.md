@@ -32,7 +32,9 @@ processing baseline; device/browser enhancements can supplement it through an ex
 processing configuration. Dictation comes first, independent read-aloud follows,
 and live conversation remains a later feature. `miax.audio` now provides portable
 audio preparation; `miax.speech` provides transcription with an owned local
-Whisper worker. Synthesis and live voice remain planned. Discuss and agree proposed boundary or terminology changes
+Whisper worker. Independent synthesis uses `Synthesizer`/`VoiceProfile` and a cancellable local
+Piper adapter returning portable WAV audio. Hosts install resources explicitly;
+interfaces own playback. Live voice remains planned. Discuss and agree proposed boundary or terminology changes
 before replacing them; update the architecture record with an agreed replacement.
 
 
