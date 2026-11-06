@@ -5,8 +5,10 @@ import os
 from pathlib import Path
 import shutil
 import struct
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import wave
 
 from miax.audio import AudioClip, AudioError, FFmpegAudioProcessor, PreparedAudio
@@ -51,24 +53,33 @@ class AudioTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(AudioError):
             await FFmpegAudioProcessor().prepare(AudioClip(b"not audio", "audio/webm"))
 
+
+class AudioProcessTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancelling_preparation_terminates_its_process(self):
         with tempfile.TemporaryDirectory() as directory:
-            script, receipt = Path(directory) / "processor", Path(directory) / "pid"
-            script.write_text(f"#!/usr/bin/env python3\nimport os,time\nfrom pathlib import Path\nPath({str(receipt)!r}).write_text(str(os.getpid()))\ntime.sleep(60)\n")
-            script.chmod(0o700)
-            task = asyncio.create_task(FFmpegAudioProcessor(str(script)).prepare(AudioClip(wav(), "audio/wav")))
-            async with asyncio.timeout(5):
-                while not receipt.exists():
-                    await asyncio.sleep(.01)
-            pid = int(receipt.read_text())
-            task.cancel()
-            with self.assertRaises(asyncio.CancelledError):
-                await task
-            with self.assertRaises(ProcessLookupError):
-                os.kill(pid, 0)
+            receipt = Path(directory) / "ready"
+            spawn = asyncio.create_subprocess_exec
+            process = None
+
+            async def spawn_processor(executable, *args, **kwargs):
+                nonlocal process
+                script = f"import time; from pathlib import Path; Path({str(receipt)!r}).touch(); time.sleep(60)"
+                process = await spawn(executable, "-c", script, **kwargs)
+                return process
+
+            with patch("miax.audio.asyncio.create_subprocess_exec", side_effect=spawn_processor):
+                task = asyncio.create_task(FFmpegAudioProcessor(sys.executable).prepare(AudioClip(wav(), "audio/wav")))
+                try:
+                    async with asyncio.timeout(5):
+                        while not receipt.exists():
+                            await asyncio.sleep(.01)
+                finally:
+                    task.cancel()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await task
+            self.assertIsNotNone(process.returncode)
 
 
-@unittest.skipUnless(os.name == "posix", "Local worker setup currently supports POSIX")
 class WorkerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -77,6 +88,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.model.write_bytes(b"controlled model fixture")
         self.executable = Path(__file__).with_name("whisper_stub.py")
 
+    @unittest.skipUnless(os.name == "posix", "Local worker setup currently supports POSIX")
     async def test_segmented_output_warm_worker_binary_upload_and_cleanup(self):
         worker = WhisperCppTranscriber(self.executable, self.model)
         try:
@@ -94,6 +106,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
 
+    @unittest.skipUnless(os.name == "posix", "Local worker setup currently supports POSIX")
     async def test_cancel_kills_inference_and_next_explicit_request_restarts(self):
         hanging = self.model.with_name("hang.bin")
         hanging.write_bytes(b"controlled hanging fixture")
