@@ -1,7 +1,8 @@
 """Working assistant state independent of recordings, using controlled inference."""
 
 import asyncio
-from contextlib import aclosing
+from contextlib import ExitStack, aclosing, closing
+import os
 from pathlib import Path
 import sqlite3
 import stat
@@ -47,7 +48,7 @@ def runtime(store=None, owner='roscoe', provider=None, contexts=None, builder=No
 
 class AssistantContextTests(unittest.IsolatedAsyncioTestCase):
     async def test_unrecorded_continuity_survives_restart_and_unrelated_activity(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as resources:
             path = Path(folder) / 'assistant.sqlite3'
             first, provider = runtime(SQLiteStateStore(path))
             first.open()
@@ -56,10 +57,11 @@ class AssistantContextTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(first.recorder.recordings('roscoe'), [])
             self.assertEqual(len(provider.calls), 2)  # No hidden extraction/model calls.
             first.close()
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            if os.name == 'posix':
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             second, provider = runtime(SQLiteStateStore(path))
             second.open()
-            self.addCleanup(second.close)
+            resources.callback(second.close)
             result = await second.interact('What about Porsche insurance?', connection_id='local', model='large')
             self.assertEqual(len(result.context.references), 1)
             self.assertIn('Porsche ownership costs', result.context.references[0].content)
@@ -67,7 +69,7 @@ class AssistantContextTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(provider.calls[-1][0][0], Message('system', 'Identity instructions'))
             self.assertEqual(provider.calls[-1][0][-1].role, 'user')
             self.assertEqual(second.recorder.recordings('roscoe'), [])
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db:
                 self.assertEqual(db.execute('SELECT count(*) FROM recorded_turns').fetchone()[0], 0)
 
     async def test_recording_is_optional_and_deleting_it_keeps_continuity(self):
