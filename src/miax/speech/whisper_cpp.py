@@ -27,7 +27,7 @@ class WhisperCppTranscriber:
 
     @property
     def available(self) -> bool:
-        return os.name == "posix" and self.executable.is_file() and os.access(self.executable, os.X_OK) and self.model.is_file()
+        return self.executable.is_file() and os.access(self.executable, os.X_OK) and self.model.is_file()
 
     @property
     def state(self) -> str:
@@ -46,7 +46,7 @@ class WhisperCppTranscriber:
         self._loading = True
         # The pinned server release uses TCP. Bind only to loopback and put every
         # route behind an unpredictable, app-private request namespace.
-        self._directory = tempfile.TemporaryDirectory(prefix="miax-stt-", dir="/tmp")
+        self._directory = tempfile.TemporaryDirectory(prefix="miax-stt-", dir="/tmp" if os.name == "posix" else None)
         root = Path(self._directory.name)
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))

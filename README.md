@@ -64,7 +64,7 @@ not implement native provider APIs, automatic retries, routing, or paid fallback
 bounded decoding, PCM conversion and optional light denoising independent of a
 browser. `miax.speech.transcription` supplies `Transcriber` and `Transcript`;
 `miax.speech.whisper_cpp.WhisperCppTranscriber` uses an application-configured
-whisper.cpp executable and model, kept warm over a loopback worker with a private request namespace on POSIX.
+whisper.cpp executable and model, kept warm over a loopback worker with a private request namespace.
 The host owns setup/resource locations and calls `close()` on shutdown. Cancelling
 transcription terminates the owned worker; later requests explicitly restart it.
 No downloads or assistant interactions occur here. Read the
