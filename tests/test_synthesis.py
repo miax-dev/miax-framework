@@ -12,6 +12,7 @@ from miax.speech.synthesis import VoiceProfile, SynthesisError
 
 
 class SynthesisTests(unittest.IsolatedAsyncioTestCase):
+    @unittest.skipUnless(os.name == "posix", "The synthetic executable uses a POSIX shebang")
     async def test_audio_profile_errors_and_process_cancellation(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
