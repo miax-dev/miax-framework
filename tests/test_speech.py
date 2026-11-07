@@ -61,14 +61,14 @@ class AudioProcessTests(unittest.IsolatedAsyncioTestCase):
             spawn = asyncio.create_subprocess_exec
             process = None
 
-            async def spawn_processor(executable, *args, **kwargs):
+            async def start_controlled(executable, *args, **kwargs):
                 nonlocal process
                 script = f"import time; from pathlib import Path; Path({str(receipt)!r}).touch(); time.sleep(60)"
                 process = await spawn(executable, "-c", script, **kwargs)
                 return process
 
-            with patch("miax.audio.asyncio.create_subprocess_exec", side_effect=spawn_processor):
-                task = asyncio.create_task(FFmpegAudioProcessor(sys.executable).prepare(AudioClip(wav(), "audio/wav")))
+            with patch("miax.audio.asyncio.create_subprocess_exec", side_effect=start_controlled):
+                task = asyncio.create_task(FFmpegAudioProcessor(sys._base_executable).prepare(AudioClip(wav(), "audio/wav")))
                 try:
                     async with asyncio.timeout(5):
                         while not receipt.exists():
@@ -87,13 +87,22 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.model = Path(self.directory.name) / "small.en.bin"
         self.model.write_bytes(b"controlled model fixture")
         self.executable = Path(__file__).with_name("whisper_stub.py")
+        if os.name == "nt":
+            stub = self.executable
+            self.executable = Path(sys._base_executable)
+            spawn = asyncio.create_subprocess_exec
 
-    @unittest.skipUnless(os.name == "posix", "Local worker setup currently supports POSIX")
+            async def start_stub(executable, *args, **kwargs):
+                return await spawn(executable, str(stub), *args, **kwargs)
+
+            self.enterContext(patch("miax.speech.whisper_cpp.asyncio.create_subprocess_exec", side_effect=start_stub))
+
     async def test_segmented_output_warm_worker_binary_upload_and_cleanup(self):
         worker = WhisperCppTranscriber(self.executable, self.model)
         try:
             first = await worker.transcribe(PreparedAudio(b"\x01\x00" * 1600), language="en")
-            pid = worker._process.pid
+            process = worker._process
+            pid = process.pid
             self.assertEqual(first.text, "A reusable speech module.")
             receipt = Path(worker._directory.name) / "request.bin"
             self.assertIn(b"RIFF", receipt.read_bytes())
@@ -103,10 +112,8 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await worker.close()
         self.assertFalse(private.exists())
-        with self.assertRaises(ProcessLookupError):
-            os.kill(pid, 0)
+        self.assertIsNotNone(process.returncode)
 
-    @unittest.skipUnless(os.name == "posix", "Local worker setup currently supports POSIX")
     async def test_cancel_kills_inference_and_next_explicit_request_restarts(self):
         hanging = self.model.with_name("hang.bin")
         hanging.write_bytes(b"controlled hanging fixture")
@@ -115,14 +122,14 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(5):
             while not worker._directory or not (Path(worker._directory.name) / "request.bin").exists():
                 await asyncio.sleep(.01)
-        pid = worker._process.pid
+        process = worker._process
+        pid = process.pid
         private = Path(worker._directory.name)
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.assertFalse(private.exists())
-        with self.assertRaises(ProcessLookupError):
-            os.kill(pid, 0)
+        self.assertIsNotNone(process.returncode)
         worker.model = self.model
         try:
             self.assertTrue((await worker.transcribe(PreparedAudio(b"\x01\x00" * 1600), language="en")).text)
