@@ -71,7 +71,8 @@ No downloads or assistant interactions occur here. Read the
 [approved speech architecture](docs/speech-and-audio.md) before extending it.
 `miax.speech.synthesis` defines `Synthesizer` and `VoiceProfile` (model,
 speaker and supported timing settings). `miax.speech.piper.PiperSynthesizer`
-uses a host-installed Piper Python executable to produce bounded mono PCM16 WAV
+uses a host-installed Piper Python environment (`-m piper`) or, with
+`module=False`, a standalone Piper executable to produce bounded mono PCM16 WAV
 `AudioClip`s. Each explicit utterance owns a subprocess; cancellation, timeout
 and shutdown terminate it and remove temporary audio. The host selects profiles,
 installs resources and handles transport; interfaces own playback. No browser,
