@@ -61,3 +61,21 @@ else:
             self.assertEqual(error.exception.code, "synthesis_timeout")
             await synth.close()
             self.assertFalse(synth.available(profile))
+
+    async def test_standalone_executable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            executable, model = root / "piper", root / "voice.onnx"
+            model.touch(); Path(str(model) + ".json").write_text("{}")
+            executable.write_text(f'''#!{sys.executable}
+import sys,wave
+assert "-m" not in sys.argv
+sys.stdin.read()
+with wave.open(sys.argv[sys.argv.index("--output-file")+1],"wb") as audio:
+ audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(22050)
+ audio.writeframes(b"\\x01\\x10" * 2205)
+''')
+            executable.chmod(0o755)
+            synth = PiperSynthesizer(executable, module=False)
+            self.assertEqual((await synth.synthesize("hello", profile=VoiceProfile("test", model))).media_type, "audio/wav")
+            await synth.close()

@@ -14,8 +14,10 @@ from .synthesis import SynthesisError, VoiceProfile
 
 
 class PiperSynthesizer:
-    def __init__(self, python: Path, *, timeout: float = 120, max_seconds: int = 600):
-        self.python = python
+    def __init__(self, executable: Path, *, module: bool = True, timeout: float = 120, max_seconds: int = 600):
+        # module=True runs `executable -m piper` (a Python environment); False runs a standalone Piper executable.
+        self.executable = executable
+        self.module = module
         self.timeout = timeout
         self.max_seconds = max_seconds
         self._process: asyncio.subprocess.Process | None = None
@@ -23,7 +25,7 @@ class PiperSynthesizer:
         self._closed = False
 
     def available(self, profile: VoiceProfile) -> bool:
-        return (not self._closed and self.python.is_file() and profile.model.is_file()
+        return (not self._closed and self.executable.is_file() and profile.model.is_file()
                 and Path(str(profile.model) + ".json").is_file())
 
     async def synthesize(self, text: str, *, profile: VoiceProfile) -> AudioClip:
@@ -41,7 +43,7 @@ class PiperSynthesizer:
                 output = Path(directory) / "speech.wav"
                 try:
                     self._process = await asyncio.create_subprocess_exec(
-                        str(self.python), "-m", "piper", "--model", str(profile.model),
+                        str(self.executable), *(("-m", "piper") if self.module else ()), "--model", str(profile.model),
                         "--speaker", str(profile.speaker_id), "--length-scale", str(profile.length_scale),
                         "--output-file", str(output), stdin=asyncio.subprocess.PIPE,
                         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
