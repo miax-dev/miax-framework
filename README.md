@@ -40,7 +40,9 @@ recovery, rotating logs and incident bundles; see
 HTTPS downloads, staged installation with atomic activation, rollback and crash
 recovery, an installed-package inventory, and dependency/update planning; its
 `miax-catalog` tool creates signing keys and signs or verifies catalogs (see
-[the package catalog](docs/package-catalog.md)). Run the focused tests with
+[the package catalog](docs/package-catalog.md)). `miax-launcher` under
+`supervisor/launcher` starts the supervisor and switches to a newly installed
+supervisor version with a health check and automatic rollback. Run the focused tests with
 `cargo test --manifest-path supervisor/Cargo.toml`.
 
 ## Conversation and HTTP contract

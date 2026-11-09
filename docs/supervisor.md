@@ -54,7 +54,8 @@ keep = 10                      # default 10
 directory = "/Library/Application Support/Roscoe/state"
 ```
 
-Unknown sections (for example `[packages]`) are ignored by this version.
+Unknown sections (for example `[packages]` and `[launcher]`) are ignored by
+this version.
 
 ## Runtime process
 
@@ -83,3 +84,110 @@ logs. A bundle contains the last 256 KiB of each log (`*.log.tail`) and
 runtime executable and its resolved path) and persisted state. Only the newest
 `incidents.keep` bundles are retained. An operation history will be added when
 a durable operation journal exists.
+
+## Launcher and self-update
+
+`miax-launcher` (crate `supervisor/launcher`) is a minimal process that the
+service manager starts instead of the supervisor:
+
+```sh
+miax-launcher --config /path/to/supervisor.toml
+```
+
+It reads the same configuration file: its own section plus `[state]` and
+`[control]`.
+
+```toml
+[launcher]
+versions_directory = "/Library/Application Support/Roscoe/components/supervisor"
+executable = "miax-supervisor"  # default; path inside <versions_directory>/<version>/
+health_timeout_secs = 30        # default 30
+stop_timeout_secs = 30          # default 30; SIGTERM, then SIGKILL, for a failed new version
+```
+
+Each supervisor version lives in its own directory,
+`<versions_directory>/<version>/`. With the package mechanism this is the
+`supervisor` package's directory (`<components>/<id>/<version>/`); the launcher
+does not use the package's `current` symlink but keeps its own pointers.
+
+The launcher starts the current supervisor with `--config <same path>` and the
+environment `MIAX_LAUNCHER=1`, forwards SIGTERM and SIGINT to it, and exits with
+the supervisor's exit code (128 + signal if it was killed by a signal), so the
+service manager's keep-alive policy restarts both. It does not touch the
+runtime, so it can bring back a supervisor when the runtime is unavailable.
+
+### State
+
+`<state>/launcher.json` (atomic writes) records:
+
+- `current` and `previous`: `{version, path}` of the supervisor to start and the
+  known-good version before it; `path` is the resolved executable;
+- `switching`: set while a newly selected version has not yet reported healthy,
+  with the versions to restore;
+- `failed`: versions that failed to become healthy (`version`, `reason`, `at`);
+- `notice`: a short message about the last rejected or rolled-back switch.
+
+Without a usable `current`, the launcher uses `previous`, then the highest
+installed version that contains `executable` (versions that failed last). A
+fresh installation therefore only needs to place the first version under
+`versions_directory`. `<state>/launcher.lock` prevents two launchers on one
+state directory.
+
+### Hand-over
+
+1. The package mechanism installs the new supervisor into its own version
+   directory and verifies it (signed catalog, SHA-256).
+2. The supervisor calls `Handover::request_supervisor_switch(version, path)`:
+   it writes `<state>/supervisor-switch.json`
+   (`{version, path, sha256?, retry_failed, requested_at}`), shuts down
+   gracefully (runtime stopped, clean shutdown recorded) and exits with code
+   **75**. The request is refused unless `MIAX_LAUNCHER=1`.
+3. The launcher reads and removes the request, then validates it: the version
+   is a plain directory name, the executable resolves inside
+   `<versions_directory>/<version>/`, is a regular executable file not writable
+   by others, matches `sha256` when given, and the version is not in `failed`
+   unless `retry_failed` is set. A rejected request keeps the current version
+   and sets `notice`.
+4. It records `switching`, makes the new version `current` and the old one
+   `previous`, and starts the new version.
+5. The new version is healthy once its control socket accepts `hello` and
+   answers `status` with the expected `supervisor.version` (build metadata
+   ignored) within `health_timeout_secs`. The launcher then clears `switching`.
+6. If it exits early or does not become healthy, the launcher stops it, adds it
+   to `failed`, restores the previous version and starts that. The failed
+   version is not retried automatically.
+
+The launcher passes `MIAX_LAUNCHER_NOTICE` (the notice) and
+`MIAX_LAUNCHER_FAILED_VERSIONS` (comma-separated) to the supervisor. The
+supervisor shows the notice as `supervisor.message` when it has no other
+message, reports `supervisor.launched_by_launcher`, and exposes failed versions
+so automatic updates can skip them.
+
+### Interrupted hand-over
+
+- Launcher stopped while a new version was still unconfirmed (`switching` set
+  on start): the switch is treated as failed and the previous version is
+  restored.
+- Switch request present on start (the launcher stopped after the supervisor
+  exited): the request is applied as above. The request file is removed before
+  the switch is recorded, so a crash in between keeps the running version
+  rather than retrying in a loop.
+- Exit code 75 without a request: the current version is restarted.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| supervisor's code | The supervisor exited (crash or requested stop). |
+| 64 | Usage error. |
+| 70 | No usable supervisor version, or the launcher could not start or record one. |
+| 78 | Configuration or state directory error. |
+
+The supervisor exits with 75 only for a hand-over; the launcher consumes it.
+
+### Updating the launcher (open)
+
+The launcher is deliberately small and should rarely change. It is not updated
+through the hand-over; the application's installer or bootstrap reinstalls it
+(and the service definition) when needed. A launcher self-update mechanism is
+an open item.

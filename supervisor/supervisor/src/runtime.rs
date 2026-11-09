@@ -76,6 +76,7 @@ impl RuntimeManager {
                     version: SUPERVISOR_VERSION.to_owned(),
                     recovery: None,
                     message: None,
+                    launched_by_launcher: false,
                 },
             }),
             operations: Mutex::new(HashMap::new()),
@@ -916,6 +917,7 @@ impl Worker {
                 version: SUPERVISOR_VERSION.to_owned(),
                 recovery,
                 message: self.message.clone(),
+                launched_by_launcher: false,
             },
         }
     }

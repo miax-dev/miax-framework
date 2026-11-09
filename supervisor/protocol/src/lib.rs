@@ -458,6 +458,10 @@ pub struct SupervisorSnapshot {
     pub version: String,
     pub recovery: Option<RecoveryStatus>,
     pub message: Option<String>,
+    /// The supervisor was started by `miax-launcher`, so it can switch to
+    /// another installed supervisor version.
+    #[serde(default)]
+    pub launched_by_launcher: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
