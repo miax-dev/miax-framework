@@ -9,6 +9,7 @@
 
 mod config;
 mod health;
+mod logging;
 mod state;
 
 use config::Config;
@@ -103,7 +104,10 @@ fn main() -> ExitCode {
             }
         }
         [flag, path] if flag == "--config" => match Launcher::new(Path::new(path)) {
-            Ok(mut launcher) => match launcher.run() {
+            Ok(mut launcher) => match launcher
+                .run()
+                .and_then(|code| launcher.check_logging().map(|()| code))
+            {
                 Ok(code) => ExitCode::from(code),
                 Err(message) => {
                     log(&format!("error: {message}"));
@@ -179,6 +183,10 @@ impl Launcher {
         let lock = store
             .lock()
             .map_err(|error| format!("cannot lock state directory: {error}"))?;
+        if let Some(logs) = &config.logs {
+            logging::configure(logs)
+                .map_err(|error| format!("cannot initialize launcher logs: {error}"))?;
+        }
         let pending_signal = Arc::new(AtomicUsize::new(0));
         let terminating = Arc::new(AtomicBool::new(false));
         for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
@@ -208,6 +216,7 @@ impl Launcher {
             .map_err(|error| error.to_string())?;
 
         loop {
+            self.check_logging()?;
             if self.terminating.load(Ordering::SeqCst) {
                 return Ok(0);
             }
@@ -221,6 +230,17 @@ impl Launcher {
                     install.path.display()
                 )
             })?;
+            let capture = if logging::configured() {
+                match logging::Capture::start(&mut child) {
+                    Ok(capture) => Some(capture),
+                    Err(error) => {
+                        self.stop(&mut child);
+                        return Err(format!("cannot capture supervisor output: {error}"));
+                    }
+                }
+            } else {
+                None
+            };
             log(&format!(
                 "started supervisor {} (pid {})",
                 install.version,
@@ -241,6 +261,8 @@ impl Launcher {
                             install.version
                         ));
                         self.stop(&mut child);
+                        drop(capture);
+                        self.check_logging()?;
                         self.roll_back(&mut state, &reason)
                             .map_err(|error| error.to_string())?;
                         continue;
@@ -250,6 +272,8 @@ impl Launcher {
             } else {
                 self.wait(&mut child)
             };
+            drop(capture);
+            self.check_logging()?;
 
             if self.terminating.load(Ordering::SeqCst) {
                 log(&format!("supervisor stopped ({})", describe(status)));
@@ -511,6 +535,9 @@ impl Launcher {
             .arg(&self.config_path)
             .env(ENV_LAUNCHER, "1")
             .stdin(Stdio::null());
+        if logging::configured() {
+            command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        }
         match &state.notice {
             Some(notice) => command.env(ENV_NOTICE, notice),
             None => command.env_remove(ENV_NOTICE),
@@ -531,6 +558,10 @@ impl Launcher {
     /// Wait for the supervisor to exit, forwarding termination signals.
     fn wait(&self, child: &mut Child) -> ExitStatus {
         loop {
+            if logging::error().is_some() {
+                self.stop(child);
+                return ExitStatus::from_raw(i32::from(EXIT_SOFTWARE) << 8);
+            }
             match child.try_wait() {
                 Ok(Some(status)) => return status,
                 Ok(None) => {}
@@ -548,6 +579,9 @@ impl Launcher {
         let deadline = Instant::now() + self.config.health_timeout;
         let mut last_error = String::from("no answer");
         loop {
+            if let Some(error) = logging::error() {
+                return Health::Failed(format!("cannot retain supervisor output: {error}"));
+            }
             match child.try_wait() {
                 Ok(Some(status)) if self.terminating.load(Ordering::SeqCst) => {
                     return Health::Stopped(status);
@@ -588,6 +622,13 @@ impl Launcher {
         if signal != 0 {
             log(&format!("forwarding signal {signal} to the supervisor"));
             send_signal(child, signal as libc::c_int);
+        }
+    }
+
+    fn check_logging(&self) -> Result<(), String> {
+        match logging::error() {
+            Some(error) => Err(format!("cannot retain launcher/supervisor output: {error}")),
+            None => Ok(()),
         }
     }
 
@@ -688,7 +729,7 @@ fn describe(status: ExitStatus) -> String {
 }
 
 fn log(message: &str) {
-    eprintln!("{} miax-launcher: {message}", utc_timestamp());
+    logging::record(message);
 }
 
 /// RFC 3339 UTC timestamp for log lines, without a date/time dependency.
