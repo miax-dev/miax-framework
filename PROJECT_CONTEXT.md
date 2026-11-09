@@ -13,9 +13,12 @@ contracts, conversation composition, provider adapters, and common HTTP handling
 Keep assistant-specific instructions, environment configuration, runtime assembly,
 and interface applications in the consuming repository.
 
-Current language: Python 3.12+. `miax.conversation` stays independent of FastAPI;
-the HTTP adapter is an optional `http` extra. Provider HTTP clients are owned by
-the application and closed through its lifecycle.
+Python components require Python 3.12+. MIAX may use different languages for
+independently composed components when they meet through language-neutral
+contracts; the optional Rust supervisor protocol defines a JSON wire contract.
+`miax.conversation` stays independent of FastAPI; the HTTP adapter is an
+optional `http` extra. Provider HTTP clients are owned by the application and
+closed through its lifecycle.
 
 The current implementation includes text conversation. Configured OpenAI-compatible
 HTTP endpoints are supported alongside local-only Ollama. No routers, implicit paid calls,
