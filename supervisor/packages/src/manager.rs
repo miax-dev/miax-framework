@@ -177,7 +177,49 @@ pub struct PackageManager {
     installer: Installer,
     downloader: Downloader,
     catalog: Mutex<Option<Arc<VerifiedCatalog>>>,
+    catalog_lock: tokio::sync::Mutex<()>,
     operation_lock: tokio::sync::Mutex<()>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::trust::KeyFile;
+
+    #[test]
+    fn cached_catalog_does_not_authorize_an_offline_plan() {
+        let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+        let public = KeyFile::public("test", &key.verifying_key())
+            .public_key
+            .unwrap();
+        let keys = TrustedKeys::from_base64_pairs(&[("test", &public)]).unwrap();
+        let directory = std::env::temp_dir().join(format!("miax-offline-test-{}", Uuid::new_v4()));
+        let manager = PackageManager::new(PackageManagerOptions {
+            components_directory: directory.join("components"),
+            state_directory: directory.join("state"),
+            catalog_url: None,
+            channel: "stable".into(),
+            trusted_keys: keys,
+            supervisor_version: Version::new(0, 1, 0),
+            target: "macos-arm64".into(),
+            limits: DownloadLimits::default(),
+            user_agent: "test".into(),
+        })
+        .unwrap();
+        let body = br#"{"schema_version":1,"generated_at":"2026-01-01T00:00:00Z","sequence":1,"channels":{"stable":{}},"packages":[]}"#;
+        *manager.catalog.lock().unwrap() = Some(Arc::new(VerifiedCatalog {
+            catalog: crate::Catalog::parse(body).unwrap(),
+            key_id: "test".into(),
+            sha256: crate::util::sha256_hex(body),
+        }));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        assert!(runtime.block_on(manager.fresh_catalog()).is_err());
+        assert!(manager.cached_catalog().unwrap().is_some());
+        assert!(!directory.exists());
+    }
 }
 
 impl PackageManager {
@@ -199,6 +241,7 @@ impl PackageManager {
             installer,
             downloader,
             catalog: Mutex::new(None),
+            catalog_lock: tokio::sync::Mutex::new(()),
             operation_lock: tokio::sync::Mutex::new(()),
         })
     }
@@ -241,6 +284,7 @@ impl PackageManager {
     /// Download and verify the catalog, enforcing signature, expiry and
     /// sequence, then persist it as the last accepted catalog.
     pub async fn refresh_catalog(&self) -> Result<Arc<VerifiedCatalog>> {
+        let _catalog_guard = self.catalog_lock.lock().await;
         let url = self
             .options
             .catalog_url
@@ -285,13 +329,9 @@ impl PackageManager {
         Ok(Some(verified))
     }
 
-    /// An unexpired catalog, refreshing it when needed.
+    /// Fetch current publication evidence for every plan. A cached catalog is
+    /// for inspection only, never evidence that no newer publication exists.
     pub async fn fresh_catalog(&self) -> Result<Arc<VerifiedCatalog>> {
-        if let Some(catalog) = self.cached_catalog()?
-            && OffsetDateTime::now_utc() < catalog.catalog.expires_at
-        {
-            return Ok(catalog);
-        }
         self.refresh_catalog().await
     }
 
@@ -362,7 +402,21 @@ impl PackageManager {
         guard: &G,
         progress: &(dyn Fn(ProgressEvent) + Send + Sync),
     ) -> Result<Vec<InstalledPackage>> {
+        self.execute_cancellable(plan, guard, progress, &|| false)
+            .await
+    }
+
+    pub async fn execute_cancellable<G: ActivationGuard>(
+        &self,
+        plan: &Plan,
+        guard: &G,
+        progress: &(dyn Fn(ProgressEvent) + Send + Sync),
+        cancelled: &(dyn Fn() -> bool + Send + Sync),
+    ) -> Result<Vec<InstalledPackage>> {
         let _lock = self.operation_lock.lock().await;
+        if cancelled() {
+            return Err(PackageError::Cancelled);
+        }
         let catalog = self.fresh_catalog().await?;
         progress(ProgressEvent::PlanStarted {
             steps: plan.steps.len(),
@@ -370,13 +424,19 @@ impl PackageManager {
         });
         let mut installed = Vec::new();
         for (index, step) in plan.steps.iter().enumerate() {
+            if cancelled() {
+                return Err(PackageError::Cancelled);
+            }
             progress(ProgressEvent::StepStarted {
                 index,
                 total: plan.steps.len(),
                 id: step.id.clone(),
                 version: step.version.clone(),
             });
-            installed.push(self.execute_step(&catalog, step, guard, progress).await?);
+            installed.push(
+                self.execute_step(&catalog, step, guard, progress, cancelled)
+                    .await?,
+            );
             progress(ProgressEvent::Committed {
                 id: step.id.clone(),
                 version: step.version.clone(),
@@ -392,6 +452,7 @@ impl PackageManager {
         step: &PlanStep,
         guard: &G,
         progress: &(dyn Fn(ProgressEvent) + Send + Sync),
+        cancelled: &(dyn Fn() -> bool + Send + Sync),
     ) -> Result<InstalledPackage> {
         let package = catalog
             .catalog
@@ -424,16 +485,28 @@ impl PackageManager {
             })
         };
         let artifact = pending.artifact().clone();
-        if let Err(error) = self
+        let destination = pending.artifact_path();
+        let download = self
             .downloader
-            .download_artifact(&artifact, &pending.artifact_path(), &report)
-            .await
-        {
-            let _ = blocking({
+            .download_artifact(&artifact, &destination, &report);
+        let cancellation = async {
+            loop {
+                if cancelled() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        let downloaded = tokio::select! {
+            result = download => result,
+            _ = cancellation => Err(PackageError::Cancelled),
+        };
+        if let Err(error) = downloaded {
+            blocking({
                 let installer = installer.clone();
                 move || installer.abort_pending(pending)
             })
-            .await;
+            .await?;
             return Err(error);
         }
 
@@ -446,6 +519,14 @@ impl PackageManager {
         })
         .await?;
 
+        if cancelled() {
+            blocking({
+                let installer = installer.clone();
+                move || installer.abort_staged(staged)
+            })
+            .await?;
+            return Err(PackageError::Cancelled);
+        }
         if let Err(error) = guard.before_activate(step).await {
             let _ = blocking({
                 let installer = installer.clone();

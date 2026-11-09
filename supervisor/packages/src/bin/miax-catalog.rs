@@ -4,6 +4,7 @@
 //! miax-catalog keygen [--out-dir DIR] [--name NAME] [--key-id ID]
 //! miax-catalog sign <catalog.json> --key <NAME.secret.json> [--out <signed.json>]
 //! miax-catalog verify <signed.json> --public-key <NAME.public.json> [--allow-expired]
+//! miax-catalog fetch <https-url> --public-key <NAME.public.json> --out <signed.json> [--allow-expired]
 //! ```
 
 use ed25519_dalek::SigningKey;
@@ -21,7 +22,8 @@ use time::format_description::well_known::Rfc3339;
 const USAGE: &str = "usage:
   miax-catalog keygen [--out-dir DIR] [--name NAME] [--key-id ID]
   miax-catalog sign <catalog.json> --key <secret key file> [--out <signed.json>]
-  miax-catalog verify <signed.json> --public-key <public key file> [--allow-expired]";
+  miax-catalog verify <signed.json> --public-key <public key file> [--allow-expired]
+  miax-catalog fetch <https-url> --public-key <public key file> --out <signed.json> [--allow-expired]";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -100,6 +102,11 @@ fn run(arguments: &[String]) -> Result<(), String> {
             &["--allow-expired"],
             &["--public-key"],
         )?),
+        "fetch" => fetch(&Arguments::parse(
+            rest,
+            &["--allow-expired"],
+            &["--public-key", "--out"],
+        )?),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(())
@@ -161,6 +168,31 @@ fn sign(arguments: &Arguments) -> Result<(), String> {
 
 fn verify(arguments: &Arguments) -> Result<(), String> {
     let signed_path = arguments.single_positional("signed catalog file")?;
+    let bytes =
+        fs::read(signed_path).map_err(|error| format!("cannot read {signed_path}: {error}"))?;
+    verify_document(arguments, &bytes)
+}
+
+fn fetch(arguments: &Arguments) -> Result<(), String> {
+    let url = arguments.single_positional("catalog URL")?;
+    let out = arguments.value("--out").ok_or("--out is required")?;
+    let downloader = miax_supervisor_packages::Downloader::new(
+        miax_supervisor_packages::DownloadLimits::default(),
+        "miax-catalog",
+    )
+    .map_err(|error| error.to_string())?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?;
+    let bytes = runtime
+        .block_on(downloader.fetch_catalog(url))
+        .map_err(|error| error.to_string())?;
+    verify_document(arguments, &bytes)?;
+    fs::write(out, bytes).map_err(|error| format!("cannot write {out}: {error}"))
+}
+
+fn verify_document(arguments: &Arguments, bytes: &[u8]) -> Result<(), String> {
     let key_path = arguments
         .value("--public-key")
         .ok_or("--public-key is required")?;
@@ -171,9 +203,7 @@ fn verify(arguments: &Arguments) -> Result<(), String> {
     let mut keys = TrustedKeys::new();
     keys.add_base64(&key_file.key_id, &base64_public(&public))
         .map_err(|error| error.to_string())?;
-    let bytes =
-        fs::read(signed_path).map_err(|error| format!("cannot read {signed_path}: {error}"))?;
-    let envelope = SignedCatalog::parse(&bytes).map_err(|error| error.to_string())?;
+    let envelope = SignedCatalog::parse(bytes).map_err(|error| error.to_string())?;
     let catalog = if arguments.flag("--allow-expired") {
         envelope
             .verify_signature(&keys)
@@ -198,7 +228,10 @@ fn verify(arguments: &Arguments) -> Result<(), String> {
     );
     println!(
         "expires_at: {}",
-        catalog.expires_at.format(&Rfc3339).unwrap_or_default()
+        catalog
+            .expires_at
+            .map(|date| date.format(&Rfc3339).unwrap_or_default())
+            .unwrap_or_else(|| "none (online publication check)".to_owned())
     );
     println!(
         "channels: {}",

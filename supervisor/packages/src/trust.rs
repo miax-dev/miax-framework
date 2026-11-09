@@ -138,10 +138,11 @@ impl SignedCatalog {
     ) -> Result<VerifiedCatalog> {
         self.verify_signature(keys)?;
         let catalog = Catalog::parse(self.catalog.as_bytes())?;
-        if now >= catalog.expires_at {
+        if let Some(expires) = catalog.expires_at
+            && now >= expires
+        {
             return Err(PackageError::CatalogExpired(
-                catalog
-                    .expires_at
+                expires
                     .format(&time::format_description::well_known::Rfc3339)
                     .unwrap_or_default(),
             ));
@@ -207,6 +208,66 @@ fn signed_message(catalog: &[u8]) -> Vec<u8> {
     message.extend_from_slice(SIGNATURE_CONTEXT);
     message.extend_from_slice(catalog);
     message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn signed(
+        sequence: u64,
+        expiry: Option<&str>,
+        description: &str,
+    ) -> (SignedCatalog, TrustedKeys) {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let mut keys = TrustedKeys::new();
+        keys.add_base64("test", &BASE64.encode(key.verifying_key().as_bytes()))
+            .unwrap();
+        let mut body = serde_json::json!({
+            "schema_version": 1, "generated_at": "2026-01-01T00:00:00Z",
+            "sequence": sequence, "channels": {"stable": {"description": description}}, "packages": []
+        });
+        if let Some(expiry) = expiry {
+            body["expires_at"] = expiry.into();
+        }
+        (sign_catalog(&body.to_string(), "test", &key).unwrap(), keys)
+    }
+
+    #[test]
+    fn no_expiry_needs_no_periodic_resigning() {
+        let (envelope, keys) = signed(4, None, "stable");
+        let future = OffsetDateTime::from_unix_timestamp(4_000_000_000).unwrap();
+        let verified = envelope.verify(&keys, future, None).unwrap();
+        assert!(verified.catalog.expires_at.is_none());
+    }
+
+    #[test]
+    fn explicit_legacy_expiry_is_still_enforced() {
+        let (envelope, keys) = signed(4, Some("2026-01-02T00:00:00Z"), "stable");
+        let future = OffsetDateTime::from_unix_timestamp(4_000_000_000).unwrap();
+        assert!(matches!(
+            envelope.verify(&keys, future, None),
+            Err(PackageError::CatalogExpired(_))
+        ));
+    }
+
+    #[test]
+    fn remembered_publications_reject_rollback_and_conflicting_replay() {
+        let now = OffsetDateTime::now_utc();
+        let (current, keys) = signed(4, None, "stable");
+        let accepted = current.verify(&keys, now, None).unwrap().state(now);
+        assert!(current.verify(&keys, now, Some(&accepted)).is_ok());
+        let (older, _) = signed(3, None, "stable");
+        assert!(matches!(
+            older.verify(&keys, now, Some(&accepted)),
+            Err(PackageError::CatalogRollback { .. })
+        ));
+        let (conflicting, _) = signed(4, None, "different");
+        assert!(matches!(
+            conflicting.verify(&keys, now, Some(&accepted)),
+            Err(PackageError::UntrustedCatalog(_))
+        ));
+    }
 }
 
 pub fn decode_public_key(text: &str) -> Result<VerifyingKey> {

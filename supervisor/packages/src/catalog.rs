@@ -19,8 +19,12 @@ pub struct Catalog {
     /// Monotonic publication number; clients reject lower values than the
     /// last accepted catalog.
     pub sequence: u64,
-    #[serde(with = "time::serde::rfc3339")]
-    pub expires_at: OffsetDateTime,
+    #[serde(
+        default,
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub expires_at: Option<OffsetDateTime>,
     pub channels: BTreeMap<String, ChannelInfo>,
     pub packages: Vec<PackageEntry>,
 }
@@ -169,7 +173,10 @@ impl Catalog {
                 self.schema_version
             ));
         }
-        if self.expires_at <= self.generated_at {
+        if self
+            .expires_at
+            .is_some_and(|expires| expires <= self.generated_at)
+        {
             return invalid("expires_at must be later than generated_at".into());
         }
         if self.channels.is_empty() {
