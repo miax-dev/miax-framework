@@ -16,6 +16,9 @@ and interface applications in the consuming repository.
 Python components require Python 3.12+. MIAX may use different languages for
 independently composed components when they meet through language-neutral
 contracts; the optional Rust supervisor protocol defines a JSON wire contract.
+Supervisor package catalogs are Ed25519-signed JSON with per-artifact SHA-256,
+staged installs and journaled rollback; read [the package catalog](docs/package-catalog.md)
+before changing package installation.
 `miax.conversation` stays independent of FastAPI; the HTTP adapter is an
 optional `http` extra. Provider HTTP clients are owned by the application and
 closed through its lifecycle.
