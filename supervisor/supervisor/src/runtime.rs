@@ -11,9 +11,9 @@ use crate::readiness::HttpTarget;
 use crate::state::StateStore;
 use crate::time;
 use miax_supervisor_protocol::{
-    ControlCommand, ControlError, ControlErrorCode, OperationResult, OperationSnapshot,
-    OperationState, ProgressPercentage, RecoveryStatus, RuntimeExit, RuntimeSnapshot, RuntimeState,
-    StatusReport, SupervisorLifecycle, SupervisorSnapshot,
+    CommandParams, ControlCommand, ControlError, ControlErrorCode, OperationResult,
+    OperationSnapshot, OperationState, ProgressPercentage, RecoveryStatus, RuntimeExit,
+    RuntimeSnapshot, RuntimeState, StatusReport, SupervisorLifecycle, SupervisorSnapshot,
 };
 use miax_supervisor_server::RuntimeController;
 use std::collections::{HashMap, VecDeque};
@@ -37,6 +37,18 @@ enum Message {
     Command {
         operation_id: Uuid,
         command: ControlCommand,
+    },
+    /// Stop the runtime and hold it stopped (no recovery, no start commands)
+    /// while its package is replaced.
+    Suspend {
+        reply: mpsc::Sender<Result<(), ControlError>>,
+    },
+    /// End a suspension and start the runtime again if it should run. With
+    /// `trial`, a failed start does not count toward recovery and the runtime
+    /// stays suspended so the caller can restore the previous version.
+    Resume {
+        trial: bool,
+        reply: mpsc::Sender<Result<(), ControlError>>,
     },
     Shutdown,
 }
@@ -78,6 +90,7 @@ impl RuntimeManager {
                     message: None,
                     launched_by_launcher: false,
                 },
+                packages: None,
             }),
             operations: Mutex::new(HashMap::new()),
             shutting_down: AtomicBool::new(false),
@@ -100,6 +113,7 @@ impl RuntimeManager {
             runtime_log,
             child: None,
             disabled: false,
+            suspended: false,
             failures: 0,
             next_attempt: None,
             lifecycle: SupervisorLifecycle::Stopped,
@@ -137,6 +151,38 @@ impl RuntimeManager {
     pub fn status_report(&self) -> Option<StatusReport> {
         self.shared.status.lock().ok().map(|status| status.clone())
     }
+
+    /// Stop the runtime and keep it stopped until [`Self::resume`]. Blocks
+    /// until the runtime has stopped.
+    pub fn suspend(&self) -> Result<(), ControlError> {
+        self.call(|reply| Message::Suspend { reply })
+    }
+
+    /// Resume after [`Self::suspend`], starting the runtime and waiting for
+    /// readiness when its lifecycle says it should run. With `trial`, a failed
+    /// start leaves the runtime suspended and does not count as a failure.
+    pub fn resume(&self, trial: bool) -> Result<(), ControlError> {
+        self.call(|reply| Message::Resume { trial, reply })
+    }
+
+    fn call(
+        &self,
+        message: impl FnOnce(mpsc::Sender<Result<(), ControlError>>) -> Message,
+    ) -> Result<(), ControlError> {
+        let unavailable = || {
+            error(
+                ControlErrorCode::RuntimeUnavailable,
+                "the runtime manager has stopped",
+            )
+        };
+        let (reply, response) = mpsc::channel();
+        self.sender
+            .lock()
+            .map_err(|_| unavailable())?
+            .send(message(reply))
+            .map_err(|_| unavailable())?;
+        response.recv().map_err(|_| unavailable())?
+    }
 }
 
 impl RuntimeController for RuntimeManager {
@@ -145,7 +191,17 @@ impl RuntimeController for RuntimeManager {
             .ok_or_else(|| error(ControlErrorCode::InternalError, "status is unavailable"))
     }
 
-    fn start_operation(&self, command: ControlCommand) -> Result<Uuid, ControlError> {
+    fn start_operation(
+        &self,
+        command: ControlCommand,
+        _params: CommandParams,
+    ) -> Result<Uuid, ControlError> {
+        if !command.is_operation() || command.is_package_command() {
+            return Err(error(
+                ControlErrorCode::UnsupportedCommand,
+                &format!("{} is not a runtime operation", command.name()),
+            ));
+        }
         if self.shared.shutting_down.load(Ordering::SeqCst) {
             return Err(error(
                 ControlErrorCode::RuntimeUnavailable,
@@ -153,12 +209,6 @@ impl RuntimeController for RuntimeManager {
             ));
         }
         match command {
-            ControlCommand::Status => {
-                return Err(error(
-                    ControlErrorCode::UnsupportedCommand,
-                    "status is not an operation",
-                ));
-            }
             ControlCommand::Start | ControlCommand::Restart | ControlCommand::Repair
                 if self.shared.state.is_disabled() =>
             {
@@ -316,6 +366,8 @@ struct Worker {
     runtime_log: Logger,
     child: Option<RunningChild>,
     disabled: bool,
+    /// The runtime's package is being replaced; see [`Message::Suspend`].
+    suspended: bool,
     /// Consecutive failures since the runtime last stayed up for
     /// `stable_after`; persisted so supervisor restarts within the same boot
     /// do not reset it.
@@ -350,6 +402,13 @@ impl Worker {
                     operation_id,
                     command,
                 }) => self.handle(operation_id, command),
+                Some(Message::Suspend { reply }) => {
+                    self.suspend();
+                    let _ = reply.send(Ok(()));
+                }
+                Some(Message::Resume { trial, reply }) => {
+                    let _ = reply.send(self.resume(trial));
+                }
                 None => {}
             }
             self.tick();
@@ -416,6 +475,7 @@ impl Worker {
         }
 
         if self.lifecycle == SupervisorLifecycle::Recovering
+            && !self.suspended
             && self.child.is_none()
             && self
                 .next_attempt
@@ -433,11 +493,25 @@ impl Worker {
     fn handle(&mut self, operation_id: Uuid, command: ControlCommand) {
         let op = Some(operation_id);
         self.progress(op, OperationState::Running, Some(0), None);
+        if self.suspended
+            && matches!(
+                command,
+                ControlCommand::Start
+                    | ControlCommand::Restart
+                    | ControlCommand::Repair
+                    | ControlCommand::Enable
+            )
+        {
+            self.finish(
+                operation_id,
+                Err(error(
+                    ControlErrorCode::PackageBusy,
+                    "the runtime is being updated; try again when the update has finished",
+                )),
+            );
+            return;
+        }
         let result = match command {
-            ControlCommand::Status => Err(error(
-                ControlErrorCode::UnsupportedCommand,
-                "status is not an operation",
-            )),
             ControlCommand::Start => self.command_start(op),
             ControlCommand::Stop => {
                 self.command_stop(op);
@@ -447,8 +521,54 @@ impl Worker {
             ControlCommand::Enable => self.command_enable(op),
             ControlCommand::Disable => self.command_disable(op),
             ControlCommand::Repair => self.command_repair(op),
+            other => Err(error(
+                ControlErrorCode::UnsupportedCommand,
+                &format!("{} is not a runtime operation", other.name()),
+            )),
         };
         self.finish(operation_id, result);
+    }
+
+    fn suspend(&mut self) {
+        self.log.info("suspending the runtime for a package change");
+        self.next_attempt = None;
+        self.stop_child();
+        self.suspended = true;
+        self.message = Some("the runtime is being updated".to_owned());
+        self.publish();
+    }
+
+    fn resume(&mut self, trial: bool) -> Result<(), ControlError> {
+        self.suspended = false;
+        self.message = None;
+        let should_run = !self.disabled
+            && matches!(
+                self.lifecycle,
+                SupervisorLifecycle::Running | SupervisorLifecycle::Recovering
+            );
+        if !should_run || self.child.is_some() {
+            self.publish();
+            return Ok(());
+        }
+        self.log.info(if trial {
+            "starting the updated runtime"
+        } else {
+            "starting the runtime after a package change"
+        });
+        self.lifecycle = SupervisorLifecycle::Running;
+        let failures = self.failures;
+        let result = self.start_runtime(None);
+        if result.is_err() && trial {
+            // The caller restores the previous version and resumes again.
+            self.failures = failures;
+            self.persist_failures();
+            self.next_attempt = None;
+            self.lifecycle = SupervisorLifecycle::Running;
+            self.suspended = true;
+            self.message = Some("the updated runtime did not become ready".to_owned());
+            self.publish();
+        }
+        result
     }
 
     fn command_start(&mut self, op: Option<Uuid>) -> Result<(), ControlError> {
@@ -880,15 +1000,21 @@ impl Worker {
         while let Ok(message) = self.receiver.try_recv() {
             self.pending.push_back(message);
         }
+        let shutting_down = || {
+            error(
+                ControlErrorCode::RuntimeUnavailable,
+                "the supervisor is shutting down",
+            )
+        };
         for message in std::mem::take(&mut self.pending) {
-            if let Message::Command { operation_id, .. } = message {
-                self.finish(
-                    operation_id,
-                    Err(error(
-                        ControlErrorCode::RuntimeUnavailable,
-                        "the supervisor is shutting down",
-                    )),
-                );
+            match message {
+                Message::Command { operation_id, .. } => {
+                    self.finish(operation_id, Err(shutting_down()));
+                }
+                Message::Suspend { reply } | Message::Resume { reply, .. } => {
+                    let _ = reply.send(Err(shutting_down()));
+                }
+                Message::Shutdown => {}
             }
         }
     }
@@ -919,6 +1045,7 @@ impl Worker {
                 message: self.message.clone(),
                 launched_by_launcher: false,
             },
+            packages: None,
         }
     }
 
@@ -970,6 +1097,7 @@ impl Worker {
                     operation.percentage = ProgressPercentage::try_from(100).ok();
                     operation.result = Some(OperationResult::Succeeded {
                         runtime: Some(runtime),
+                        packages: None,
                     });
                 }
                 Err(control_error) => {

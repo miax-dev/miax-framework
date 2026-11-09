@@ -698,11 +698,15 @@ name = "miax-supervisor"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "miax-supervisor-packages",
  "miax-supervisor-protocol",
  "miax-supervisor-server",
+ "semver",
  "serde",
  "serde_json",
  "signal-hook",
+ "time",
+ "tokio",
  "toml",
  "uuid",
 ]

@@ -9,7 +9,9 @@
 //! rejected or rolled-back switch back through `MIAX_LAUNCHER_NOTICE`.
 
 use crate::state::{StateStore, write_atomic};
-use miax_supervisor_protocol::{ControlCommand, ControlError, OperationSnapshot, StatusReport};
+use miax_supervisor_protocol::{
+    CommandParams, ControlCommand, ControlError, ControlResponse, OperationSnapshot, StatusReport,
+};
 use miax_supervisor_server::RuntimeController;
 use serde::Serialize;
 use std::io;
@@ -105,9 +107,6 @@ impl Handover {
         self.requested.load(Ordering::SeqCst)
     }
 
-    // TODO(feature/supervisor-package-commands): call this after a package of
-    // kind `supervisor` is installed and activated, with the version and the
-    // supervisor executable inside its version directory.
     pub fn request_supervisor_switch(&self, version: &str, path: &Path) -> io::Result<()> {
         self.request_supervisor_switch_with(&SwitchRequest::new(version, path))
     }
@@ -154,8 +153,23 @@ impl RuntimeController for LauncherAwareController {
         Ok(report)
     }
 
-    fn start_operation(&self, command: ControlCommand) -> Result<Uuid, ControlError> {
-        self.inner.start_operation(command)
+    fn respond(
+        &self,
+        command: ControlCommand,
+        params: &CommandParams,
+    ) -> Result<ControlResponse, ControlError> {
+        match command {
+            ControlCommand::Status => self.status().map(ControlResponse::from),
+            _ => self.inner.respond(command, params),
+        }
+    }
+
+    fn start_operation(
+        &self,
+        command: ControlCommand,
+        params: CommandParams,
+    ) -> Result<Uuid, ControlError> {
+        self.inner.start_operation(command, params)
     }
 
     fn get_operation(&self, operation_id: Uuid) -> Result<OperationSnapshot, ControlError> {
