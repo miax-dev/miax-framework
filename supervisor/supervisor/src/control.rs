@@ -43,9 +43,9 @@ impl RuntimeController for Controller {
     ) -> Result<ControlResponse, ControlError> {
         match command {
             ControlCommand::Status => self.status().map(ControlResponse::from),
-            ControlCommand::ListPackages | ControlCommand::CheckUpdates => {
-                self.packages()?.respond(command, params)
-            }
+            ControlCommand::ListPackages
+            | ControlCommand::CheckUpdates
+            | ControlCommand::CancelOperation => self.packages()?.respond(command, params),
             _ => Err(ControlError {
                 code: ControlErrorCode::UnsupportedCommand,
                 message: format!("{} is an operation", command.name()),

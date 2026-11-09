@@ -98,9 +98,21 @@ If the previous run did not record a clean shutdown, the next start writes
 `incidents/<UTC timestamp>/` under the logs directory before appending to the
 logs. A bundle contains the last 256 KiB of each log (`*.log.tail`) and
 `incident.json` with the time, previous session, versions (supervisor, protocol,
-runtime executable and its resolved path) and persisted state. Only the newest
-`incidents.keep` bundles are retained. An operation history will be added when
-a durable operation journal exists.
+runtime executable and its resolved path), persisted state and recent package
+operation history. Only the newest `incidents.keep` bundles are retained.
+
+History is captured **before** the new supervisor recovers interrupted work.
+`operations.receipts` includes the latest 32 persisted requests/results, with
+command, times, state, sequence, percentage, supervisor handover target and
+stable error code. `operations.journal` includes the last 32 readable journal
+records, including interrupted staging/activation. Both are bounded independently:
+receipt input is capped at 4 MiB, journal input at its last 256 KiB; package lists
+are limited to 32 entries per receipt and text metadata to 128 characters.
+Truncation, missing files, unreadable/corrupt receipts and malformed journal
+records have explicit status fields; an unavailable history does not prevent
+capturing the other diagnostic evidence. Free-form operation messages, artifact
+URLs, staging paths, environment and runtime-result payloads are not copied.
+Older receipts without command/update timestamps remain readable.
 
 ## Launcher and self-update
 
@@ -158,7 +170,8 @@ state directory.
    launcher's `versions_directory` to that package's directory,
    `<components_directory>/<supervisor package id>`, and `executable` to the
    artifact's entry (default `miax-supervisor`).
-2. The package operation reports success, and after a short grace period the
+2. The package operation persists a provisional handover receipt and remains
+   running. After a short grace period the
    supervisor calls `Handover::request_supervisor_switch_with` with the
    version, `<versions_directory>/<version>/<entry>`, the entry's SHA-256 from
    the install manifest, and `retry_failed` when the user explicitly asked for
@@ -181,6 +194,11 @@ state directory.
 6. If it exits early or does not become healthy, the launcher stops it, adds it
    to `failed`, restores the previous version and starts that. The failed
    version is not retried automatically.
+
+The next supervisor recovers the durable operation receipt. The expected version
+completes it successfully; a restored version completes it with an explicit
+failure. Clients reconnect and follow the original operation ID, so files being
+installed are not reported as a successful supervisor activation prematurely.
 
 The launcher passes `MIAX_LAUNCHER_NOTICE` (the notice) and
 `MIAX_LAUNCHER_FAILED_VERSIONS` (comma-separated) to the supervisor. The
@@ -216,9 +234,21 @@ and rolls the package back as well, so the package inventory and pruning
 
 The supervisor exits with 75 only for a hand-over; the launcher consumes it.
 
-### Updating the launcher (open)
+### Updating the launcher
 
-The launcher is deliberately small and should rarely change. It is not updated
-through the hand-over; the application's installer or bootstrap reinstalls it
-(and the service definition) when needed. A launcher self-update mechanism is
-an open item.
+The launcher is not replaced by the unprivileged supervisor hand-over. The
+application owns its protected replacement and service-definition maintenance.
+Roscoe integrates this into CLI/Manager package updates: verified staging,
+administrator consent when files differ, graceful shutdown, atomic launcher
+replacement, health checks and retained recovery backups.
+
+`miax-launcher --check-supervisor VERSION --config FILE` probes the expected
+supervisor without acquiring the launcher's lifetime lock.
+`--check-stopped --config FILE` requires both an absent socket and an available
+launcher lock, so service maintenance cannot mistake control-server shutdown
+for complete process-tree shutdown. The administrator-only
+`--maintain-service --config FILE SCRIPT SOURCE LAUNCHER VERSION` runs the
+application maintenance script under a separate inherited kernel file lock;
+concurrent maintenance is rejected and interruption releases the lock when
+the script and its children exit. It does not interpret catalog policy or
+replace application files on its own.

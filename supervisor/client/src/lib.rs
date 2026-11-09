@@ -90,6 +90,7 @@ pub mod commands {
     pub const UPDATE: &str = "update";
     pub const REMOVE: &str = "remove";
     pub const ROLLBACK: &str = "rollback";
+    pub const CANCEL_OPERATION: &str = "cancel_operation";
 }
 
 #[derive(Clone, Debug)]
@@ -112,7 +113,7 @@ impl Default for ClientOptions {
             connect_timeout: Duration::from_secs(5),
             request_timeout: Duration::from_secs(30),
             poll_interval: Duration::from_millis(250),
-            reconnect_attempts: 5,
+            reconnect_attempts: 32,
             reconnect_initial_delay: Duration::from_millis(200),
             reconnect_max_delay: Duration::from_secs(5),
         }
@@ -256,6 +257,14 @@ impl SupervisorClient {
     pub async fn rollback(&mut self, id: &str) -> Result<Operation<'_>, ClientError> {
         self.operation_command(commands::ROLLBACK, Some(serde_json::json!({ "id": id })))
             .await
+    }
+
+    pub async fn cancel_operation(&mut self, id: Uuid) -> Result<Value, ClientError> {
+        self.response_command(
+            commands::CANCEL_OPERATION,
+            Some(serde_json::json!({"id": id})),
+        )
+        .await
     }
 
     async fn response_command(

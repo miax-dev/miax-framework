@@ -14,9 +14,10 @@ mod state;
 use config::Config;
 use state::{Install, LauncherState, Store, SwitchRequest, Switching};
 use std::cmp::Ordering as CmpOrdering;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
-use std::os::unix::fs::PermissionsExt;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
@@ -26,7 +27,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const USAGE: &str = "usage: miax-launcher --config <path> | --version";
+const USAGE: &str = "usage: miax-launcher --config <path> | --check-supervisor <version> --config <path> | --check-stopped --config <path> | --version";
 
 /// Exit code the supervisor uses after writing a switch request.
 const HANDOVER_EXIT: i32 = 75;
@@ -51,6 +52,56 @@ fn main() -> ExitCode {
             println!("miax-launcher {VERSION}");
             ExitCode::SUCCESS
         }
+        [maintain, flag, config, script, source, launcher, version]
+            if maintain == "--maintain-service" && flag == "--config" =>
+        {
+            match maintain_service(Path::new(config), script, [source, launcher, version]) {
+                Ok(status) => {
+                    ExitCode::from(status.code().unwrap_or(i32::from(EXIT_SOFTWARE)) as u8)
+                }
+                Err(error) => {
+                    eprintln!("service maintenance failed: {error}");
+                    ExitCode::from(EXIT_SOFTWARE)
+                }
+            }
+        }
+        [check, flag, path] if check == "--check-stopped" && flag == "--config" => {
+            let result = Config::load(Path::new(path)).and_then(|config| {
+                if !config.state_directory.join(state::LOCK_FILE).is_file() {
+                    return Err("launcher lock is missing; cannot confirm shutdown".to_owned());
+                }
+                let store =
+                    Store::open(&config.state_directory).map_err(|error| error.to_string())?;
+                let _lock = store.lock().map_err(|error| error.to_string())?;
+                if config.socket.exists() {
+                    return Err("supervisor socket still exists".to_owned());
+                }
+                Ok(())
+            });
+            match result {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("service shutdown check failed: {error}");
+                    ExitCode::from(EXIT_SOFTWARE)
+                }
+            }
+        }
+        [check, version, flag, path] if check == "--check-supervisor" && flag == "--config" => {
+            let result = Config::load(Path::new(path)).and_then(|config| {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|error| error.to_string())?;
+                runtime.block_on(health::probe(&config.socket, version, HEALTH_PROBE_TIMEOUT))
+            });
+            match result {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("supervisor health check failed: {error}");
+                    ExitCode::from(EXIT_SOFTWARE)
+                }
+            }
+        }
         [flag, path] if flag == "--config" => match Launcher::new(Path::new(path)) {
             Ok(mut launcher) => match launcher.run() {
                 Ok(code) => ExitCode::from(code),
@@ -69,6 +120,38 @@ fn main() -> ExitCode {
             ExitCode::from(EXIT_USAGE)
         }
     }
+}
+
+fn maintain_service(
+    config: &Path,
+    script: &str,
+    arguments: [&String; 3],
+) -> Result<ExitStatus, String> {
+    if unsafe { libc::geteuid() } != 0 {
+        return Err("administrator approval is required".to_owned());
+    }
+    let root = config.parent().ok_or("config directory is missing")?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(root.join(".service-maintenance.lock"))
+        .map_err(|error| error.to_string())?;
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return Err("another service update is running; wait for it to finish".to_owned());
+    }
+    // Keep the lock in the script as well, even if its parent is interrupted.
+    if unsafe { libc::fcntl(lock.as_raw_fd(), libc::F_SETFD, 0) } != 0 {
+        return Err(io::Error::last_os_error().to_string());
+    }
+    Command::new("/bin/bash")
+        .arg(script)
+        .args(arguments)
+        .status()
+        .map_err(|error| error.to_string())
 }
 
 enum Health {
