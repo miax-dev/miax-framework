@@ -169,7 +169,14 @@ Installing one package version:
    prune versions other than the current and previous one.
 
 The previous version stays on disk; `rollback(id)` switches `current` back to
-it. `remove(id)` removes `current`, the inventory entry and the package
+it only if its saved manifest matches the package/target, its dependencies are
+installed at compatible versions, and all installed dependents accept the
+restored version. Refusal returns a dependency conflict before journal or
+inventory changes; the supervisor also preflights before stopping a runtime.
+This uses local installed metadata and works without fetching the catalog.
+Rollback never silently downgrades other packages. Transaction recovery/undo
+still restores recorded state independently of these user-request checks.
+`remove(id)` removes `current`, the inventory entry and the package
 directory; it refuses mandatory packages and packages other installed packages
 depend on.
 

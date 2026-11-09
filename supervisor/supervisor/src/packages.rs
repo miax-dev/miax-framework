@@ -816,6 +816,10 @@ impl Inner {
     }
 
     async fn rollback(&self, operation_id: Uuid, id: &str) -> Result<Outcome, ControlError> {
+        self.manager
+            .validate_rollback(id)
+            .await
+            .map_err(|failure| map_error(failure, false))?;
         self.progress(operation_id, Some(20), Some(format!("Rolling back {id}")));
         let is_runtime = self.runtime_package.as_deref() == Some(id);
         if is_runtime {
