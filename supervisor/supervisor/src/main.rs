@@ -1,5 +1,6 @@
 use miax_supervisor::auth::PeerPolicy;
 use miax_supervisor::config::Config;
+use miax_supervisor::handover::{HANDOVER_EXIT_CODE, Handover, LauncherAwareController};
 use miax_supervisor::incident::{self, IncidentContext};
 use miax_supervisor::logging::{Logger, RUNTIME_LOG, RotatingFile, SUPERVISOR_LOG};
 use miax_supervisor::runtime::{RuntimeManager, SUPERVISOR_VERSION};
@@ -32,7 +33,8 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         [flag, path] if flag == "--config" => match run(Path::new(path)) {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(Exit::Stopped) => ExitCode::SUCCESS,
+            Ok(Exit::HandOver) => ExitCode::from(HANDOVER_EXIT_CODE),
             Err(message) => {
                 eprintln!("miax-supervisor: {message}");
                 ExitCode::FAILURE
@@ -45,7 +47,13 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(config_path: &Path) -> Result<(), String> {
+enum Exit {
+    Stopped,
+    /// A supervisor switch was requested; the launcher takes over.
+    HandOver,
+}
+
+fn run(config_path: &Path) -> Result<Exit, String> {
     let config = Config::load(config_path).map_err(|error| error.to_string())?;
 
     create_directory(&config.logs.directory, 0o750)?;
@@ -104,6 +112,17 @@ fn run(config_path: &Path) -> Result<(), String> {
             .map_err(|error| format!("cannot install signal handler: {error}"))?;
     }
 
+    let handover = Arc::new(Handover::from_environment(
+        state.clone(),
+        Arc::clone(&terminate),
+    ));
+    if handover.launched_by_launcher() {
+        log.info("started by miax-launcher");
+    }
+    if let Some(notice) = handover.launcher_notice() {
+        log.warn(&format!("launcher: {notice}"));
+    }
+
     let manager = Arc::new(RuntimeManager::start(
         &config,
         state.clone(),
@@ -111,22 +130,30 @@ fn run(config_path: &Path) -> Result<(), String> {
         runtime_log,
     ));
 
-    let result = serve(&config, &manager, &log, &terminate);
+    // TODO(feature/supervisor-package-commands): give `handover` to the package
+    // command handler so installing a `supervisor` package can call
+    // `Handover::request_supervisor_switch`.
+    let result = serve(&config, &manager, &handover, &log, &terminate);
 
     manager.shutdown();
     if let Err(error) = state.mark_clean_shutdown() {
         log.error(&format!("cannot record clean shutdown: {error}"));
     }
     match &result {
+        Ok(()) if handover.switch_requested() => {
+            log.info("supervisor stopped; handing over to miax-launcher");
+            return Ok(Exit::HandOver);
+        }
         Ok(()) => log.info("supervisor stopped"),
         Err(message) => log.error(&format!("supervisor stopped after an error: {message}")),
     }
-    result
+    result.map(|()| Exit::Stopped)
 }
 
 fn serve(
     config: &Config,
     manager: &Arc<RuntimeManager>,
+    handover: &Arc<Handover>,
     log: &Logger,
     terminate: &AtomicBool,
 ) -> Result<(), String> {
@@ -138,7 +165,10 @@ fn serve(
         config.control.allowed_groups.clone(),
     );
     let denial_log = log.clone();
-    let controller: Arc<dyn RuntimeController> = manager.clone();
+    let controller: Arc<dyn RuntimeController> = Arc::new(LauncherAwareController::new(
+        manager.clone(),
+        Arc::clone(handover),
+    ));
     let server = UnixControlServer::bind(
         &config.control.socket,
         config.control.socket_mode,
@@ -174,7 +204,9 @@ fn serve(
     while !terminate.load(Ordering::SeqCst) && !server_thread.is_finished() {
         thread::sleep(SIGNAL_POLL);
     }
-    if terminate.load(Ordering::SeqCst) {
+    if handover.switch_requested() {
+        log.info("supervisor switch requested");
+    } else if terminate.load(Ordering::SeqCst) {
         log.info("termination signal received");
     }
     let _ = shutdown.send(());
