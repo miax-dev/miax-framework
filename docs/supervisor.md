@@ -52,10 +52,27 @@ keep = 10                      # default 10
 
 [state]
 directory = "/Library/Application Support/Roscoe/state"
+
+[packages]                     # optional; enables the package commands
+catalog_url = "https://downloads.example.com/catalog.json"
+components_directory = "/Library/Application Support/Roscoe/components"
+channel = "stable"             # default "stable"
+trusted_keys = [{ key_id = "release-2026", public_key = "<base64 Ed25519>" }]
+runtime_package = "example-runtime"   # optional; package the runtime command runs
+check_interval_hours = 24      # optional; background update check, off by default
 ```
 
-Unknown sections (for example `[packages]` and `[launcher]`) are ignored by
-this version.
+Unknown sections (for example `[launcher]`) are ignored. The `[packages]`
+fields are described in the [package catalog](package-catalog.md#configuration).
+
+When `runtime_package` is set, `runtime.command` should point at that
+package's active version, `<components_directory>/<runtime_package>/current/<entry>`,
+so installing, updating, or rolling back the package changes what the runtime
+runs. The supervisor stops the runtime before activating a new version, starts
+it afterwards, and rolls back to the previous version when the new one does
+not become ready. Interrupted package operations are finished or undone at
+supervisor start before the runtime is started. The periodic check only
+records available updates in `status.packages`; it never installs.
 
 ## Runtime process
 
@@ -136,8 +153,16 @@ state directory.
 ### Hand-over
 
 1. The package mechanism installs the new supervisor into its own version
-   directory and verifies it (signed catalog, SHA-256).
-2. The supervisor calls `Handover::request_supervisor_switch(version, path)`:
+   directory and verifies it (signed catalog, SHA-256). Installing, updating,
+   or rolling back a package of kind `supervisor` does this; set the
+   launcher's `versions_directory` to that package's directory,
+   `<components_directory>/<supervisor package id>`, and `executable` to the
+   artifact's entry (default `miax-supervisor`).
+2. The package operation reports success, and after a short grace period the
+   supervisor calls `Handover::request_supervisor_switch_with` with the
+   version, `<versions_directory>/<version>/<entry>`, the entry's SHA-256 from
+   the install manifest, and `retry_failed` when the user explicitly asked for
+   a version the launcher recorded as failed:
    it writes `<state>/supervisor-switch.json`
    (`{version, path, sha256?, retry_failed, requested_at}`), shuts down
    gracefully (runtime stopped, clean shutdown recorded) and exits with code
@@ -160,8 +185,14 @@ state directory.
 The launcher passes `MIAX_LAUNCHER_NOTICE` (the notice) and
 `MIAX_LAUNCHER_FAILED_VERSIONS` (comma-separated) to the supervisor. The
 supervisor shows the notice as `supervisor.message` when it has no other
-message, reports `supervisor.launched_by_launcher`, and exposes failed versions
-so automatic updates can skip them.
+message, reports `supervisor.launched_by_launcher`, and skips failed versions
+in `check_updates` and in `update` without explicit packages.
+
+The package `current` symlink of the supervisor package is not used by the
+launcher, which keeps its own pointers in `launcher.json`. After the launcher
+rolls back a failed switch, the supervisor starts with the previous version
+and rolls the package back as well, so the package inventory and pruning
+(which keeps the current and previous versions) match the running version.
 
 ### Interrupted hand-over
 
