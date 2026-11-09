@@ -33,8 +33,8 @@ finish.
 
 Commands are `status`, `start`, `stop`, `restart`, `enable`, `disable`,
 `repair`, and the [package commands](#packages) `list_packages`,
-`check_updates`, `install`, `update`, `remove`, and `rollback`. `status`,
-`list_packages`, and `check_updates` receive a response; every other command
+`check_updates`, `install`, `update`, `remove`, `rollback`, and `cancel_operation`. `status`,
+`list_packages`, `check_updates`, and `cancel_operation` receive a response; every other command
 is an operation.
 
 A request may carry a `params` object. Commands without parameters ignore it;
@@ -147,6 +147,7 @@ with `packages_not_configured`. Package kinds are `runtime`, `module`,
 | `update` | `{"packages"?: [string], "channel"?: string}` | operation |
 | `remove` | `{"id": string}` | operation |
 | `rollback` | `{"id": string}` | operation |
+| `cancel_operation` | `{"id": operation UUID}` | response `operation_cancel_requested` |
 
 - `list_packages` classifies every installed or catalog-known package without
   network access: `{"kind":"packages","packages":[{id, name, kind, selection,
@@ -174,6 +175,12 @@ with `packages_not_configured`. Package kinds are `runtime`, `module`,
   runtime package, supervisor packages, and mandatory packages are refused
   with `dependency_conflict`.
 - `rollback` switches a package back to its previous installed version.
+- `cancel_operation` asks an active install/update to stop downloading or discard
+  staged files before activation. It does not interrupt activation, health checks,
+  rollback or a supervisor handover. The response includes `operation_id` and
+  confirms the request, not completion; follow `get_operation` for the final
+  result. Cancellation is a failed result with code `operation_cancelled`.
+  Previously committed steps remain installed; package batches are not atomic.
 
 Package operations run one at a time; another package operation is rejected
 with `package_busy`. A failed download, verification, or catalog check never
@@ -182,9 +189,11 @@ activated is the supervisor's runtime package, the runtime is stopped, the new
 version is activated, and the runtime must become ready again; otherwise the
 activation is rolled back and the previous version is started. Runtime
 `start`, `restart`, `repair`, and `enable` are rejected with `package_busy`
-while that happens. Activating a `supervisor` package finishes the operation
-first and then, under `miax-launcher`, hands over to the new version (the
-control connection closes; see
+while that happens. Activating a `supervisor` package under `miax-launcher`
+persists a handover receipt before closing the control connection. The operation
+remains running until the next supervisor confirms the expected version; a
+launcher rollback produces a failed result. Clients reconnect and follow the
+same operation ID rather than issuing the change again (see
 [launcher and self-update](supervisor.md#launcher-and-self-update)).
 
 A successful package operation result adds the changed packages:
@@ -206,12 +215,17 @@ not be fetched), `catalog_invalid` (signature, structure, expiry, or rollback
 check failed), `package_not_found`, `dependency_conflict`, `package_busy`,
 `packages_not_configured`, and `package_operation_failed` (download,
 verification, unpacking, or activation failed; installed packages are
-unchanged or restored). A repeated request ID with the same
+unchanged or restored for the failing step), and `operation_cancelled`.
+A repeated request ID with the same
 command refers to the same operation; reusing it for a different command
 returns `request_id_conflict`, including when the original command was `status`.
-Operation records must remain queryable for at least the lifetime of the
-supervisor process. Durable journaling is a later
-implementation concern. The runtime controller accepts work independently of
+Operation records remain queryable for the lifetime of the supervisor process.
+The package controller additionally persists accepted requests and terminal
+receipts across restarts, retaining the newest 128 receipts on disk. Interrupted
+non-handover operations are explicitly failed after package-journal recovery,
+not replayed or inferred successful from installed versions. Lifecycle operation
+records and request-ID duplicate detection remain process-local.
+The runtime controller accepts work independently of
 the client connection so a disconnect does not cancel an operation; clients can
 reconnect and query it with `get_operation`.
 
@@ -221,7 +235,7 @@ reconnect and query it with `get_operation`.
 this protocol. `SupervisorClient::connect(path)` opens the socket and completes
 `hello` within a timeout; `status`, `start`, `stop`, `restart`, `enable`,
 `disable`, `repair`, `list_packages`, `check_updates`, `install`, `update`,
-`remove`, and `rollback` are convenience calls, and `request(command, params)`
+`remove`, `rollback`, and `cancel_operation` are convenience calls, and `request(command, params)`
 sends any command by name so commands added to a newer supervisor need no
 client change. When `params` is given it is sent as the request's `params`
 member.

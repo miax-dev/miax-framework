@@ -87,8 +87,9 @@ Rules enforced when parsing (`Catalog::parse`):
 
 - `schema_version` is `1`. Unknown fields are rejected so mistakes surface
   when signing.
-- `generated_at` and `expires_at` are RFC 3339; `expires_at` must be later.
-  Clients refuse an expired catalog for planning and installing.
+- `generated_at` is RFC 3339. `expires_at` is optional; when present it must
+  be later, and clients refuse it after that date. Deployments using live
+  publication checks need not expire unchanged catalogs.
 - `sequence` increases with every publication. Clients persist the last
   accepted sequence and the SHA-256 of its text, reject lower sequences
   (rollback protection) and reject a different catalog with an equal sequence.
@@ -113,13 +114,25 @@ Rules enforced when parsing (`Catalog::parse`):
 
 ## Verification and download
 
-1. Fetch the envelope over HTTPS (size cap, connect/read/total timeouts; only
-   `https` redirects are followed).
+1. For GitHub release-asset catalog URLs, query the live HTTPS release API
+   with cache bypass and require an uploaded asset at that exact URL with a
+   SHA-256 digest. Fetch the envelope with cache bypass, size cap and timeouts;
+   require its complete bytes to match that publication digest. Only `https`
+   redirects are followed. Network/API failure, missing publication digest,
+   or a replacement race is an error, never a cached success.
 2. Check the envelope format, the key ID, the signature, the catalog
    structure, expiry and sequence; then persist the accepted state.
 3. Download each artifact over HTTPS with progress, rejecting artifacts larger
    than the configured cap or the declared size, and verify the exact size and
    SHA-256 before anything is unpacked.
+
+Planning always refreshes online; cached metadata is for inspection only.
+This detects a stale download CDN response and rollback relative to remembered
+state without forcing periodic re-signing. It trusts GitHub's HTTPS API for
+current publication and does not protect against a compromised publisher
+account or TLS authority. Non-GitHub HTTPS catalogs retain generic download
+verification; deployments using those must choose their own freshness policy
+(for example explicit expiry). Installed runtimes do not require connectivity.
 
 ## Installation layout
 
@@ -249,6 +262,8 @@ installer marks the entry executable.
 miax-catalog keygen --out-dir ~/keys --name release [--key-id ID]
 miax-catalog sign catalog.json --key ~/keys/release.secret.json --out catalog.signed.json
 miax-catalog verify catalog.signed.json --public-key ~/keys/release.public.json
+miax-catalog fetch https://github.com/owner/repo/releases/download/catalog/catalog.json \
+  --public-key ~/keys/release.public.json --out catalog.signed.json
 ```
 
 `keygen` writes `<name>.secret.json` (mode 0600) and `<name>.public.json`, each
@@ -256,3 +271,7 @@ miax-catalog verify catalog.signed.json --public-key ~/keys/release.public.json
 the secret file only. The default key ID is the first 16 hex digits of the
 public key's SHA-256. `sign` validates the catalog before signing. Keep secret
 keys out of repositories.
+`verify` checks a local document, not whether it is currently published.
+`fetch` also applies the online publication check. `--allow-expired` allows a
+publisher to extend a legacy expired catalog while retaining signature checks;
+normal clients do not use it.

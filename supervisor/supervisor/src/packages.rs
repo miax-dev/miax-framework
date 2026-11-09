@@ -11,6 +11,7 @@
 
 use crate::handover::{Handover, SwitchRequest};
 use crate::logging::Logger;
+use crate::package_operations::OperationStore;
 use crate::runtime::{RuntimeManager, SUPERVISOR_VERSION};
 use crate::state::StateStore;
 use miax_supervisor_packages::{
@@ -28,6 +29,7 @@ use miax_supervisor_protocol::{
 use semver::{Version, VersionReq};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use uuid::Uuid;
@@ -54,6 +56,9 @@ struct Inner {
     handover: Arc<Handover>,
     log: Logger,
     operations: Mutex<HashMap<Uuid, OperationSnapshot>>,
+    receipts: Mutex<OperationStore>,
+    cancellation: Mutex<Option<(Uuid, Arc<AtomicBool>)>>,
+    recovery_error: Mutex<Option<ControlError>>,
     busy: Mutex<Option<Uuid>>,
     summary: Mutex<PackagesStatus>,
 }
@@ -76,6 +81,22 @@ impl PackageService {
             .channel
             .clone()
             .unwrap_or_else(|| DEFAULT_CHANNEL.to_owned());
+        let receipts = OperationStore::load(state.path("package-operations.json"))
+            .map_err(|error| format!("cannot read package operation receipts: {error}"))?;
+        let operations = receipts
+            .receipts
+            .iter()
+            .map(|(id, receipt)| {
+                let mut snapshot = receipt.snapshot.clone();
+                if matches!(
+                    snapshot.state,
+                    OperationState::Accepted | OperationState::Running
+                ) {
+                    snapshot.result = None;
+                }
+                (*id, snapshot)
+            })
+            .collect();
         let manager = PackageManager::new(PackageManagerOptions {
             components_directory: config.components_directory.clone(),
             state_directory: state.path("packages"),
@@ -104,7 +125,10 @@ impl PackageService {
                 runtime: OnceLock::new(),
                 handover,
                 log,
-                operations: Mutex::new(HashMap::new()),
+                operations: Mutex::new(operations),
+                receipts: Mutex::new(receipts),
+                cancellation: Mutex::new(None),
+                recovery_error: Mutex::new(None),
                 busy: Mutex::new(None),
                 summary: Mutex::new(PackagesStatus {
                     updates_available: None,
@@ -135,11 +159,17 @@ impl PackageService {
                         ));
                     }
                 }
-                Err(error) => inner
-                    .log
-                    .error(&format!("cannot recover package operations: {error}")),
+                Err(error) => {
+                    inner.block_recovery(format!("cannot recover package operations: {error}"));
+                    return;
+                }
             }
             inner.align_supervisor_package().await;
+            if let Err(error) = inner.recover_receipts() {
+                inner.block_recovery(format!(
+                    "cannot recover package operation receipts: {error}"
+                ));
+            }
             inner.recount_updates();
         });
     }
@@ -163,6 +193,11 @@ impl PackageService {
                 busy: None,
             });
         summary.busy = self.inner.busy.lock().ok().and_then(|busy| *busy);
+        if let Ok(recovery) = self.inner.recovery_error.lock()
+            && let Some(error) = &*recovery
+        {
+            summary.last_error = Some(error.clone());
+        }
         summary
     }
 
@@ -174,6 +209,21 @@ impl PackageService {
     ) -> Result<ControlResponse, ControlError> {
         let inner = Arc::clone(&self.inner);
         match (command, params) {
+            (ControlCommand::CancelOperation, CommandParams::CancelOperation(params)) => {
+                let id = Uuid::parse_str(&params.id)
+                    .map_err(|_| error(ControlErrorCode::InvalidRequest, "invalid operation ID"))?;
+                let cancellation = self.inner.cancellation.lock().map_err(|_| internal())?;
+                match cancellation.as_ref() {
+                    Some((current, flag)) if *current == id => {
+                        flag.store(true, Ordering::SeqCst);
+                        Ok(ControlResponse::OperationCancelRequested { operation_id: id })
+                    }
+                    _ => Err(error(
+                        ControlErrorCode::InvalidRequest,
+                        "operation is finished or cannot be cancelled; activation and rollback are never interrupted",
+                    )),
+                }
+            }
             (ControlCommand::ListPackages, _) => {
                 self.handle.block_on(async move { inner.list().await })
             }
@@ -199,6 +249,15 @@ impl PackageService {
         command: ControlCommand,
         params: CommandParams,
     ) -> Result<Uuid, ControlError> {
+        if let Some(error) = self
+            .inner
+            .recovery_error
+            .lock()
+            .map_err(|_| internal())?
+            .clone()
+        {
+            return Err(error);
+        }
         let job = match (command, params) {
             (ControlCommand::Install, CommandParams::Install(params)) => Job::Install(params),
             (ControlCommand::Update, CommandParams::Update(params)) => Job::Update(params),
@@ -213,6 +272,7 @@ impl PackageService {
             }
         };
         let operation_id = Uuid::new_v4();
+        let cancellable = matches!(&job, Job::Install(_) | Job::Update(_));
         {
             let mut busy = self.inner.busy.lock().map_err(|_| internal())?;
             if let Some(current) = *busy {
@@ -223,18 +283,29 @@ impl PackageService {
             }
             *busy = Some(operation_id);
         }
-        if let Ok(mut operations) = self.inner.operations.lock() {
-            operations.insert(
-                operation_id,
-                OperationSnapshot {
-                    operation_id,
-                    state: OperationState::Accepted,
-                    sequence: 0,
-                    percentage: None,
-                    message: None,
-                    result: None,
-                },
-            );
+        let snapshot = OperationSnapshot {
+            operation_id,
+            state: OperationState::Accepted,
+            sequence: 0,
+            percentage: None,
+            message: None,
+            result: None,
+        };
+        if let Err(error) = self
+            .inner
+            .save_receipt(snapshot.clone(), None, Some(command))
+        {
+            *self.inner.busy.lock().map_err(|_| internal())? = None;
+            return Err(error);
+        }
+        self.inner
+            .operations
+            .lock()
+            .map_err(|_| internal())?
+            .insert(operation_id, snapshot);
+        if cancellable {
+            *self.inner.cancellation.lock().map_err(|_| internal())? =
+                Some((operation_id, Arc::new(AtomicBool::new(false))));
         }
         let inner = Arc::clone(&self.inner);
         self.handle.spawn(async move {
@@ -303,6 +374,64 @@ struct Outcome {
 }
 
 impl Inner {
+    fn block_recovery(&self, message: String) {
+        self.log.error(&message);
+        let failure = error(
+            ControlErrorCode::PackageOperationFailed,
+            format!(
+                "{message}. Package changes are blocked until recovery succeeds; inspect the service logs and restart after correcting the cause."
+            ),
+        );
+        if let Ok(mut recovery) = self.recovery_error.lock() {
+            *recovery = Some(failure.clone());
+        }
+        if let Ok(mut operations) = self.operations.lock() {
+            for snapshot in operations.values_mut() {
+                if matches!(
+                    snapshot.state,
+                    OperationState::Accepted | OperationState::Running
+                ) {
+                    snapshot.state = OperationState::Failed;
+                    snapshot.sequence += 1;
+                    snapshot.message = Some(failure.message.clone());
+                    snapshot.result = Some(OperationResult::Failed {
+                        error: failure.clone(),
+                    });
+                }
+            }
+        }
+    }
+    fn save_receipt(
+        &self,
+        snapshot: OperationSnapshot,
+        target: Option<String>,
+        command: Option<ControlCommand>,
+    ) -> Result<(), ControlError> {
+        self.receipts.lock().map_err(|_| internal())?.persist(snapshot, target, command)
+            .map_err(|failure| error(ControlErrorCode::InternalError,
+                format!("Cannot persist package operation result: {failure}. Inspect packages before retrying.")))
+    }
+
+    fn recover_receipts(&self) -> Result<(), String> {
+        let mut receipts = self
+            .receipts
+            .lock()
+            .map_err(|_| "package receipts lock poisoned")?;
+        receipts
+            .recover(SUPERVISOR_VERSION)
+            .map_err(|error| error.to_string())?;
+        let mut operations = self
+            .operations
+            .lock()
+            .map_err(|_| "package operations lock poisoned")?;
+        *operations = receipts
+            .receipts
+            .iter()
+            .map(|(id, receipt)| (*id, receipt.snapshot.clone()))
+            .collect();
+        Ok(())
+    }
+
     async fn list(&self) -> Result<ControlResponse, ControlError> {
         let statuses = self
             .manager
@@ -356,7 +485,7 @@ impl Inner {
             catalog: catalog.map(|verified| CatalogSummary {
                 sequence: verified.catalog.sequence,
                 channel: self.channel.clone(),
-                expires_at: Some(rfc3339(verified.catalog.expires_at)),
+                expires_at: verified.catalog.expires_at.map(rfc3339),
             }),
         })
     }
@@ -588,10 +717,15 @@ impl Inner {
         explicit: bool,
     ) -> Result<Outcome, ControlError> {
         if plan.is_empty() {
+            let switch = self.pending_supervisor_switch()?;
             return Ok(Outcome {
                 packages: Vec::new(),
-                message: Some("Everything is up to date".to_owned()),
-                switch: None,
+                message: Some(if switch.is_some() {
+                    "Completing an installed supervisor update".to_owned()
+                } else {
+                    "Everything is up to date".to_owned()
+                }),
+                switch,
             });
         }
         let total = plan.steps.len();
@@ -602,9 +736,21 @@ impl Inner {
             index: Mutex::new(0),
         };
         let guard = RuntimeGuard { inner: self };
+        let cancellation = self
+            .cancellation
+            .lock()
+            .map_err(|_| internal())?
+            .as_ref()
+            .filter(|(id, _)| *id == operation_id)
+            .map(|(_, flag)| Arc::clone(flag));
+        let cancelled = || {
+            cancellation
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::SeqCst))
+        };
         let installed = self
             .manager
-            .execute(&plan, &guard, &|event| tracker.event(event))
+            .execute_cancellable(&plan, &guard, &|event| tracker.event(event), &cancelled)
             .await
             .map_err(|failure| map_error(failure, false))?;
         let switch = plan
@@ -614,11 +760,29 @@ impl Inner {
             .filter_map(|step| installed.iter().find(|package| package.id == step.id))
             .next_back()
             .and_then(|package| self.switch_request(package, explicit));
+        let switch = match switch {
+            Some(request) => Some(request),
+            None => self.pending_supervisor_switch()?,
+        };
         Ok(Outcome {
             packages: installed.iter().map(installed_summary).collect(),
             message: None,
             switch,
         })
+    }
+
+    fn pending_supervisor_switch(&self) -> Result<Option<SwitchRequest>, ControlError> {
+        let inventory = self
+            .manager
+            .inventory()
+            .map_err(|failure| map_error(failure, false))?;
+        let failed = self.handover.failed_versions();
+        Ok(inventory
+            .packages
+            .values()
+            .filter(|package| package.kind == PackageKind::Supervisor)
+            .filter(|package| !failed.contains(&package.version.to_string()))
+            .find_map(|package| self.switch_request(package, false)))
     }
 
     async fn remove(&self, operation_id: Uuid, id: &str) -> Result<Outcome, ControlError> {
@@ -693,7 +857,9 @@ impl Inner {
     /// Hand-over request for an activated supervisor package, or `None` when
     /// it is the running version.
     fn switch_request(&self, package: &InstalledPackage, explicit: bool) -> Option<SwitchRequest> {
-        if Version::parse(SUPERVISOR_VERSION).ok().as_ref() == Some(&package.version) {
+        if Version::parse(SUPERVISOR_VERSION)
+            .is_ok_and(|running| running.cmp_precedence(&package.version).is_eq())
+        {
             return None;
         }
         let entry = package
@@ -722,33 +888,11 @@ impl Inner {
         Some(request)
     }
 
-    /// Publish the result, then hand over to a newly activated supervisor.
+    /// Keep a hand-over operation running until the next supervisor confirms
+    /// its own version. Clients reconnect using the durable operation ID.
     async fn complete(&self, operation_id: Uuid, outcome: Result<Outcome, ControlError>) {
-        let (result, switch) = match outcome {
-            Ok(mut outcome) => {
-                let switch = outcome.switch.take();
-                if let Some(request) = &switch {
-                    outcome.message = Some(if self.handover.launched_by_launcher() {
-                        format!(
-                            "Supervisor {} installed; the supervisor restarts into it now",
-                            request.version
-                        )
-                    } else {
-                        format!(
-                            "Supervisor {} installed; it is used after the next supervisor restart",
-                            request.version
-                        )
-                    });
-                }
-                (Ok(outcome), switch)
-            }
-            Err(failure) => (Err(failure), None),
-        };
-        if let Err(failure) = &result {
-            self.log.warn(&format!(
-                "package operation {operation_id} failed: {}",
-                failure.message
-            ));
+        if let Ok(mut cancellation) = self.cancellation.lock() {
+            *cancellation = None;
         }
         self.recount_updates();
         let runtime = self
@@ -756,53 +900,107 @@ impl Inner {
             .get()
             .and_then(|runtime| runtime.status_report())
             .map(|report| report.runtime);
-        if let Ok(mut operations) = self.operations.lock()
-            && let Some(operation) = operations.get_mut(&operation_id)
-        {
-            operation.sequence += 1;
-            match result {
-                Ok(outcome) => {
-                    operation.state = OperationState::Succeeded;
-                    operation.percentage = ProgressPercentage::try_from(100).ok();
-                    if outcome.message.is_some() {
-                        operation.message = outcome.message;
+        let mut switch = None;
+        let mut snapshot = match self.operations.lock() {
+            Ok(operations) => match operations.get(&operation_id) {
+                Some(snapshot) => snapshot.clone(),
+                None => return,
+            },
+            Err(_) => return,
+        };
+        snapshot.sequence += 1;
+        match outcome {
+            Ok(outcome) => {
+                snapshot.message = outcome.message;
+                if let Some(request) = outcome.switch {
+                    if self.handover.launched_by_launcher() {
+                        switch = Some(request);
+                    } else {
+                        snapshot.message = Some(format!(
+                            "Supervisor {} is installed. Restart this custom service to activate it; no MIAX launcher is managing this process.",
+                            request.version
+                        ));
                     }
-                    operation.result = Some(OperationResult::Succeeded {
-                        runtime,
-                        packages: Some(outcome.packages),
-                    });
+                }
+                snapshot.state = if switch.is_some() {
+                    OperationState::Running
+                } else {
+                    OperationState::Succeeded
+                };
+                snapshot.percentage =
+                    ProgressPercentage::try_from(if switch.is_some() { 98 } else { 100 }).ok();
+                if let Some(request) = &switch {
+                    snapshot.message = Some(format!(
+                        "Switching to supervisor {}; reconnecting automatically",
+                        request.version
+                    ));
+                }
+                snapshot.result = Some(OperationResult::Succeeded {
+                    runtime,
+                    packages: Some(outcome.packages),
+                });
+            }
+            Err(failure) => {
+                snapshot.state = OperationState::Failed;
+                snapshot.message = Some(failure.message.clone());
+                snapshot.result = Some(OperationResult::Failed { error: failure });
+            }
+        }
+        let target = switch.as_ref().map(|request| request.version.clone());
+        if let Err(failure) = self.save_receipt(snapshot.clone(), target, None) {
+            self.log.error(&failure.message);
+            snapshot.state = OperationState::Failed;
+            snapshot.result = Some(OperationResult::Failed { error: failure });
+            switch = None;
+        }
+        // A provisional result is retained in the receipt for the next process,
+        // not exposed as finished while the hand-over is still running.
+        if switch.is_some() {
+            snapshot.result = None;
+        }
+        if let Ok(mut operations) = self.operations.lock() {
+            operations.insert(operation_id, snapshot);
+        }
+        if let Some(request) = switch {
+            tokio::time::sleep(HANDOVER_GRACE).await;
+            match self.handover.request_supervisor_switch_with(&request) {
+                Ok(()) => {
+                    self.log.info(&format!(
+                        "handing over to supervisor {} at {}",
+                        request.version,
+                        request.path.display()
+                    ));
+                    return;
                 }
                 Err(failure) => {
-                    operation.state = OperationState::Failed;
-                    operation.message = Some(failure.message.clone());
-                    operation.result = Some(OperationResult::Failed { error: failure });
+                    let mut snapshot = self
+                        .operations
+                        .lock()
+                        .ok()
+                        .and_then(|operations| operations.get(&operation_id).cloned());
+                    if let Some(snapshot) = &mut snapshot {
+                        snapshot.sequence += 1;
+                        snapshot.state = OperationState::Failed;
+                        let failure = error(
+                            ControlErrorCode::PackageOperationFailed,
+                            format!(
+                                "Supervisor files are installed but switching versions failed: {failure}"
+                            ),
+                        );
+                        snapshot.message = Some(failure.message.clone());
+                        snapshot.result = Some(OperationResult::Failed { error: failure });
+                        if let Err(failure) = self.save_receipt(snapshot.clone(), None, None) {
+                            self.log.error(&failure.message);
+                        }
+                        if let Ok(mut operations) = self.operations.lock() {
+                            operations.insert(operation_id, snapshot.clone());
+                        }
+                    }
                 }
             }
         }
         if let Ok(mut busy) = self.busy.lock() {
             *busy = None;
-        }
-        let Some(request) = switch else {
-            return;
-        };
-        if !self.handover.launched_by_launcher() {
-            self.log.info(&format!(
-                "supervisor {} installed; not started by miax-launcher, so it takes effect on the next restart",
-                request.version
-            ));
-            return;
-        }
-        tokio::time::sleep(HANDOVER_GRACE).await;
-        match self.handover.request_supervisor_switch_with(&request) {
-            Ok(()) => self.log.info(&format!(
-                "handing over to supervisor {} at {}",
-                request.version,
-                request.path.display()
-            )),
-            Err(failure) => self.log.error(&format!(
-                "cannot request the switch to supervisor {}: {failure}",
-                request.version
-            )),
         }
     }
 
@@ -824,8 +1022,11 @@ impl Inner {
             .values()
             .filter(|package| {
                 package.kind == PackageKind::Supervisor
-                    && package.version != running
-                    && package.previous_version.as_ref() == Some(&running)
+                    && !package.version.cmp_precedence(&running).is_eq()
+                    && package
+                        .previous_version
+                        .as_ref()
+                        .is_some_and(|previous| previous.cmp_precedence(&running).is_eq())
             })
             .map(|package| package.id.clone())
             .collect();
@@ -1082,6 +1283,7 @@ fn count(steps: usize) -> u32 {
 /// unavailable rather than a package download failed.
 fn map_error(failure: PackageError, fetching_catalog: bool) -> ControlError {
     let code = match &failure {
+        PackageError::Cancelled => ControlErrorCode::OperationCancelled,
         PackageError::Download(_) if fetching_catalog => ControlErrorCode::CatalogUnavailable,
         PackageError::InvalidCatalog(_)
         | PackageError::UntrustedCatalog(_)

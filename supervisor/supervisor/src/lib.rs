@@ -9,6 +9,7 @@ pub mod control;
 pub mod handover;
 pub mod incident;
 pub mod logging;
+mod package_operations;
 pub mod packages;
 pub mod readiness;
 pub mod runtime;

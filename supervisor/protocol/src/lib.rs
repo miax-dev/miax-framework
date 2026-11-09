@@ -151,13 +151,18 @@ pub enum ControlCommand {
     Remove,
     /// Switch one package back to its previous version; long-running operation.
     Rollback,
+    /// Ask an install/update operation to stop at a safe boundary.
+    CancelOperation,
 }
 
 impl ControlCommand {
     /// True when the command is accepted as a long-running operation; false
     /// when the supervisor answers it with a direct response.
     pub const fn is_operation(self) -> bool {
-        !matches!(self, Self::Status | Self::ListPackages | Self::CheckUpdates)
+        !matches!(
+            self,
+            Self::Status | Self::ListPackages | Self::CheckUpdates | Self::CancelOperation
+        )
     }
 
     pub const fn is_package_command(self) -> bool {
@@ -169,6 +174,7 @@ impl ControlCommand {
                 | Self::Update
                 | Self::Remove
                 | Self::Rollback
+                | Self::CancelOperation
         )
     }
 }
@@ -220,6 +226,7 @@ pub enum CommandParams {
     Update(UpdateParams),
     Remove(PackageIdParams),
     Rollback(PackageIdParams),
+    CancelOperation(PackageIdParams),
 }
 
 impl CommandParams {
@@ -265,6 +272,7 @@ impl CommandParams {
             }
             ControlCommand::Remove => Self::Remove(typed(command, params, None)?),
             ControlCommand::Rollback => Self::Rollback(typed(command, params, None)?),
+            ControlCommand::CancelOperation => Self::CancelOperation(typed(command, params, None)?),
             _ => Self::None,
         })
     }
@@ -287,6 +295,7 @@ impl ControlCommand {
             Self::Update => "update",
             Self::Remove => "remove",
             Self::Rollback => "rollback",
+            Self::CancelOperation => "cancel_operation",
         }
     }
 }
@@ -294,6 +303,9 @@ impl ControlCommand {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ControlResponse {
+    OperationCancelRequested {
+        operation_id: Uuid,
+    },
     Status {
         runtime: RuntimeSnapshot,
         supervisor: SupervisorSnapshot,
@@ -575,6 +587,7 @@ pub enum ControlErrorCode {
     /// Download, verification, unpacking or activation failed; installed
     /// packages are unchanged or restored.
     PackageOperationFailed,
+    OperationCancelled,
 }
 
 #[cfg(test)]
