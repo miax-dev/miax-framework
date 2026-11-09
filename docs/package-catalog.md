@@ -222,7 +222,24 @@ channel = "stable"              # optional; the application decides
 max_download_bytes = 8589934592 # optional
 max_unpacked_bytes = 34359738368
 download_timeout_secs = 14400
+trusted_keys = [{ key_id = "release-2026", public_key = "<base64 Ed25519>" }]
+runtime_package = "example-runtime" # optional
+check_interval_hours = 24           # optional; off by default
 ```
+
+`trusted_keys` lists the catalog signing keys the installation trusts (key ID
+and standard base64 of the 32-byte Ed25519 public key); the application ships
+them, and at least one is required. `runtime_package` names the package that
+provides the supervisor's runtime command: activating or rolling it back stops
+the runtime and requires it to become ready again. `check_interval_hours`
+enables a background check that only records available updates. The
+supervisor keeps package state in `<state directory>/packages`. The package
+commands are described in the
+[control protocol](supervisor-protocol.md#packages).
+
+Archive entries may sit at the archive's top level: a runtime packaged as
+`example-runtime` plus `_internal/` uses `entry = "example-runtime"`, and the
+installer marks the entry executable.
 
 ## Signing tool
 

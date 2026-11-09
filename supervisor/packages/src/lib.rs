@@ -33,7 +33,7 @@ pub use inventory::{
 pub use journal::{Journal, JournalPhase, JournalRecord, OperationKind};
 pub use manager::{
     ActivationGuard, NoActivationGuard, PackageManager, PackageManagerOptions, PackagesConfig,
-    ProgressEvent, RecoveredOperation, RecoveryReport,
+    ProgressEvent, RecoveredOperation, RecoveryReport, TrustedKeyConfig,
 };
 pub use platform::current_target;
 pub use resolve::{Plan, PlanAction, PlanStep, ResolveRequest, check_updates, resolve};

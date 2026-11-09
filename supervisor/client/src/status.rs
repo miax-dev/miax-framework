@@ -36,6 +36,21 @@ impl Status {
 pub struct StatusView {
     pub runtime: Option<RuntimeStatusView>,
     pub supervisor: Option<SupervisorStatusView>,
+    /// Present when the supervisor manages packages.
+    pub packages: Option<PackagesStatusView>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PackagesStatusView {
+    /// Updates found by the last check; `None` before the first check.
+    pub updates_available: Option<u64>,
+    /// RFC 3339 timestamp of the last completed update check.
+    pub last_check_at: Option<String>,
+    /// Error of the last check (`{"code":...,"message":...}`).
+    pub last_error: Option<Value>,
+    /// Package operation currently running.
+    pub busy: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

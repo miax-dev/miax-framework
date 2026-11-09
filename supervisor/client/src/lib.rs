@@ -42,11 +42,13 @@ mod operation;
 mod status;
 
 pub use error::{ClientError, RemoteError};
-pub use miax_supervisor_protocol::ProtocolVersion;
+pub use miax_supervisor_protocol::{PackageSpec, ProtocolVersion};
 pub use operation::{
     Operation, OperationEvent, OperationProgress, OperationResult, OperationStatus,
 };
-pub use status::{RecoveryView, RuntimeStatusView, Status, StatusView, SupervisorStatusView};
+pub use status::{
+    PackagesStatusView, RecoveryView, RuntimeStatusView, Status, StatusView, SupervisorStatusView,
+};
 
 use miax_supervisor_protocol::{
     ClientMessage, PROTOCOL_VERSION, ProtocolVersionRange, decode_frame, encode_frame,
@@ -82,6 +84,12 @@ pub mod commands {
     pub const ENABLE: &str = "enable";
     pub const DISABLE: &str = "disable";
     pub const REPAIR: &str = "repair";
+    pub const LIST_PACKAGES: &str = "list_packages";
+    pub const CHECK_UPDATES: &str = "check_updates";
+    pub const INSTALL: &str = "install";
+    pub const UPDATE: &str = "update";
+    pub const REMOVE: &str = "remove";
+    pub const ROLLBACK: &str = "rollback";
 }
 
 #[derive(Clone, Debug)]
@@ -193,6 +201,76 @@ impl SupervisorClient {
         self.request(commands::REPAIR, None).await
     }
 
+    /// Installed and detected packages: the raw `packages` response
+    /// (`{"kind":"packages","packages":[...],"catalog":...}`).
+    pub async fn list_packages(&mut self) -> Result<Value, ClientError> {
+        self.response_command(commands::LIST_PACKAGES, None).await
+    }
+
+    /// Fetches and verifies the catalog and returns the raw `updates` response
+    /// (`{"kind":"updates","channel":...,"updates":[...],...}`). `channel`
+    /// overrides the configured channel.
+    pub async fn check_updates(&mut self, channel: Option<&str>) -> Result<Value, ClientError> {
+        let params = channel.map(|channel| serde_json::json!({ "channel": channel }));
+        self.response_command(commands::CHECK_UPDATES, params).await
+    }
+
+    /// Installs packages and their dependencies.
+    pub async fn install(
+        &mut self,
+        packages: Vec<PackageSpec>,
+        channel: Option<&str>,
+    ) -> Result<Operation<'_>, ClientError> {
+        let mut params = serde_json::json!({ "packages": packages });
+        if let Some(channel) = channel {
+            params["channel"] = Value::from(channel);
+        }
+        self.operation_command(commands::INSTALL, Some(params))
+            .await
+    }
+
+    /// Updates the given installed packages, or every installed package when
+    /// `packages` is `None`.
+    pub async fn update(
+        &mut self,
+        packages: Option<Vec<String>>,
+        channel: Option<&str>,
+    ) -> Result<Operation<'_>, ClientError> {
+        let mut params = Map::new();
+        if let Some(packages) = packages {
+            params.insert("packages".to_owned(), Value::from(packages));
+        }
+        if let Some(channel) = channel {
+            params.insert("channel".to_owned(), Value::from(channel));
+        }
+        self.operation_command(commands::UPDATE, Some(Value::Object(params)))
+            .await
+    }
+
+    pub async fn remove(&mut self, id: &str) -> Result<Operation<'_>, ClientError> {
+        self.operation_command(commands::REMOVE, Some(serde_json::json!({ "id": id })))
+            .await
+    }
+
+    /// Switches a package back to its previous installed version.
+    pub async fn rollback(&mut self, id: &str) -> Result<Operation<'_>, ClientError> {
+        self.operation_command(commands::ROLLBACK, Some(serde_json::json!({ "id": id })))
+            .await
+    }
+
+    async fn response_command(
+        &mut self,
+        command: &str,
+        params: Option<Value>,
+    ) -> Result<Value, ClientError> {
+        match self.request(command, params).await? {
+            Reply::Response(response) => Ok(response),
+            Reply::Operation(_) => Err(ClientError::InvalidResponse(format!(
+                "{command} returned an operation"
+            ))),
+        }
+    }
+
     /// Sends any command with a fresh request ID. `params`, when given, is sent
     /// as the request's `params` member.
     pub async fn request(
@@ -296,6 +374,38 @@ impl SupervisorClient {
             .unwrap_or_default()
     }
 
+    /// Waits up to `wait` for an event pushed for `operation_id`. Without a
+    /// connection, or when it fails, this just waits; the next request
+    /// reconnects.
+    pub(crate) async fn wait_pushed(&mut self, operation_id: Uuid, wait: Duration) {
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            if self
+                .pushed
+                .get(&operation_id)
+                .is_some_and(|events| !events.is_empty())
+            {
+                return;
+            }
+            let Some(connection) = self.connection.as_mut() else {
+                tokio::time::sleep_until(deadline).await;
+                return;
+            };
+            match tokio::time::timeout_at(deadline, connection.read()).await {
+                Err(_) => return,
+                Ok(Ok(Incoming::Error {
+                    request_id: None, ..
+                })) => self.connection = None,
+                Ok(Ok(incoming)) => {
+                    if stash_pushed(incoming, &mut self.pushed).is_err() {
+                        self.connection = None;
+                    }
+                }
+                Ok(Err(_)) => self.connection = None,
+            }
+        }
+    }
+
     /// Sends a request and waits for its reply, reconnecting with backoff and
     /// re-sending the same frame (and request ID) after transient failures.
     async fn exchange(
@@ -366,6 +476,7 @@ struct Connection {
     reader: BufReader<OwnedReadHalf>,
     writer: OwnedWriteHalf,
     version: ProtocolVersion,
+    partial: Vec<u8>,
 }
 
 impl Connection {
@@ -384,6 +495,7 @@ impl Connection {
             reader: BufReader::new(reader),
             writer,
             version: PROTOCOL_VERSION,
+            partial: Vec::new(),
         };
 
         tokio::time::timeout(options.connect_timeout, connection.hello(socket_path))
@@ -492,26 +604,7 @@ impl Connection {
                 {
                     return Ok(incoming);
                 }
-                match incoming {
-                    Incoming::Progress {
-                        operation_id,
-                        progress,
-                    } => pushed
-                        .entry(operation_id)
-                        .or_default()
-                        .push_back(PushedEvent::Progress(progress)),
-                    Incoming::Finished {
-                        operation_id,
-                        result,
-                    } => match OperationResult::from_wire(result) {
-                        Ok(result) => pushed
-                            .entry(operation_id)
-                            .or_default()
-                            .push_back(PushedEvent::Finished(result)),
-                        Err(error) => return Err(error),
-                    },
-                    _ => {}
-                }
+                stash_pushed(incoming, pushed)?;
             }
         };
 
@@ -523,13 +616,17 @@ impl Connection {
             })?
     }
 
+    /// Reads one frame. Cancel-safe: a partially read frame is kept in
+    /// `partial` and completed by the next call.
     async fn read(&mut self) -> Result<Incoming, ReadError> {
-        let mut frame = Vec::new();
-        let length = (&mut self.reader)
-            .take(MAX_FRAME_LENGTH)
-            .read_until(b'\n', &mut frame)
-            .await
-            .map_err(ReadError::Closed)?;
+        let limit = MAX_FRAME_LENGTH.saturating_sub(self.partial.len() as u64);
+        let read = (&mut self.reader)
+            .take(limit)
+            .read_until(b'\n', &mut self.partial)
+            .await;
+        let frame = std::mem::take(&mut self.partial);
+        read.map_err(ReadError::Closed)?;
+        let length = frame.len();
         if length == 0 {
             return Err(ReadError::Closed(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
@@ -552,6 +649,35 @@ impl Connection {
             .map(Incoming::from)
             .map_err(|error| ReadError::Invalid(error.to_string()))
     }
+}
+
+/// Keeps pushed operation events for the matching [`Operation`] handle; other
+/// unsolicited frames are ignored.
+fn stash_pushed(
+    incoming: Incoming,
+    pushed: &mut HashMap<Uuid, VecDeque<PushedEvent>>,
+) -> Result<(), ClientError> {
+    match incoming {
+        Incoming::Progress {
+            operation_id,
+            progress,
+        } => pushed
+            .entry(operation_id)
+            .or_default()
+            .push_back(PushedEvent::Progress(progress)),
+        Incoming::Finished {
+            operation_id,
+            result,
+        } => {
+            let result = OperationResult::from_wire(result)?;
+            pushed
+                .entry(operation_id)
+                .or_default()
+                .push_back(PushedEvent::Finished(result));
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 enum ReadError {

@@ -205,7 +205,8 @@ impl<'c> Operation<'c> {
                 Ok(Some(result)) => self.pending.push_back(OperationEvent::Finished(result)),
                 Ok(None) => {
                     if self.pending.is_empty() {
-                        tokio::time::sleep(self.client.options().poll_interval).await;
+                        let interval = self.client.options().poll_interval;
+                        self.client.wait_pushed(self.operation_id, interval).await;
                     }
                 }
                 Err(error) => {

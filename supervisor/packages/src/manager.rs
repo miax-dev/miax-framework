@@ -32,9 +32,39 @@ pub struct PackagesConfig {
     pub max_unpacked_bytes: Option<u64>,
     #[serde(default)]
     pub download_timeout_secs: Option<u64>,
+    /// Catalog signing keys trusted by this installation. Applications may
+    /// also add keys compiled into their build.
+    #[serde(default)]
+    pub trusted_keys: Vec<TrustedKeyConfig>,
+    /// Package id of the runtime the supervisor runs. Activating or rolling
+    /// back this package stops the runtime first and restarts it afterwards.
+    #[serde(default)]
+    pub runtime_package: Option<String>,
+    /// Hours between background update checks; off when unset. Checks only
+    /// record available updates and never install them.
+    #[serde(default)]
+    pub check_interval_hours: Option<u64>,
+}
+
+/// One trusted catalog signing key: `{ key_id = "...", public_key = "<base64>" }`.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrustedKeyConfig {
+    pub key_id: String,
+    /// Standard base64 of the 32-byte Ed25519 public key.
+    pub public_key: String,
 }
 
 impl PackagesConfig {
+    /// The configured trusted keys, validated.
+    pub fn trusted_keys(&self) -> Result<TrustedKeys> {
+        let mut keys = TrustedKeys::new();
+        for key in &self.trusted_keys {
+            keys.add_base64(&key.key_id, &key.public_key)?;
+        }
+        Ok(keys)
+    }
+
     pub fn limits(&self) -> DownloadLimits {
         let mut limits = DownloadLimits::default();
         if let Some(bytes) = self.max_download_bytes {

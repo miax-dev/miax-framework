@@ -21,7 +21,10 @@ its TOML configuration (see docs/supervisor.md); runtime process state and
 supervisor lifecycle are separate status layers (docs/supervisor-protocol.md).
 Supervisor package catalogs are Ed25519-signed JSON with per-artifact SHA-256,
 staged installs and journaled rollback; read [the package catalog](docs/package-catalog.md)
-before changing package installation.
+before changing package installation. Package commands travel over the
+control protocol (request `params`, pushed operation progress); the
+`[packages] runtime_package` is suspended and readiness-checked around its
+activation, and activating a `supervisor` package hands over to the launcher.
 The service manager starts `miax-launcher` (supervisor/launcher), which runs the
 current supervisor version and performs health-checked hand-over with rollback
 for supervisor self-update (exit code 75 + `supervisor-switch.json`); keep the

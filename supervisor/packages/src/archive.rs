@@ -52,10 +52,15 @@ pub fn extract(
     executable_entry: bool,
     max_bytes: u64,
 ) -> Result<Vec<ManifestEntry>> {
+    let executable_path = match entry {
+        Some(entry) if executable_entry => normalize(Path::new(entry))?,
+        _ => None,
+    };
     let mut extractor = Extractor {
         root: root.to_path_buf(),
         remaining: max_bytes,
         entries: Vec::new(),
+        executable_path,
     };
     let file = File::open(archive).map_err(|error| PackageError::io(archive, error))?;
     match format {
@@ -79,6 +84,8 @@ struct Extractor {
     root: PathBuf,
     remaining: u64,
     entries: Vec<ManifestEntry>,
+    /// Entry made executable regardless of the archive's mode bits.
+    executable_path: Option<PathBuf>,
 }
 
 impl Extractor {
@@ -210,7 +217,7 @@ impl Extractor {
     fn write_file(&mut self, relative: &Path, mode: u32, mut reader: impl Read) -> Result<()> {
         self.prepare_parent(relative)?;
         let path = self.root.join(relative);
-        let executable = mode & 0o111 != 0;
+        let executable = mode & 0o111 != 0 || self.executable_path.as_deref() == Some(relative);
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
