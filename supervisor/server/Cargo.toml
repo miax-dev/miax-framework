@@ -1,0 +1,9 @@
+[package]
+name = "miax-supervisor-server"
+edition = "2024"
+description = "Unix-domain-socket control server for optional MIAX supervisors."
+
+[dependencies]
+libc = "0.2"
+miax-supervisor-protocol = { path = "../protocol" }
+uuid = { version = "1", features = ["v4"] }
