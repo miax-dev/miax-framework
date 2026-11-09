@@ -32,7 +32,10 @@ The protocol defines version negotiation, lifecycle requests, operation
 tracking, and progress messages independently of Roscoe's product configuration.
 The server validates peer credentials through an application-supplied policy,
 applies configured socket permissions, and provides idempotent operation
-request IDs. Run its focused tests with
+request IDs. The `miax-supervisor` binary under `supervisor/supervisor` runs an
+application-configured runtime with readiness checks, graceful stop, crash
+recovery, rotating logs and incident bundles; see
+[the supervisor service](docs/supervisor.md). Run the focused tests with
 `cargo test --manifest-path supervisor/Cargo.toml`.
 
 ## Conversation and HTTP contract
