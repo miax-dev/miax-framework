@@ -72,8 +72,39 @@ impl Downloader {
 
     /// Fetch the signed catalog envelope bytes.
     pub async fn fetch_catalog(&self, url: &str) -> Result<Vec<u8>> {
+        let publication = github_publication_url(url)?;
+        let expected = if let Some((api, name)) = publication {
+            let metadata = self.fetch_document(&api).await?;
+            Some(published_digest(&metadata, &name, url)?)
+        } else {
+            None
+        };
+        let bytes = self.fetch_document(url).await?;
+        if let Some(expected) = expected {
+            verify_publication(&bytes, &expected)?;
+        }
+        Ok(bytes)
+    }
+
+    async fn fetch_document(&self, url: &str) -> Result<Vec<u8>> {
         require_https(url)?;
-        let response = self.get(url).await?;
+        let mut fresh_url =
+            reqwest::Url::parse(url).map_err(|error| PackageError::Download(error.to_string()))?;
+        fresh_url
+            .query_pairs_mut()
+            .append_pair("miax_check", &uuid::Uuid::new_v4().to_string());
+        let response = self
+            .client
+            .get(fresh_url)
+            .header("Cache-Control", "no-cache, no-store")
+            .header("Accept", "application/json")
+            .timeout(self.limits.connect_timeout + self.limits.read_timeout)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|error| {
+                PackageError::Download(format!("cannot check current catalog: {error}"))
+            })?;
         let limit = self.limits.max_catalog_bytes;
         if response
             .content_length()
@@ -83,6 +114,7 @@ impl Downloader {
                 "catalog exceeds {limit} bytes"
             )));
         }
+
         let mut body = Vec::new();
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
@@ -96,7 +128,108 @@ impl Downloader {
         }
         Ok(body)
     }
+}
 
+fn verify_publication(bytes: &[u8], expected: &str) -> Result<()> {
+    if crate::util::sha256_hex(bytes) != expected {
+        return Err(PackageError::UntrustedCatalog(
+            "catalog does not match the current GitHub publication; try checking again".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// GitHub's live HTTPS API is the publication authority, independently of the
+/// release download CDN. This does not claim freshness against a compromised
+/// GitHub account or TLS authority.
+fn github_publication_url(url: &str) -> Result<Option<(String, String)>> {
+    let url =
+        reqwest::Url::parse(url).map_err(|error| PackageError::Configuration(error.to_string()))?;
+    if url.host_str() != Some("github.com") {
+        return Ok(None);
+    }
+    let parts: Vec<_> = url.path_segments().into_iter().flatten().collect();
+    match parts.as_slice() {
+        [owner, repo, "releases", "download", tag, asset]
+            if !owner.is_empty() && !repo.is_empty() && !tag.is_empty() && !asset.is_empty() =>
+        {
+            Ok(Some((
+                format!("https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}"),
+                asset.to_string(),
+            )))
+        }
+        _ => Err(PackageError::Configuration(
+            "GitHub catalog URL must name a release asset".into(),
+        )),
+    }
+}
+
+fn published_digest(metadata: &[u8], name: &str, download_url: &str) -> Result<String> {
+    let release: serde_json::Value = serde_json::from_slice(metadata)
+        .map_err(|error| PackageError::json("GitHub publication", error))?;
+    let asset = release["assets"]
+        .as_array()
+        .and_then(|assets| {
+            assets.iter().find(|asset| {
+                asset["name"].as_str() == Some(name)
+                    && asset["state"].as_str() == Some("uploaded")
+                    && asset["browser_download_url"].as_str() == Some(download_url)
+            })
+        })
+        .ok_or_else(|| {
+            PackageError::UntrustedCatalog("catalog is not currently published on GitHub".into())
+        })?;
+    let digest = asset["digest"]
+        .as_str()
+        .and_then(|digest| digest.strip_prefix("sha256:"))
+        .filter(|digest| crate::util::is_sha256_hex(digest))
+        .ok_or_else(|| {
+            PackageError::UntrustedCatalog(
+                "GitHub did not provide the catalog publication checksum; nothing was installed"
+                    .into(),
+            )
+        })?;
+    Ok(digest.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_download_does_not_match_current_publication() {
+        let current = crate::util::sha256_hex(b"current envelope");
+        assert!(verify_publication(b"current envelope", &current).is_ok());
+        assert!(verify_publication(b"old but validly signed envelope", &current).is_err());
+    }
+
+    #[test]
+    fn resolves_publication_authority_and_requires_asset_digest() {
+        let url = "https://github.com/acme/downloads/releases/download/catalog/catalog.json";
+        assert_eq!(
+            github_publication_url(url).unwrap().unwrap().0,
+            "https://api.github.com/repos/acme/downloads/releases/tags/catalog"
+        );
+        let digest = "a".repeat(64);
+        let metadata = serde_json::json!({"assets": [{
+            "name": "catalog.json", "state": "uploaded", "browser_download_url": url,
+            "digest": format!("sha256:{digest}")
+        }]});
+        assert_eq!(
+            published_digest(&serde_json::to_vec(&metadata).unwrap(), "catalog.json", url).unwrap(),
+            digest
+        );
+        let mut missing = metadata.clone();
+        missing["assets"][0]["digest"] = serde_json::Value::Null;
+        assert!(
+            published_digest(&serde_json::to_vec(&missing).unwrap(), "catalog.json", url).is_err()
+        );
+        assert!(
+            published_digest(&serde_json::to_vec(&metadata).unwrap(), "other.json", url).is_err()
+        );
+    }
+}
+impl Downloader {
     /// Download an artifact to `destination`, verifying its declared size and
     /// SHA-256. `progress` receives `(received, total)` bytes. The file is
     /// removed when the download or the verification fails.

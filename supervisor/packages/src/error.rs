@@ -5,6 +5,10 @@ pub type Result<T, E = PackageError> = std::result::Result<T, E>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PackageError {
+    #[error(
+        "package operation cancelled before activation; previously committed packages remain installed"
+    )]
+    Cancelled,
     #[error("I/O error at {path}: {source}")]
     Io {
         path: PathBuf,
