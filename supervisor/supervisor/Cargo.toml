@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 libc = "0.2"
+miax-supervisor-logging = { path = "../logging" }
 miax-supervisor-packages = { path = "../packages" }
 miax-supervisor-protocol = { path = "../protocol" }
 miax-supervisor-server = { path = "../server" }

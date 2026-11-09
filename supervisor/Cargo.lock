@@ -685,6 +685,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "miax-supervisor-client",
+ "miax-supervisor-logging",
  "serde",
  "serde_json",
  "sha2",
@@ -698,6 +699,7 @@ name = "miax-supervisor"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "miax-supervisor-logging",
  "miax-supervisor-packages",
  "miax-supervisor-protocol",
  "miax-supervisor-server",
@@ -720,6 +722,13 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "miax-supervisor-logging"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
