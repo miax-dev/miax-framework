@@ -28,12 +28,70 @@ finish.
 
 ```json
 {"type":"request","request_id":"00000000-0000-0000-0000-000000000001","command":"status"}
-{"type":"response","request_id":"00000000-0000-0000-0000-000000000001","response":{"kind":"status","runtime":{"state":"running","process_id":1234,"last_exit_code":null}}}
+{"type":"response","request_id":"00000000-0000-0000-0000-000000000001","response":{"kind":"status","runtime":{"state":"running","pid":1234,"since":"2026-11-09T16:27:54Z","exit":null},"supervisor":{"lifecycle":"running","version":"0.1.0","recovery":null,"message":null}}}
 ```
 
-The initial lifecycle commands are `status`, `start`, `stop`, and `restart`.
-Install and update commands will be added when their package contract is
-implemented.
+Commands are `status`, `start`, `stop`, `restart`, `enable`, `disable`, and
+`repair`. Every command except `status` is an operation. Install and update
+commands will be added when their package contract is implemented.
+
+## Runtime and supervisor lifecycle
+
+Status reports two layers. `runtime` describes the managed process:
+
+| `runtime.state` | Meaning |
+| --- | --- |
+| `stopped` | No process is running. |
+| `starting` | The process was spawned and readiness is being checked. |
+| `running` | The process passed its readiness check. |
+| `stopping` | The supervisor asked the process to stop and is waiting for it. |
+| `failed` | The last process crashed, exited before readiness, or never became ready. |
+
+`runtime.pid` is set while a process exists; `runtime.since` is the RFC 3339 UTC
+time of the last state change. `runtime.exit` describes the most recent exit:
+`{"code": n|null, "signal": n|null, "requested": bool, "at": rfc3339}`.
+`requested` distinguishes a stop the supervisor asked for from a crash.
+
+`supervisor` describes the policy the supervisor applies to the runtime:
+
+| `supervisor.lifecycle` | Meaning |
+| --- | --- |
+| `running` | The runtime should run; it is starting or running. |
+| `paused` | A client sent `stop`. The runtime stays stopped until `start`, `restart`, or the next supervisor launch. |
+| `stopped` | Nobody asked for the runtime (autostart off) or the supervisor is shutting down. |
+| `disabled` | Persistently off across supervisor restarts and reboots until `enable`. |
+| `recovering` | The runtime failed; the supervisor waits and restarts it with increasing delays. |
+| `needs_repair` | Consecutive failures exceeded the recovery limit; automatic recovery stopped. |
+
+`supervisor.recovery` is `{"attempt": n, "next_attempt_at": rfc3339|null}` while
+there are consecutive failures (otherwise `null`). `attempt` is the number of
+consecutive failures; `next_attempt_at` is set while `recovering`.
+`supervisor.message` is a short safe explanation, such as the failure reason.
+`supervisor.version` is the supervisor's version.
+
+Lifecycle commands:
+
+- `start`: start the runtime if it is not running. From `recovering` it retries
+  immediately; from `needs_repair` it behaves like `repair`. Rejected with
+  `runtime_disabled` while disabled.
+- `stop`: stop the runtime and enter `paused` (or stay `disabled` /
+  `needs_repair`). A `stop` or `disable` received while a start is waiting for
+  readiness interrupts that start.
+- `restart`: stop, then start. Rejected with `runtime_disabled` while disabled.
+- `enable`: clear the persisted disabled flag; the runtime starts when the
+  application configured autostart, otherwise the lifecycle becomes `stopped`.
+- `disable`: persist the disabled flag, stop the runtime, and enter `disabled`.
+- `repair`: reset the consecutive-failure count, clear `needs_repair`, and start
+  the runtime. Rejected with `runtime_disabled` while disabled.
+
+A start succeeds when the runtime passes its readiness check. A failed start
+(spawn error, exit before readiness, readiness timeout) fails the operation and
+counts as a failure: the supervisor enters `recovering` and retries after an
+increasing delay, or `needs_repair` once the configured number of recovery
+attempts is exhausted. A crash of a running runtime is handled the same way.
+The consecutive-failure count is persisted so a supervisor restart within the
+same machine boot keeps it; it resets after the runtime stays up for the
+configured stable period, after `repair`, and on a fresh machine boot.
 
 The Unix-domain-socket server is in `supervisor/server`. The application
 provides a runtime controller and a peer-authorization policy; MIAX obtains
@@ -46,7 +104,7 @@ socket only after acquiring that lock.
 {"type":"request","request_id":"00000000-0000-0000-0000-000000000002","command":"start"}
 {"type":"request_accepted","request_id":"00000000-0000-0000-0000-000000000002","operation_id":"00000000-0000-0000-0000-000000000003"}
 {"type":"operation_progress","operation_id":"00000000-0000-0000-0000-000000000003","sequence":1,"state":"running","percentage":50,"message":"Starting runtime"}
-{"type":"operation_finished","operation_id":"00000000-0000-0000-0000-000000000003","result":{"outcome":"succeeded","runtime":{"state":"running","process_id":1234,"last_exit_code":null}}}
+{"type":"operation_finished","operation_id":"00000000-0000-0000-0000-000000000003","result":{"outcome":"succeeded","runtime":{"state":"running","pid":1234,"since":"2026-11-09T16:27:54Z","exit":null}}}
 ```
 
 Progress sequence numbers increase for each operation. A client that disconnects
@@ -55,7 +113,10 @@ does not cancel an accepted operation; it reconnects and sends
 
 ## Errors and duplicate requests
 
-Errors use stable codes and safe messages. A repeated request ID with the same
+Errors use stable codes and safe messages: `protocol_mismatch`,
+`invalid_request`, `unsupported_command`, `operation_not_found`,
+`request_id_conflict`, `runtime_unavailable`, `runtime_disabled`, and
+`internal_error`. A repeated request ID with the same
 command refers to the same operation; reusing it for a different command
 returns `request_id_conflict`, including when the original command was `status`.
 Operation records must remain queryable for at least the lifetime of the

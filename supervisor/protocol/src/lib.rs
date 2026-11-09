@@ -128,12 +128,38 @@ pub enum ControlCommand {
     Start,
     Stop,
     Restart,
+    /// Clear the persisted disabled flag so the runtime may run again.
+    Enable,
+    /// Stop the runtime and keep it stopped across supervisor restarts and reboots.
+    Disable,
+    /// Clear `needs_repair`, reset the consecutive-failure count and retry the start.
+    Repair,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ControlResponse {
-    Status { runtime: RuntimeSnapshot },
+    Status {
+        runtime: RuntimeSnapshot,
+        supervisor: SupervisorSnapshot,
+    },
+}
+
+/// Both status layers: the runtime process and the supervisor's lifecycle
+/// policy for it.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct StatusReport {
+    pub runtime: RuntimeSnapshot,
+    pub supervisor: SupervisorSnapshot,
+}
+
+impl From<StatusReport> for ControlResponse {
+    fn from(report: StatusReport) -> Self {
+        Self::Status {
+            runtime: report.runtime,
+            supervisor: report.supervisor,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -149,8 +175,56 @@ pub enum RuntimeState {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct RuntimeSnapshot {
     pub state: RuntimeState,
-    pub process_id: Option<u32>,
-    pub last_exit_code: Option<i32>,
+    pub pid: Option<u32>,
+    /// RFC 3339 UTC time at which the process entered its current state.
+    pub since: Option<String>,
+    /// The most recent process exit, if the runtime has exited.
+    pub exit: Option<RuntimeExit>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RuntimeExit {
+    pub code: Option<i32>,
+    pub signal: Option<i32>,
+    /// True when the supervisor asked the process to stop; false for a crash.
+    pub requested: bool,
+    pub at: String,
+}
+
+/// Supervisor lifecycle policy, distinct from the runtime process state.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SupervisorLifecycle {
+    /// The runtime should run; it is starting or running.
+    Running,
+    /// A client stopped the runtime; it stays stopped until started again but
+    /// is not persisted across supervisor restarts.
+    Paused,
+    /// The runtime is not running and no client has asked for it, such as
+    /// with autostart off or during supervisor shutdown.
+    Stopped,
+    /// Persistently disabled; `start` is rejected until `enable`.
+    Disabled,
+    /// The runtime failed and the supervisor is waiting to restart it.
+    Recovering,
+    /// Consecutive failures reached the limit; automatic recovery has stopped
+    /// until `repair` or `start`.
+    NeedsRepair,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SupervisorSnapshot {
+    pub lifecycle: SupervisorLifecycle,
+    pub version: String,
+    pub recovery: Option<RecoveryStatus>,
+    pub message: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RecoveryStatus {
+    /// Consecutive failed attempts since the runtime last became stable.
+    pub attempt: u32,
+    pub next_attempt_at: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -232,6 +306,7 @@ pub enum ControlErrorCode {
     OperationNotFound,
     RequestIdConflict,
     RuntimeUnavailable,
+    RuntimeDisabled,
     InternalError,
 }
 
