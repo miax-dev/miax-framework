@@ -2,8 +2,7 @@
 
 use miax_supervisor_protocol::{
     ClientMessage, ControlCommand, ControlError, ControlErrorCode, ControlResponse,
-    OperationSnapshot, PROTOCOL_VERSION, RuntimeSnapshot, ServerMessage, decode_frame,
-    encode_frame,
+    OperationSnapshot, PROTOCOL_VERSION, ServerMessage, StatusReport, decode_frame, encode_frame,
 };
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -30,7 +29,7 @@ pub struct PeerCredentials {
 }
 
 pub trait RuntimeController: Send + Sync + 'static {
-    fn status(&self) -> Result<RuntimeSnapshot, ControlError>;
+    fn status(&self) -> Result<StatusReport, ControlError>;
 
     /// Accept the operation independently of the client connection and return
     /// its stable ID so it can continue after that connection closes.
@@ -404,9 +403,7 @@ fn handle_message(
                 return Ok(true);
             }
 
-            let response = controller
-                .status()
-                .map(|runtime| ControlResponse::Status { runtime });
+            let response = controller.status().map(ControlResponse::from);
             match response {
                 Ok(response) => send_message(
                     stream,
@@ -573,7 +570,8 @@ fn peer_credentials(stream: &UnixStream) -> io::Result<PeerCredentials> {
 mod tests {
     use super::*;
     use miax_supervisor_protocol::{
-        OperationResult, OperationState, ProgressPercentage, ProtocolVersionRange, RuntimeState,
+        OperationResult, OperationState, ProgressPercentage, ProtocolVersionRange, RuntimeSnapshot,
+        RuntimeState, SupervisorLifecycle, SupervisorSnapshot,
     };
     use std::io::{BufRead, BufReader};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -584,12 +582,8 @@ mod tests {
     }
 
     impl RuntimeController for TestController {
-        fn status(&self) -> Result<RuntimeSnapshot, ControlError> {
-            Ok(RuntimeSnapshot {
-                state: RuntimeState::Running,
-                process_id: Some(456),
-                last_exit_code: None,
-            })
+        fn status(&self) -> Result<StatusReport, ControlError> {
+            Ok(test_status())
         }
 
         fn start_operation(&self, _command: ControlCommand) -> Result<Uuid, ControlError> {
@@ -605,9 +599,26 @@ mod tests {
                 percentage: Some(ProgressPercentage::try_from(100).expect("valid progress")),
                 message: Some("Runtime is running".to_owned()),
                 result: Some(OperationResult::Succeeded {
-                    runtime: Some(self.status()?),
+                    runtime: Some(self.status()?.runtime),
                 }),
             })
+        }
+    }
+
+    fn test_status() -> StatusReport {
+        StatusReport {
+            runtime: RuntimeSnapshot {
+                state: RuntimeState::Running,
+                pid: Some(456),
+                since: None,
+                exit: None,
+            },
+            supervisor: SupervisorSnapshot {
+                lifecycle: SupervisorLifecycle::Running,
+                version: "0.0.0".to_owned(),
+                recovery: None,
+                message: None,
+            },
         }
     }
 
@@ -721,13 +732,7 @@ mod tests {
             receive(&mut reader),
             ServerMessage::Response {
                 request_id,
-                response: ControlResponse::Status {
-                    runtime: RuntimeSnapshot {
-                        state: RuntimeState::Running,
-                        process_id: Some(456),
-                        last_exit_code: None,
-                    },
-                },
+                response: test_status().into(),
             }
         );
         send(
