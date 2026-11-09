@@ -1,0 +1,188 @@
+//! Supervisor configuration. The application (for example Roscoe setup)
+//! writes this TOML file; MIAX supplies only the mechanism.
+
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+#[derive(Debug, Deserialize)]
+pub struct Config {
+    pub control: ControlConfig,
+    pub runtime: RuntimeConfig,
+    #[serde(default)]
+    pub recovery: RecoveryConfig,
+    pub logs: LogsConfig,
+    #[serde(default)]
+    pub incidents: IncidentsConfig,
+    pub state: StateConfig,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ControlConfig {
+    pub socket: PathBuf,
+    #[serde(default = "default_socket_mode")]
+    pub socket_mode: u32,
+    #[serde(default)]
+    pub allowed_groups: Vec<String>,
+    #[serde(default)]
+    pub allowed_users: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RuntimeConfig {
+    pub command: Vec<String>,
+    pub working_directory: Option<PathBuf>,
+    #[serde(default)]
+    pub environment: BTreeMap<String, String>,
+    #[serde(default = "default_true")]
+    pub autostart: bool,
+    #[serde(default = "default_stop_timeout_secs")]
+    pub stop_timeout_secs: u64,
+    pub readiness: Option<ReadinessConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReadinessConfig {
+    pub url: String,
+    #[serde(default = "default_readiness_timeout_secs")]
+    pub timeout_secs: u64,
+    #[serde(default = "default_readiness_interval_ms")]
+    pub interval_ms: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub struct RecoveryConfig {
+    pub initial_delay_ms: u64,
+    pub max_delay_secs: u64,
+    pub max_attempts: u32,
+    pub stable_after_secs: u64,
+}
+
+impl Default for RecoveryConfig {
+    fn default() -> Self {
+        Self {
+            initial_delay_ms: 1000,
+            max_delay_secs: 60,
+            max_attempts: 5,
+            stable_after_secs: 300,
+        }
+    }
+}
+
+impl RecoveryConfig {
+    /// Delay before recovery attempt `failures` (1-based): doubles from the
+    /// initial delay up to the maximum.
+    pub fn backoff(&self, failures: u32) -> Duration {
+        let exponent = failures.saturating_sub(1).min(32);
+        let delay = self.initial_delay_ms.saturating_mul(1u64 << exponent);
+        Duration::from_millis(delay).min(Duration::from_secs(self.max_delay_secs))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LogsConfig {
+    pub directory: PathBuf,
+    #[serde(default = "default_log_max_bytes")]
+    pub max_bytes: u64,
+    #[serde(default = "default_log_max_files")]
+    pub max_files: u32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub struct IncidentsConfig {
+    pub keep: usize,
+}
+
+impl Default for IncidentsConfig {
+    fn default() -> Self {
+        Self { keep: 10 }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StateConfig {
+    pub directory: PathBuf,
+}
+
+#[derive(Debug)]
+pub struct ConfigError(String);
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+impl Config {
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        let text = std::fs::read_to_string(path).map_err(|error| {
+            ConfigError(format!("cannot read config {}: {error}", path.display()))
+        })?;
+        let config: Self = toml::from_str(&text)
+            .map_err(|error| ConfigError(format!("invalid config {}: {error}", path.display())))?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    fn validate(&self) -> Result<(), ConfigError> {
+        if self.runtime.command.first().is_none_or(String::is_empty) {
+            return Err(ConfigError(
+                "runtime.command must name an executable".to_owned(),
+            ));
+        }
+        if let Some(readiness) = &self.runtime.readiness {
+            crate::readiness::HttpTarget::parse(&readiness.url)
+                .map_err(|error| ConfigError(format!("runtime.readiness.url: {error}")))?;
+            if readiness.interval_ms == 0 {
+                return Err(ConfigError(
+                    "runtime.readiness.interval_ms must be positive".to_owned(),
+                ));
+            }
+        }
+        if self.recovery.max_attempts == 0 {
+            return Err(ConfigError(
+                "recovery.max_attempts must be positive".to_owned(),
+            ));
+        }
+        if self.logs.max_bytes == 0 || self.logs.max_files == 0 {
+            return Err(ConfigError(
+                "logs.max_bytes and logs.max_files must be positive".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_socket_mode() -> u32 {
+    0o600
+}
+
+fn default_stop_timeout_secs() -> u64 {
+    20
+}
+
+fn default_readiness_timeout_secs() -> u64 {
+    60
+}
+
+fn default_readiness_interval_ms() -> u64 {
+    250
+}
+
+fn default_log_max_bytes() -> u64 {
+    10 * 1024 * 1024
+}
+
+fn default_log_max_files() -> u32 {
+    5
+}

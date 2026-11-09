@@ -1,0 +1,13 @@
+#![cfg(unix)]
+//! Optional MIAX supervisor: runs one application-configured runtime process,
+//! recovers it after crashes, keeps bounded logs and incident bundles, and
+//! serves the control protocol over a Unix-domain socket.
+
+pub mod auth;
+pub mod config;
+pub mod incident;
+pub mod logging;
+pub mod readiness;
+pub mod runtime;
+pub mod state;
+pub mod time;
