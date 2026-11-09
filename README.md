@@ -26,6 +26,15 @@ model and where reusable parts belong.
 These are Python modules in one repository. No plugin registry, nested
 submodules, separate conversation repository, or workflow engine is introduced.
 
+The optional Rust supervisor includes a language-neutral control protocol under
+`supervisor/protocol` and a Unix-domain-socket server under `supervisor/server`.
+The protocol defines version negotiation, lifecycle requests, operation
+tracking, and progress messages independently of Roscoe's product configuration.
+The server validates peer credentials through an application-supplied policy,
+applies configured socket permissions, and provides idempotent operation
+request IDs. Run its focused tests with
+`cargo test --manifest-path supervisor/Cargo.toml`.
+
 ## Conversation and HTTP contract
 
 The application constructs `Assistant(connections, instructions)`, where each
