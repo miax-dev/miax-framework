@@ -31,9 +31,20 @@ finish.
 {"type":"response","request_id":"00000000-0000-0000-0000-000000000001","response":{"kind":"status","runtime":{"state":"running","pid":1234,"since":"2026-11-09T16:27:54Z","exit":null},"supervisor":{"lifecycle":"running","version":"0.1.0","recovery":null,"message":null}}}
 ```
 
-Commands are `status`, `start`, `stop`, `restart`, `enable`, `disable`, and
-`repair`. Every command except `status` is an operation. Install and update
-commands will be added when their package contract is implemented.
+Commands are `status`, `start`, `stop`, `restart`, `enable`, `disable`,
+`repair`, and the [package commands](#packages) `list_packages`,
+`check_updates`, `install`, `update`, `remove`, and `rollback`. `status`,
+`list_packages`, and `check_updates` receive a response; every other command
+is an operation.
+
+A request may carry a `params` object. Commands without parameters ignore it;
+a command whose parameters are missing or malformed is rejected with
+`invalid_request`. The `params` take part in duplicate detection: the same
+request ID with different parameters is a `request_id_conflict`.
+
+```json
+{"type":"request","request_id":"00000000-0000-0000-0000-000000000004","command":"install","params":{"packages":[{"id":"voice-model","version":"1.2.0"}]}}
+```
 
 ## Runtime and supervisor lifecycle
 
@@ -110,16 +121,92 @@ socket only after acquiring that lock.
 {"type":"operation_finished","operation_id":"00000000-0000-0000-0000-000000000003","result":{"outcome":"succeeded","runtime":{"state":"running","pid":1234,"since":"2026-11-09T16:27:54Z","exit":null}}}
 ```
 
-Progress sequence numbers increase for each operation. A client that disconnects
-does not cancel an accepted operation; it reconnects and sends
-`get_operation` with the operation ID to retrieve its current state.
+After `request_accepted` the server pushes `operation_progress` frames to the
+connection that started the operation whenever its sequence increases, and an
+`operation_finished` frame once it has a result. Pushed frames can arrive
+between a request and its response; clients match responses by `request_id`.
+Progress sequence numbers increase for each operation, and intermediate
+progress may be coalesced. A client that disconnects does not cancel an
+accepted operation; it reconnects and sends `get_operation` with the operation
+ID to retrieve its current state. Pushes are not resumed on the new
+connection.
+
+## Packages
+
+Package commands are available when the supervisor has a `[packages]`
+configuration (see [package catalog](package-catalog.md)); otherwise they fail
+with `packages_not_configured`. Package kinds are `runtime`, `module`,
+`plugin`, `model`, `resource`, and `supervisor`; selections are `mandatory`,
+`essential`, and `optional`.
+
+| Command | `params` | Result |
+| --- | --- | --- |
+| `list_packages` | none | response `packages` |
+| `check_updates` | `{"channel"?: string}` | response `updates` |
+| `install` | `{"packages": [{"id": string, "version"?: string}], "channel"?: string}` | operation |
+| `update` | `{"packages"?: [string], "channel"?: string}` | operation |
+| `remove` | `{"id": string}` | operation |
+| `rollback` | `{"id": string}` | operation |
+
+- `list_packages` classifies every installed or catalog-known package without
+  network access: `{"kind":"packages","packages":[{id, name, kind, selection,
+  state, installed_version, previous_version, installed_at, reason,
+  available_version}], "catalog": {sequence, channel, expires_at}|null}`.
+  `state` is `absent`, `installed`, `incompatible` (installed but unusable with
+  this supervisor or target; `reason` says why), or `damaged` (files missing or
+  changed). `available_version` is the newest version on the configured
+  channel in the last accepted catalog.
+- `check_updates` fetches and verifies the catalog and returns the updates of
+  installed packages (plus missing mandatory packages): `{"kind":"updates",
+  "channel", "catalog_sequence", "checked_at", "updates": [{id, name, kind,
+  action, from_version, version, download_bytes}], "download_bytes"}`.
+  `action` is `install`, `update`, `downgrade`, or `reinstall`. Nothing is
+  installed. Supervisor versions the launcher recorded as failed are left out.
+- `install` installs the listed packages and their dependencies on the channel
+  (the configured one by default). `version` is a semantic-version
+  requirement; a plain version such as `"1.2.0"` means exactly that version.
+  The newest compatible version is used when it is omitted. Requesting a
+  damaged package reinstalls it.
+- `update` updates the named packages, or every installed package when
+  `packages` is omitted. Without `packages`, supervisor versions the launcher
+  recorded as failed are skipped; naming the supervisor package retries them.
+- `remove` removes an optional or essential package nothing depends on. The
+  runtime package, supervisor packages, and mandatory packages are refused
+  with `dependency_conflict`.
+- `rollback` switches a package back to its previous installed version.
+
+Package operations run one at a time; another package operation is rejected
+with `package_busy`. A failed download, verification, or catalog check never
+touches installed packages or the running runtime. When the package being
+activated is the supervisor's runtime package, the runtime is stopped, the new
+version is activated, and the runtime must become ready again; otherwise the
+activation is rolled back and the previous version is started. Runtime
+`start`, `restart`, `repair`, and `enable` are rejected with `package_busy`
+while that happens. Activating a `supervisor` package finishes the operation
+first and then, under `miax-launcher`, hands over to the new version (the
+control connection closes; see
+[launcher and self-update](supervisor.md#launcher-and-self-update)).
+
+A successful package operation result adds the changed packages:
+`{"outcome":"succeeded","runtime":{...},"packages":[{...}]}`.
+
+`status` carries an optional `packages` layer when packages are configured:
+`{"updates_available": n|null, "last_check_at": rfc3339|null, "last_error":
+{code, message}|null, "busy": operation_id?}`. It is updated by
+`check_updates`, by the optional periodic check, and after package
+operations.
 
 ## Errors and duplicate requests
 
 Errors use stable codes and safe messages: `protocol_mismatch`,
 `invalid_request`, `unsupported_command`, `operation_not_found`,
-`request_id_conflict`, `runtime_unavailable`, `runtime_disabled`, and
-`internal_error`. A repeated request ID with the same
+`request_id_conflict`, `runtime_unavailable`, `runtime_disabled`,
+`internal_error`, and for packages `catalog_unavailable` (the catalog could
+not be fetched), `catalog_invalid` (signature, structure, expiry, or rollback
+check failed), `package_not_found`, `dependency_conflict`, `package_busy`,
+`packages_not_configured`, and `package_operation_failed` (download,
+verification, unpacking, or activation failed; installed packages are
+unchanged or restored). A repeated request ID with the same
 command refers to the same operation; reusing it for a different command
 returns `request_id_conflict`, including when the original command was `status`.
 Operation records must remain queryable for at least the lifetime of the
@@ -133,7 +220,8 @@ reconnect and query it with `get_operation`.
 `supervisor/client` (`miax-supervisor-client`) is an async (tokio) client for
 this protocol. `SupervisorClient::connect(path)` opens the socket and completes
 `hello` within a timeout; `status`, `start`, `stop`, `restart`, `enable`,
-`disable`, and `repair` are convenience calls, and `request(command, params)`
+`disable`, `repair`, `list_packages`, `check_updates`, `install`, `update`,
+`remove`, and `rollback` are convenience calls, and `request(command, params)`
 sends any command by name so commands added to a newer supervisor need no
 client change. When `params` is given it is sent as the request's `params`
 member.
@@ -151,5 +239,5 @@ accepted earlier.
 (including a connection closed before `hello_accepted`, which is how the
 server rejects unauthorized peers), protocol incompatibility, remote errors
 with their code and message, timeouts, and a lost connection. Status results
-are kept as JSON with a tolerant typed view (`Status::view`) of the runtime
-and supervisor layers.
+are kept as JSON with a tolerant typed view (`Status::view`) of the runtime,
+supervisor, and packages layers.
