@@ -1,0 +1,240 @@
+# Package catalog and installation
+
+Status: initial contract for the optional MIAX supervisor's package mechanism,
+implemented by the Rust crate `miax-supervisor-packages` in
+`supervisor/packages`. It is application-neutral: the application supplies the
+trusted signing keys, catalog URL, update channel, directories and catalog
+contents. New component releases only need new catalog entries; the
+supervisor code does not change.
+
+## Signed envelope
+
+The catalog URL serves a JSON envelope:
+
+```json
+{
+  "format": "miax-signed-catalog/1",
+  "key_id": "3f1c0a9e5b7d2c44",
+  "signature": "<base64 Ed25519 signature>",
+  "catalog": "<catalog JSON text>"
+}
+```
+
+- `catalog` holds the exact catalog JSON text as a string. Clients verify the
+  signature over those bytes and then parse them, so no JSON canonicalisation is
+  needed.
+- `signature` is standard padded base64 of the 64-byte Ed25519 signature over
+  `"miax-package-catalog-v1\n"` followed by the UTF-8 bytes of `catalog`. The
+  prefix separates catalog signatures from any other use of the key.
+- `key_id` selects one of the application's trusted public keys. Several keys
+  may be trusted at once so keys can be rotated: publish with the new key once
+  every supported supervisor build trusts it, then drop the old key.
+
+Trusted public keys are compiled into the application's supervisor build
+(`TrustedKeys::from_base64_pairs`). A public key is the standard base64 of its
+32 raw bytes. Secret keys never enter a repository.
+
+## Catalog body
+
+```json
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-09T12:00:00Z",
+  "sequence": 42,
+  "expires_at": "2026-12-09T12:00:00Z",
+  "channels": {
+    "stable": {"description": "Released versions"},
+    "beta": {}
+  },
+  "packages": [
+    {
+      "id": "runtime",
+      "name": "Runtime",
+      "description": "Assistant runtime",
+      "kind": "runtime",
+      "selection": "mandatory",
+      "versions": [
+        {
+          "version": "1.2.0",
+          "channels": ["stable", "beta"],
+          "min_supervisor_version": "0.1.0",
+          "released_at": "2026-11-08T10:00:00Z",
+          "notes": "Optional release notes",
+          "dependencies": [{"id": "speech-models", "version": "^1.0"}],
+          "artifacts": {
+            "macos-arm64": {
+              "url": "https://downloads.example.com/runtime-1.2.0-macos-arm64.tar.gz",
+              "sha256": "<64 lowercase hex digits>",
+              "size": 123456789,
+              "format": "tar.gz",
+              "entry": "runtime/runtime-binary",
+              "unpacked_size": 400000000
+            }
+          },
+          "contents": [
+            {"kind": "runtime", "name": "runtime", "path": "runtime/runtime-binary"},
+            {"kind": "module", "name": "conversation", "path": "runtime/_internal"},
+            {"kind": "model", "name": "whisper-base", "path": "models/whisper-base"}
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Rules enforced when parsing (`Catalog::parse`):
+
+- `schema_version` is `1`. Unknown fields are rejected so mistakes surface
+  when signing.
+- `generated_at` and `expires_at` are RFC 3339; `expires_at` must be later.
+  Clients refuse an expired catalog for planning and installing.
+- `sequence` increases with every publication. Clients persist the last
+  accepted sequence and the SHA-256 of its text, reject lower sequences
+  (rollback protection) and reject a different catalog with an equal sequence.
+- Identifiers (package ids, channel names, targets) use lowercase ASCII
+  letters, digits, `.`, `_` and `-`, at most 64 characters.
+- `kind` is `runtime`, `module`, `plugin`, `model`, `resource` or `supervisor`.
+  A package may combine any of these in `contents`, whose `kind` is `runtime`,
+  `module`, `plugin`, `model`, `resource` or `executable`.
+- `selection` is application policy: `mandatory` packages are always installed
+  and cannot be removed; `essential` ones are installed by default and may be
+  removed; `optional` ones are installed on request.
+- Versions are semantic versions and unique per package. Every version lists the
+  channels offering it; each channel must be declared in `channels`.
+- `dependencies` name other catalog packages with a semver requirement.
+- `artifacts` are keyed by target `<os>-<arch>`, e.g. `macos-arm64`,
+  `macos-x86_64`, `linux-x86_64`. `url` must be `https`. `sha256` and `size`
+  describe the exact downloaded bytes. `format` is `tar.gz`, `zip` or `file`
+  (a single file installed at `entry`). `entry` is the main executable or file
+  relative to the package root; `unpacked_size` optionally lowers the
+  extraction cap.
+- Paths in `entry` and `contents` are relative and contain no `..`.
+
+## Verification and download
+
+1. Fetch the envelope over HTTPS (size cap, connect/read/total timeouts; only
+   `https` redirects are followed).
+2. Check the envelope format, the key ID, the signature, the catalog
+   structure, expiry and sequence; then persist the accepted state.
+3. Download each artifact over HTTPS with progress, rejecting artifacts larger
+   than the configured cap or the declared size, and verify the exact size and
+   SHA-256 before anything is unpacked.
+
+## Installation layout
+
+```text
+<components>/<id>/<version>/       unpacked package and .miax-manifest.json
+<components>/<id>/current          relative symlink to <version>
+<components>/.staging/<operation>/ artifact, root/ (unpacking) and replaced/
+<state>/inventory.json             installed packages
+<state>/journal.jsonl              operation journal
+<state>/catalog-state.json         last accepted sequence and digest
+<state>/catalog.json               last accepted signed catalog
+```
+
+`<state>` is the directory the application passes as the package state
+directory, for example `<supervisor state>/packages`. Durable application data
+stays outside the components directory.
+
+Installing one package version:
+
+1. **Begin** – journal the operation and create its staging directory.
+2. Download and verify the artifact into the staging directory.
+3. Unpack into `root/`. Extraction rejects absolute paths, `..` components,
+   writes through earlier symlinks, symlinks whose target is absolute or
+   resolves outside the package, hard links and special files; it drops set-id
+   bits and caps the unpacked bytes. The entry and every `contents` path must
+   exist; runtime and supervisor entries must be executable. A manifest with the
+   size and SHA-256 of every file is written to `.miax-manifest.json`.
+4. **Staged** – journal, then rename `root/` to `<id>/<version>` (an existing
+   directory for that version is first moved to `replaced/`).
+5. **Activated** – create a temporary symlink and rename it over `current`,
+   then journal. The application may stop the component before and check its
+   health after this step (`ActivationGuard`); a failed check rolls back.
+6. **Committed** – update the inventory, journal, remove staging data and
+   prune versions other than the current and previous one.
+
+The previous version stays on disk; `rollback(id)` switches `current` back to
+it. `remove(id)` removes `current`, the inventory entry and the package
+directory; it refuses mandatory packages and packages other installed packages
+depend on.
+
+### Recovery
+
+The journal holds one JSON object per line with the operation ID, kind
+(`install`, `rollback`, `remove`), package, phase (`begin`, `staged`,
+`activated`, `committed`, `rolled_back`), the from/to versions and the staging
+directory. At start the supervisor calls `recover_interrupted()`:
+
+- uncommitted installs are rolled back: a placed version directory is removed,
+  a replaced directory is restored and `current` points to the previous version
+  again (or is removed for a first install);
+- rollbacks and removals that already switched `current` are completed;
+- leftover staging directories are removed and the journal is compacted once no
+  operation is pending.
+
+### Inventory and detection
+
+`inventory.json` records for each package its id, name, kind, version,
+previous version, version directory, `installed_at`, selection, target, entry,
+minimum supervisor version, dependencies and contents.
+
+`detect` classifies every package in the inventory or catalog:
+
+- `absent` – not installed;
+- `installed` – intact and usable;
+- `incompatible` – intact but built for another target, requiring a newer
+  supervisor, or with unmet dependencies;
+- `damaged` – `current` missing or wrong, manifest missing, files missing or
+  changed (sizes, link targets, entry permissions; `Full` depth also checks
+  SHA-256).
+
+## Planning
+
+`resolve` selects the requested packages, all mandatory packages and optionally
+the essential ones, plus their dependencies on the configured channel. It picks
+the newest version that satisfies every requirement (including those of
+installed packages outside the request), supports the running supervisor and has
+an artifact for the target; without `upgrade` it keeps installed versions that
+still satisfy every requirement. The plan lists ordered `install`, `update`,
+`downgrade` and `reinstall` steps (dependencies first), the unchanged packages
+and the total download size. `check_updates` plans upgrades of every installed
+package plus missing mandatory ones. `PackageManager::execute` runs a plan step
+by step and reports progress events (`plan_started`, `step_started`,
+`downloading`, `unpacking`, `activating`, `committed`, `rolled_back`,
+`plan_finished`).
+
+Supervisor packages are installed like any other package; replacing the
+running supervisor binary is the application's or service manager's concern.
+
+## Configuration
+
+The application can embed the optional `[packages]` section in its supervisor
+configuration (`PackagesConfig`):
+
+```toml
+[packages]
+catalog_url = "https://downloads.example.com/catalog.json"
+components_directory = "/path/to/components"
+channel = "stable"              # optional; the application decides
+max_download_bytes = 8589934592 # optional
+max_unpacked_bytes = 34359738368
+download_timeout_secs = 14400
+```
+
+## Signing tool
+
+`miax-catalog` (built from `supervisor/packages`):
+
+```sh
+miax-catalog keygen --out-dir ~/keys --name release [--key-id ID]
+miax-catalog sign catalog.json --key ~/keys/release.secret.json --out catalog.signed.json
+miax-catalog verify catalog.signed.json --public-key ~/keys/release.public.json
+```
+
+`keygen` writes `<name>.secret.json` (mode 0600) and `<name>.public.json`, each
+`{"algorithm": "ed25519", "key_id": …, "public_key": …}` with `secret_key` in
+the secret file only. The default key ID is the first 16 hex digits of the
+public key's SHA-256. `sign` validates the catalog before signing. Keep secret
+keys out of repositories.

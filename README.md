@@ -32,7 +32,11 @@ The protocol defines version negotiation, lifecycle requests, operation
 tracking, and progress messages independently of Roscoe's product configuration.
 The server validates peer credentials through an application-supplied policy,
 applies configured socket permissions, and provides idempotent operation
-request IDs. Run its focused tests with
+request IDs. `supervisor/packages` provides signed package catalogs, verified
+HTTPS downloads, staged installation with atomic activation, rollback and crash
+recovery, an installed-package inventory, and dependency/update planning; its
+`miax-catalog` tool creates signing keys and signs or verifies catalogs (see
+[the package catalog](docs/package-catalog.md)). Run its focused tests with
 `cargo test --manifest-path supervisor/Cargo.toml`.
 
 ## Conversation and HTTP contract
