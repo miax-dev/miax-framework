@@ -5,6 +5,9 @@ contains conversation composition, local Ollama and compatible API adapters, and
 HTTP handling. Roscoe consumes this repository; no assistant identity or web UI
 belongs here.
 
+See [the framework architecture](docs/framework-architecture.md) for the layered
+model and where reusable parts belong.
+
 ## Modules
 
 - `miax.conversation`: immutable messages and model/connection metadata, the provider
