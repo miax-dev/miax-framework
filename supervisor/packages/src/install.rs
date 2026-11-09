@@ -395,8 +395,12 @@ impl Installer {
         self.undo(&pending.0.record)
     }
 
-    /// Switch `current` back to the previous version kept on disk.
-    pub fn rollback(&self, id: &str) -> Result<InstalledPackage> {
+    /// Validate a requested rollback without mutating files or the journal.
+    pub fn validate_rollback(&self, id: &str) -> Result<()> {
+        self.rollback_target(id, true).map(|_| ())
+    }
+
+    fn rollback_target(&self, id: &str, check_dependencies: bool) -> Result<(Version, Version)> {
         let inventory = self.inventory()?;
         let installed = inventory
             .get(id)
@@ -406,14 +410,80 @@ impl Installer {
             .clone()
             .ok_or_else(|| PackageError::NoRollbackTarget(id.to_owned()))?;
         let previous_dir = self.version_dir(id, &previous);
-        InstallManifest::load(&previous_dir)
-            .map_err(|_| PackageError::NoRollbackTarget(id.to_owned()))?;
-        let record = self.new_record(
-            OperationKind::Rollback,
-            id,
-            Some(installed.version.clone()),
-            Some(previous),
-        );
+        let manifest = match InstallManifest::load(&previous_dir) {
+            Err(PackageError::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {
+                return Err(PackageError::NoRollbackTarget(id.to_owned()));
+            }
+            result => result?,
+        };
+        if manifest.schema_version != INSTALL_MANIFEST_SCHEMA_VERSION
+            || manifest.id != id
+            || manifest.version != previous
+            || manifest.target != self.target
+            || manifest.kind != installed.kind
+        {
+            return Err(PackageError::Verification(format!(
+                "rollback manifest for {id} {previous} does not match the installed package and target"
+            )));
+        }
+        if !check_dependencies {
+            return Ok((installed.version.clone(), previous));
+        }
+        // Validate the projected graph before journaling or changing current.
+        // Recovery/undo restores a recorded transaction and intentionally does
+        // not use this user-requested rollback path.
+        for dependency in &manifest.dependencies {
+            let version = if dependency.id == id {
+                Some(&previous)
+            } else {
+                inventory
+                    .get(&dependency.id)
+                    .map(|package| &package.version)
+            };
+            if !version.is_some_and(|version| dependency.version.matches(version)) {
+                return Err(PackageError::Resolution(format!(
+                    "cannot roll back {id} to {previous}: requires {} {}, found {}",
+                    dependency.id,
+                    dependency.version,
+                    version.map_or_else(|| "not installed".to_owned(), ToString::to_string)
+                )));
+            }
+        }
+        for dependent in inventory
+            .packages
+            .values()
+            .filter(|package| package.id != id)
+        {
+            for dependency in dependent
+                .dependencies
+                .iter()
+                .filter(|dependency| dependency.id == id)
+            {
+                if !dependency.version.matches(&previous) {
+                    return Err(PackageError::Resolution(format!(
+                        "cannot roll back {id} to {previous}: installed {} {} requires {id} {}",
+                        dependent.id, dependent.version, dependency.version
+                    )));
+                }
+            }
+        }
+        Ok((installed.version.clone(), previous))
+    }
+
+    /// Switch `current` back to the validated previous version kept on disk.
+    pub fn rollback(&self, id: &str) -> Result<InstalledPackage> {
+        self.rollback_previous(id, true)
+    }
+
+    /// Restore the previous version after failed activation, not a user request.
+    /// Recovery must not be blocked by a partially changed dependency graph.
+    pub fn recover_previous(&self, id: &str) -> Result<InstalledPackage> {
+        self.rollback_previous(id, false)
+    }
+
+    fn rollback_previous(&self, id: &str, check_dependencies: bool) -> Result<InstalledPackage> {
+        let (current, previous) = self.rollback_target(id, check_dependencies)?;
+        let record = self.new_record(OperationKind::Rollback, id, Some(current), Some(previous));
         self.journal.append(&record)?;
         if let Err(error) = switch_current(&self.package_dir(id), record.to_version.as_ref()) {
             let _ = self.undo(&record);
@@ -623,4 +693,180 @@ fn switch_current(package_dir: &Path, version: Option<&Version>) -> Result<()> {
         sync_dir(package_dir)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod rollback_tests {
+    use super::*;
+    use crate::catalog::Dependency;
+
+    struct Fixture {
+        root: PathBuf,
+        installer: Installer,
+        manifest: InstallManifest,
+        inventory: Inventory,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(format!("miax-rollback-{}", Uuid::new_v4()));
+            let installer = Installer::new(
+                root.join("components"),
+                root.join("state"),
+                "macos-arm64",
+                1024,
+            );
+            let manifest = InstallManifest {
+                schema_version: INSTALL_MANIFEST_SCHEMA_VERSION,
+                id: "resource".into(),
+                version: Version::new(1, 0, 0),
+                target: "macos-arm64".into(),
+                artifact_sha256: "0".repeat(64),
+                name: "Resource".into(),
+                kind: PackageKind::Resource,
+                entry: None,
+                min_supervisor_version: None,
+                dependencies: Vec::new(),
+                contents: Vec::new(),
+                files: Vec::new(),
+            };
+            let mut installed = manifest.to_installed(
+                installer.version_dir("resource", &Version::new(2, 0, 0)),
+                Selection::Optional,
+                Some(manifest.version.clone()),
+                OffsetDateTime::now_utc(),
+            );
+            installed.version = Version::new(2, 0, 0);
+            let mut inventory = Inventory::default();
+            inventory.packages.insert(installed.id.clone(), installed);
+            let fixture = Self {
+                root,
+                installer,
+                manifest,
+                inventory,
+            };
+            fixture.save();
+            switch_current(
+                &fixture.installer.package_dir("resource"),
+                Some(&Version::new(2, 0, 0)),
+            )
+            .unwrap();
+            fixture
+        }
+
+        fn save(&self) {
+            let directory = self
+                .installer
+                .version_dir("resource", &self.manifest.version);
+            fs::create_dir_all(&directory).unwrap();
+            write_json_atomic(&directory.join(INSTALL_MANIFEST_FILE), &self.manifest).unwrap();
+            self.installer.store_inventory(&self.inventory).unwrap();
+        }
+
+        fn assert_refused(&self) {
+            let before = fs::read(&self.installer.inventory_path).unwrap();
+            assert!(matches!(
+                self.installer.rollback("resource"),
+                Err(PackageError::Resolution(_))
+            ));
+            assert_eq!(fs::read(&self.installer.inventory_path).unwrap(), before);
+            assert_eq!(
+                fs::read_link(self.installer.package_dir("resource").join(CURRENT_LINK)).unwrap(),
+                Path::new("2.0.0")
+            );
+            assert!(!self.root.join("state/journal.jsonl").exists());
+        }
+
+        fn add_package(&mut self, id: &str, version: Version, dependencies: Vec<Dependency>) {
+            let mut package = self.inventory.get("resource").unwrap().clone();
+            package.id = id.into();
+            package.version = version;
+            package.dependencies = dependencies;
+            self.inventory.packages.insert(id.into(), package);
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.root).unwrap();
+        }
+    }
+
+    fn dependency(id: &str, requirement: &str) -> Dependency {
+        Dependency {
+            id: id.into(),
+            version: requirement.parse().unwrap(),
+        }
+    }
+
+    #[test]
+    fn rollback_refuses_missing_or_incompatible_candidate_dependencies_without_mutation() {
+        let mut fixture = Fixture::new();
+        fixture.manifest.dependencies = vec![dependency("engine", "^1")];
+        fixture.save();
+        fixture.assert_refused();
+        fixture.add_package("engine", Version::new(2, 0, 0), Vec::new());
+        fixture.save();
+        fixture.assert_refused();
+    }
+
+    #[test]
+    fn rollback_refuses_breaking_installed_dependents_without_mutation() {
+        let mut fixture = Fixture::new();
+        fixture.add_package(
+            "consumer",
+            Version::new(1, 0, 0),
+            vec![dependency("resource", "^2")],
+        );
+        fixture.save();
+        fixture.assert_refused();
+    }
+
+    #[test]
+    fn rollback_accepts_compatible_graph_and_uses_restored_metadata() {
+        let mut fixture = Fixture::new();
+        fixture.manifest.dependencies =
+            vec![dependency("engine", "^1"), dependency("resource", "^1")];
+        fixture.add_package("engine", Version::new(1, 5, 0), Vec::new());
+        fixture.add_package(
+            "consumer",
+            Version::new(1, 0, 0),
+            vec![dependency("resource", ">=1, <3")],
+        );
+        fixture.save();
+        let installed = fixture.installer.rollback("resource").unwrap();
+        assert_eq!(installed.version, Version::new(1, 0, 0));
+        assert_eq!(installed.previous_version, Some(Version::new(2, 0, 0)));
+        assert_eq!(installed.dependencies.len(), 2);
+        assert_eq!(
+            fs::read_link(fixture.installer.package_dir("resource").join(CURRENT_LINK)).unwrap(),
+            Path::new("1.0.0")
+        );
+    }
+
+    #[test]
+    fn rollback_rejects_mismatched_manifest_before_mutating() {
+        let mut fixture = Fixture::new();
+        fixture.manifest.id = "different".into();
+        fixture.save();
+        assert!(matches!(
+            fixture.installer.rollback("resource"),
+            Err(PackageError::Verification(_))
+        ));
+        assert!(!fixture.root.join("state/journal.jsonl").exists());
+    }
+
+    #[test]
+    fn failed_activation_recovery_is_not_blocked_by_partial_dependency_graph() {
+        let mut fixture = Fixture::new();
+        fixture.add_package(
+            "consumer",
+            Version::new(1, 0, 0),
+            vec![dependency("resource", "^2")],
+        );
+        fixture.save();
+        fixture.assert_refused();
+        let recovered = fixture.installer.recover_previous("resource").unwrap();
+        assert_eq!(recovered.version, Version::new(1, 0, 0));
+    }
 }

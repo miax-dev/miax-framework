@@ -1,5 +1,5 @@
 //! The launcher reads the supervisor's own TOML file: its `[launcher]`
-//! section plus the state directory and control socket it shares with the
+//! section plus the logs, state directory and control socket it shares with the
 //! supervisor. Other sections are ignored.
 
 use serde::Deserialize;
@@ -18,6 +18,7 @@ pub struct Config {
     pub stop_timeout: Duration,
     pub state_directory: PathBuf,
     pub socket: PathBuf,
+    pub logs: Option<LogsConfig>,
 }
 
 #[derive(Deserialize)]
@@ -25,6 +26,23 @@ struct File {
     launcher: LauncherSection,
     state: StateSection,
     control: ControlSection,
+    logs: Option<LogsConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LogsConfig {
+    pub directory: PathBuf,
+    #[serde(default = "default_log_bytes")]
+    pub max_bytes: u64,
+    #[serde(default = "default_log_files")]
+    pub max_files: u32,
+}
+
+fn default_log_bytes() -> u64 {
+    10 * 1024 * 1024
+}
+fn default_log_files() -> u32 {
+    5
 }
 
 #[derive(Deserialize)]
@@ -72,6 +90,11 @@ impl Config {
         if launcher.health_timeout_secs == 0 {
             return Err("launcher.health_timeout_secs must be positive".to_owned());
         }
+        if let Some(logs) = &file.logs
+            && (!logs.directory.is_absolute() || logs.max_bytes == 0 || logs.max_files == 0)
+        {
+            return Err("logs.directory must be absolute and log limits must be positive".into());
+        }
         Ok(Self {
             versions_directory: launcher.versions_directory,
             executable: launcher.executable,
@@ -79,6 +102,7 @@ impl Config {
             stop_timeout: Duration::from_secs(launcher.stop_timeout_secs),
             state_directory: file.state.directory,
             socket: file.control.socket,
+            logs: file.logs,
         })
     }
 }

@@ -566,12 +566,28 @@ impl PackageManager {
         blocking(move || installer.commit(activated)).await
     }
 
+    /// Preflight a rollback before application-specific runtime suspension.
+    pub async fn validate_rollback(&self, id: &str) -> Result<()> {
+        let _lock = self.operation_lock.lock().await;
+        let installer = self.installer.clone();
+        let id = id.to_owned();
+        blocking(move || installer.validate_rollback(&id)).await
+    }
+
     /// Switch a package back to its previous installed version.
     pub async fn rollback(&self, id: &str) -> Result<InstalledPackage> {
         let _lock = self.operation_lock.lock().await;
         let installer = self.installer.clone();
         let id = id.to_owned();
         blocking(move || installer.rollback(&id)).await
+    }
+
+    /// Restore the prior installation after an activation failure.
+    pub async fn recover_previous(&self, id: &str) -> Result<InstalledPackage> {
+        let _lock = self.operation_lock.lock().await;
+        let installer = self.installer.clone();
+        let id = id.to_owned();
+        blocking(move || installer.recover_previous(&id)).await
     }
 
     /// Remove a package that is neither mandatory nor required by another
