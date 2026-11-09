@@ -16,6 +16,9 @@ and interface applications in the consuming repository.
 Python components require Python 3.12+. MIAX may use different languages for
 independently composed components when they meet through language-neutral
 contracts; the optional Rust supervisor protocol defines a JSON wire contract.
+The `miax-supervisor` binary is application-neutral: the application supplies
+its TOML configuration (see docs/supervisor.md); runtime process state and
+supervisor lifecycle are separate status layers (docs/supervisor-protocol.md).
 `miax.conversation` stays independent of FastAPI; the HTTP adapter is an
 optional `http` extra. Provider HTTP clients are owned by the application and
 closed through its lifecycle.
