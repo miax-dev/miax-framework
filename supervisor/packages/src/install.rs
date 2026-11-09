@@ -395,13 +395,12 @@ impl Installer {
         self.undo(&pending.0.record)
     }
 
-    /// Switch `current` back to the previous version kept on disk.
     /// Validate a requested rollback without mutating files or the journal.
     pub fn validate_rollback(&self, id: &str) -> Result<()> {
-        self.rollback_target(id).map(|_| ())
+        self.rollback_target(id, true).map(|_| ())
     }
 
-    fn rollback_target(&self, id: &str) -> Result<(Version, Version)> {
+    fn rollback_target(&self, id: &str, check_dependencies: bool) -> Result<(Version, Version)> {
         let inventory = self.inventory()?;
         let installed = inventory
             .get(id)
@@ -421,6 +420,9 @@ impl Installer {
             return Err(PackageError::Verification(format!(
                 "rollback manifest for {id} {previous} does not match the installed package and target"
             )));
+        }
+        if !check_dependencies {
+            return Ok((installed.version.clone(), previous));
         }
         // Validate the projected graph before journaling or changing current.
         // Recovery/undo restores a recorded transaction and intentionally does
@@ -463,8 +465,19 @@ impl Installer {
         Ok((installed.version.clone(), previous))
     }
 
+    /// Switch `current` back to the validated previous version kept on disk.
     pub fn rollback(&self, id: &str) -> Result<InstalledPackage> {
-        let (current, previous) = self.rollback_target(id)?;
+        self.rollback_previous(id, true)
+    }
+
+    /// Restore the previous version after failed activation, not a user request.
+    /// Recovery must not be blocked by a partially changed dependency graph.
+    pub fn recover_previous(&self, id: &str) -> Result<InstalledPackage> {
+        self.rollback_previous(id, false)
+    }
+
+    fn rollback_previous(&self, id: &str, check_dependencies: bool) -> Result<InstalledPackage> {
+        let (current, previous) = self.rollback_target(id, check_dependencies)?;
         let record = self.new_record(OperationKind::Rollback, id, Some(current), Some(previous));
         self.journal.append(&record)?;
         if let Err(error) = switch_current(&self.package_dir(id), record.to_version.as_ref()) {
@@ -836,5 +849,19 @@ mod rollback_tests {
             Err(PackageError::Verification(_))
         ));
         assert!(!fixture.root.join("state/journal.jsonl").exists());
+    }
+
+    #[test]
+    fn failed_activation_recovery_is_not_blocked_by_partial_dependency_graph() {
+        let mut fixture = Fixture::new();
+        fixture.add_package(
+            "consumer",
+            Version::new(1, 0, 0),
+            vec![dependency("resource", "^2")],
+        );
+        fixture.save();
+        fixture.assert_refused();
+        let recovered = fixture.installer.recover_previous("resource").unwrap();
+        assert_eq!(recovered.version, Version::new(1, 0, 0));
     }
 }
