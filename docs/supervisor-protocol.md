@@ -63,3 +63,29 @@ supervisor process. Durable journaling is a later
 implementation concern. The runtime controller accepts work independently of
 the client connection so a disconnect does not cancel an operation; clients can
 reconnect and query it with `get_operation`.
+
+## Rust client
+
+`supervisor/client` (`miax-supervisor-client`) is an async (tokio) client for
+this protocol. `SupervisorClient::connect(path)` opens the socket and completes
+`hello` within a timeout; `status`, `start`, `stop`, `restart`, `enable`,
+`disable`, and `repair` are convenience calls, and `request(command, params)`
+sends any command by name so commands added to a newer supervisor need no
+client change. When `params` is given it is sent as the request's `params`
+member.
+
+Lifecycle commands return an `Operation` handle that yields progress in
+increasing sequence order and then the final result. The handle uses pushed
+`operation_progress`/`operation_finished` messages when the supervisor sends
+them and otherwise polls `get_operation`. After a dropped connection the client
+reconnects with exponential backoff, re-sends an unanswered request with the
+same request ID, and resumes operations with `get_operation` without
+re-issuing the command. `resume_operation(operation_id)` continues an operation
+accepted earlier.
+
+`ClientError` separates a supervisor that is not running, permission denied
+(including a connection closed before `hello_accepted`, which is how the
+server rejects unauthorized peers), protocol incompatibility, remote errors
+with their code and message, timeouts, and a lost connection. Status results
+are kept as JSON with a tolerant typed view (`Status::view`) of the runtime
+and supervisor layers.
