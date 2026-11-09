@@ -816,6 +816,10 @@ impl Inner {
     }
 
     async fn rollback(&self, operation_id: Uuid, id: &str) -> Result<Outcome, ControlError> {
+        self.manager
+            .validate_rollback(id)
+            .await
+            .map_err(|failure| map_error(failure, false))?;
         self.progress(operation_id, Some(20), Some(format!("Rolling back {id}")));
         let is_runtime = self.runtime_package.as_deref() == Some(id);
         if is_runtime {
@@ -834,7 +838,7 @@ impl Inner {
         if is_runtime && let Err(failure) = self.trial_runtime().await {
             // The previous version does not start either; return to the
             // version that was running before.
-            let restored = self.manager.rollback(id).await;
+            let restored = self.manager.recover_previous(id).await;
             self.resume_runtime(false).await;
             return Err(match restored {
                 Ok(_) => error(
@@ -1031,7 +1035,7 @@ impl Inner {
             .map(|package| package.id.clone())
             .collect();
         for id in stale {
-            match self.manager.rollback(&id).await {
+            match self.manager.recover_previous(&id).await {
                 Ok(_) => self.log.warn(&format!(
                     "package {id} rolled back to the running supervisor {running}"
                 )),

@@ -83,11 +83,28 @@ in the [control protocol](supervisor-protocol.md#runtime-and-supervisor-lifecycl
 
 ## Logs and incidents
 
-`supervisor.log` and `runtime.log` in the logs directory rotate by size
+`supervisor.log`, `runtime.log` and (when launched by `miax-launcher`)
+`launcher.log` in the logs directory rotate by size
 (`name.log.1` is the most recent rotated file). The supervisor log records
 lifecycle events only; it never records environment values, command arguments,
 secrets, or conversation content. The runtime is responsible for keeping such
 content out of its own output.
+
+The launcher reads the same `[logs]` directory and size/count limits (defaults:
+10 MiB per file, five files including the active file). Its own messages and
+both supervisor stdout/stderr streams share one serialized rotating writer,
+independent of the supervisor's runtime/package machinery. Pipe readers use
+bounded buffers, including output without newlines, and drain before handover.
+An existing oversized launcher log retains only its newest bounded suffix on
+adoption. Log-open/read/write/rotation failures are explicit; startup failures
+before logging is available are also sent to the OS syslog, and capture failure
+stops the child rather than silently losing its output.
+
+Service managers must not independently append to `launcher.log`: the launcher
+owns that file. Roscoe's LaunchDaemon sends the launcher's inherited stdout/stderr
+to `/dev/null`; use the OS system log for failures before launcher log setup.
+Custom configurations omitting `[logs]` retain inherited output, leaving logging
+and rotation to their service manager.
 
 The state directory holds `disabled` (persistent disable flag),
 `recovery.json` (consecutive failures and the boot they belong to),
@@ -123,8 +140,8 @@ service manager starts instead of the supervisor:
 miax-launcher --config /path/to/supervisor.toml
 ```
 
-It reads the same configuration file: its own section plus `[state]` and
-`[control]`.
+It reads the same configuration file: its own section plus `[state]`,
+`[control]` and optional `[logs]`.
 
 ```toml
 [launcher]
