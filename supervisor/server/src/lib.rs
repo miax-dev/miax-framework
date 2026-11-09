@@ -618,6 +618,7 @@ mod tests {
                 version: "0.0.0".to_owned(),
                 recovery: None,
                 message: None,
+                launched_by_launcher: false,
             },
         }
     }

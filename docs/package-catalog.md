@@ -205,8 +205,9 @@ by step and reports progress events (`plan_started`, `step_started`,
 `downloading`, `unpacking`, `activating`, `committed`, `rolled_back`,
 `plan_finished`).
 
-Supervisor packages are installed like any other package; replacing the
-running supervisor binary is the application's or service manager's concern.
+Supervisor packages are installed like any other package; `miax-launcher`
+then switches the running supervisor to the new version
+(see [launcher and self-update](supervisor.md#launcher-and-self-update)).
 
 ## Configuration
 
