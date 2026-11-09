@@ -68,6 +68,9 @@ there are consecutive failures (otherwise `null`). `attempt` is the number of
 consecutive failures; `next_attempt_at` is set while `recovering`.
 `supervisor.message` is a short safe explanation, such as the failure reason.
 `supervisor.version` is the supervisor's version.
+`supervisor.launched_by_launcher` (default `false`) is `true` when
+`miax-launcher` started the supervisor, so it can switch to another installed
+supervisor version (see [launcher and self-update](supervisor.md#launcher-and-self-update)).
 
 Lifecycle commands:
 

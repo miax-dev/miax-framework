@@ -63,6 +63,8 @@ pub struct SupervisorStatusView {
     pub version: Option<String>,
     pub recovery: Option<RecoveryView>,
     pub message: Option<String>,
+    /// Started by `miax-launcher`; can switch supervisor versions.
+    pub launched_by_launcher: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
