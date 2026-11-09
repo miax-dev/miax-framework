@@ -217,8 +217,7 @@ impl Extractor {
     fn write_file(&mut self, relative: &Path, mode: u32, mut reader: impl Read) -> Result<()> {
         self.prepare_parent(relative)?;
         let path = self.root.join(relative);
-        let executable =
-            mode & 0o111 != 0 || self.executable_path.as_deref() == Some(relative);
+        let executable = mode & 0o111 != 0 || self.executable_path.as_deref() == Some(relative);
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)

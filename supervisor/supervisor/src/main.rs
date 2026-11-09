@@ -1,8 +1,10 @@
 use miax_supervisor::auth::PeerPolicy;
 use miax_supervisor::config::Config;
+use miax_supervisor::control::Controller;
 use miax_supervisor::handover::{HANDOVER_EXIT_CODE, Handover, LauncherAwareController};
 use miax_supervisor::incident::{self, IncidentContext};
 use miax_supervisor::logging::{Logger, RUNTIME_LOG, RotatingFile, SUPERVISOR_LOG};
+use miax_supervisor::packages::PackageService;
 use miax_supervisor::runtime::{RuntimeManager, SUPERVISOR_VERSION};
 use miax_supervisor::state::{SessionRecord, StateStore};
 use miax_supervisor::time;
@@ -123,6 +125,18 @@ fn run(config_path: &Path) -> Result<Exit, String> {
         log.warn(&format!("launcher: {notice}"));
     }
 
+    // Finish interrupted package operations before the runtime they may have
+    // been replacing starts.
+    let packages = match &config.packages {
+        Some(packages_config) => {
+            let service =
+                PackageService::new(packages_config, &state, Arc::clone(&handover), log.clone())?;
+            service.recover();
+            Some(Arc::new(service))
+        }
+        None => None,
+    };
+
     let manager = Arc::new(RuntimeManager::start(
         &config,
         state.clone(),
@@ -130,11 +144,16 @@ fn run(config_path: &Path) -> Result<Exit, String> {
         runtime_log,
     ));
 
-    // TODO(feature/supervisor-package-commands): give `handover` to the package
-    // command handler so installing a `supervisor` package can call
-    // `Handover::request_supervisor_switch`.
-    let result = serve(&config, &manager, &handover, &log, &terminate);
+    if let Some(packages) = &packages {
+        packages.attach_runtime(Arc::clone(&manager));
+    }
 
+    let controller = Arc::new(Controller::new(Arc::clone(&manager), packages.clone()));
+    let result = serve(&config, controller, &handover, &log, &terminate);
+
+    if let Some(packages) = &packages {
+        packages.shutdown();
+    }
     manager.shutdown();
     if let Err(error) = state.mark_clean_shutdown() {
         log.error(&format!("cannot record clean shutdown: {error}"));
@@ -152,7 +171,7 @@ fn run(config_path: &Path) -> Result<Exit, String> {
 
 fn serve(
     config: &Config,
-    manager: &Arc<RuntimeManager>,
+    controller: Arc<Controller>,
     handover: &Arc<Handover>,
     log: &Logger,
     terminate: &AtomicBool,
@@ -166,7 +185,7 @@ fn serve(
     );
     let denial_log = log.clone();
     let controller: Arc<dyn RuntimeController> = Arc::new(LauncherAwareController::new(
-        manager.clone(),
+        controller,
         Arc::clone(handover),
     ));
     let server = UnixControlServer::bind(
