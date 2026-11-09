@@ -79,6 +79,10 @@ pub enum ClientMessage {
     Request {
         request_id: Uuid,
         command: ControlCommand,
+        /// Command parameters; see [`CommandParams`]. Commands without
+        /// parameters ignore this field.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        params: Option<serde_json::Value>,
     },
     GetOperation {
         request_id: Uuid,
@@ -134,6 +138,157 @@ pub enum ControlCommand {
     Disable,
     /// Clear `needs_repair`, reset the consecutive-failure count and retry the start.
     Repair,
+    /// Installed and detected packages; answered immediately.
+    ListPackages,
+    /// Fetch and verify the catalog and report available updates; answered
+    /// immediately.
+    CheckUpdates,
+    /// Install packages (and their dependencies); long-running operation.
+    Install,
+    /// Update installed packages; long-running operation.
+    Update,
+    /// Remove one installed package; long-running operation.
+    Remove,
+    /// Switch one package back to its previous version; long-running operation.
+    Rollback,
+}
+
+impl ControlCommand {
+    /// True when the command is accepted as a long-running operation; false
+    /// when the supervisor answers it with a direct response.
+    pub const fn is_operation(self) -> bool {
+        !matches!(self, Self::Status | Self::ListPackages | Self::CheckUpdates)
+    }
+
+    pub const fn is_package_command(self) -> bool {
+        matches!(
+            self,
+            Self::ListPackages
+                | Self::CheckUpdates
+                | Self::Install
+                | Self::Update
+                | Self::Remove
+                | Self::Rollback
+        )
+    }
+}
+
+/// One package requested by `install`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PackageSpec {
+    pub id: String,
+    /// Semantic-version requirement such as `"1.4.2"`, `"=1.4.2"` or `">=1.4"`;
+    /// newest compatible version when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct CheckUpdatesParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct InstallParams {
+    pub packages: Vec<PackageSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct UpdateParams {
+    /// Package ids to update; every installed package when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packages: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+}
+
+/// Parameters of `remove` and `rollback`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PackageIdParams {
+    pub id: String,
+}
+
+/// Typed parameters of a request, validated against its command.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CommandParams {
+    None,
+    CheckUpdates(CheckUpdatesParams),
+    Install(InstallParams),
+    Update(UpdateParams),
+    Remove(PackageIdParams),
+    Rollback(PackageIdParams),
+}
+
+impl CommandParams {
+    /// Parse the request `params` for `command`. Commands without parameters
+    /// ignore them; missing or malformed required parameters are an
+    /// `invalid_request` error.
+    pub fn parse(
+        command: ControlCommand,
+        params: Option<&serde_json::Value>,
+    ) -> Result<Self, ControlError> {
+        fn typed<T: DeserializeOwned>(
+            command: ControlCommand,
+            params: Option<&serde_json::Value>,
+            default: Option<T>,
+        ) -> Result<T, ControlError> {
+            match params {
+                None | Some(serde_json::Value::Null) => default.ok_or_else(|| ControlError {
+                    code: ControlErrorCode::InvalidRequest,
+                    message: format!("{} requires params", command.name()),
+                }),
+                Some(value) => T::deserialize(value).map_err(|error| ControlError {
+                    code: ControlErrorCode::InvalidRequest,
+                    message: format!("invalid {} params: {error}", command.name()),
+                }),
+            }
+        }
+        Ok(match command {
+            ControlCommand::CheckUpdates => {
+                Self::CheckUpdates(typed(command, params, Some(CheckUpdatesParams::default()))?)
+            }
+            ControlCommand::Install => {
+                let params: InstallParams = typed(command, params, None)?;
+                if params.packages.is_empty() {
+                    return Err(ControlError {
+                        code: ControlErrorCode::InvalidRequest,
+                        message: "install requires at least one package".to_owned(),
+                    });
+                }
+                Self::Install(params)
+            }
+            ControlCommand::Update => {
+                Self::Update(typed(command, params, Some(UpdateParams::default()))?)
+            }
+            ControlCommand::Remove => Self::Remove(typed(command, params, None)?),
+            ControlCommand::Rollback => Self::Rollback(typed(command, params, None)?),
+            _ => Self::None,
+        })
+    }
+}
+
+impl ControlCommand {
+    /// Wire name of the command.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Status => "status",
+            Self::Start => "start",
+            Self::Stop => "stop",
+            Self::Restart => "restart",
+            Self::Enable => "enable",
+            Self::Disable => "disable",
+            Self::Repair => "repair",
+            Self::ListPackages => "list_packages",
+            Self::CheckUpdates => "check_updates",
+            Self::Install => "install",
+            Self::Update => "update",
+            Self::Remove => "remove",
+            Self::Rollback => "rollback",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -142,15 +297,36 @@ pub enum ControlResponse {
     Status {
         runtime: RuntimeSnapshot,
         supervisor: SupervisorSnapshot,
+        /// Package summary; absent when package management is not configured.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        packages: Option<PackagesStatus>,
+    },
+    /// Answer to `list_packages`.
+    Packages {
+        packages: Vec<PackageSummary>,
+        /// The last accepted catalog, if any; `list_packages` never fetches.
+        catalog: Option<CatalogSummary>,
+    },
+    /// Answer to `check_updates`.
+    Updates {
+        channel: String,
+        catalog_sequence: u64,
+        /// RFC 3339 UTC time of the check.
+        checked_at: String,
+        updates: Vec<PackageUpdate>,
+        /// Total bytes to download to apply every update.
+        download_bytes: u64,
     },
 }
 
-/// Both status layers: the runtime process and the supervisor's lifecycle
-/// policy for it.
+/// The supervisor's status layers: the runtime process, the supervisor's
+/// lifecycle policy for it and, when configured, package management.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct StatusReport {
     pub runtime: RuntimeSnapshot,
     pub supervisor: SupervisorSnapshot,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packages: Option<PackagesStatus>,
 }
 
 impl From<StatusReport> for ControlResponse {
@@ -158,8 +334,72 @@ impl From<StatusReport> for ControlResponse {
         Self::Status {
             runtime: report.runtime,
             supervisor: report.supervisor,
+            packages: report.packages,
         }
     }
+}
+
+/// Package-management summary in `status`.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PackagesStatus {
+    /// Updates found by the last check; `null` before the first check.
+    pub updates_available: Option<u32>,
+    /// RFC 3339 UTC time of the last completed check.
+    pub last_check_at: Option<String>,
+    /// Error of the last check, cleared by a successful one.
+    pub last_error: Option<ControlError>,
+    /// Package operation currently running, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy: Option<Uuid>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PackageState {
+    /// Known to the catalog but not installed.
+    Absent,
+    Installed,
+    /// Installed but unusable with this supervisor or target.
+    Incompatible,
+    /// Installed files are missing or changed.
+    Damaged,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PackageSummary {
+    pub id: String,
+    pub name: Option<String>,
+    /// `runtime`, `module`, `plugin`, `model`, `resource` or `supervisor`.
+    pub kind: Option<String>,
+    /// `mandatory`, `essential` or `optional`.
+    pub selection: Option<String>,
+    pub state: PackageState,
+    pub installed_version: Option<String>,
+    pub previous_version: Option<String>,
+    pub installed_at: Option<String>,
+    /// Why the package is incompatible or damaged.
+    pub reason: Option<String>,
+    /// Newest version offered on the configured channel by the cached catalog.
+    pub available_version: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct CatalogSummary {
+    pub sequence: u64,
+    pub channel: String,
+    pub expires_at: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PackageUpdate {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    /// `install`, `update`, `downgrade` or `reinstall`.
+    pub action: String,
+    pub from_version: Option<String>,
+    pub version: String,
+    pub download_bytes: u64,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -291,8 +531,15 @@ impl<'de> Deserialize<'de> for ProgressPercentage {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum OperationResult {
-    Succeeded { runtime: Option<RuntimeSnapshot> },
-    Failed { error: ControlError },
+    Succeeded {
+        runtime: Option<RuntimeSnapshot>,
+        /// Packages changed by a package operation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        packages: Option<Vec<PackageSummary>>,
+    },
+    Failed {
+        error: ControlError,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -312,6 +559,22 @@ pub enum ControlErrorCode {
     RuntimeUnavailable,
     RuntimeDisabled,
     InternalError,
+    /// The catalog could not be fetched.
+    CatalogUnavailable,
+    /// The catalog failed signature, structure, expiry or rollback checks.
+    CatalogInvalid,
+    /// The package id is unknown, or not installed for `remove`/`rollback`.
+    PackageNotFound,
+    /// No consistent set of versions exists, or the change is refused because
+    /// other packages or the supervisor depend on the package.
+    DependencyConflict,
+    /// Another package operation is running, or the runtime is being updated.
+    PackageBusy,
+    /// The supervisor has no `[packages]` configuration.
+    PackagesNotConfigured,
+    /// Download, verification, unpacking or activation failed; installed
+    /// packages are unchanged or restored.
+    PackageOperationFailed,
 }
 
 #[cfg(test)]
@@ -336,6 +599,7 @@ mod tests {
         let message = ClientMessage::Request {
             request_id: Uuid::nil(),
             command: ControlCommand::Start,
+            params: None,
         };
 
         let encoded = serde_json::to_value(message).expect("message serializes");

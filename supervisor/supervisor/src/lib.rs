@@ -5,9 +5,11 @@
 
 pub mod auth;
 pub mod config;
+pub mod control;
 pub mod handover;
 pub mod incident;
 pub mod logging;
+pub mod packages;
 pub mod readiness;
 pub mod runtime;
 pub mod state;

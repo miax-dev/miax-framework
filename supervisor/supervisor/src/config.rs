@@ -1,6 +1,7 @@
 //! Supervisor configuration. The application (for example Roscoe setup)
 //! writes this TOML file; MIAX supplies only the mechanism.
 
+use miax_supervisor_packages::PackagesConfig;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -17,6 +18,10 @@ pub struct Config {
     #[serde(default)]
     pub incidents: IncidentsConfig,
     pub state: StateConfig,
+    /// Optional package management; package commands answer
+    /// `packages_not_configured` without it.
+    #[serde(default)]
+    pub packages: Option<PackagesConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -149,6 +154,16 @@ impl Config {
             return Err(ConfigError(
                 "recovery.max_attempts must be positive".to_owned(),
             ));
+        }
+        if let Some(packages) = &self.packages {
+            if packages.trusted_keys.is_empty() {
+                return Err(ConfigError(
+                    "packages.trusted_keys must list at least one catalog signing key".to_owned(),
+                ));
+            }
+            packages
+                .trusted_keys()
+                .map_err(|error| ConfigError(format!("packages.trusted_keys: {error}")))?;
         }
         if self.logs.max_bytes == 0 || self.logs.max_files == 0 {
             return Err(ConfigError(

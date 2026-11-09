@@ -1,7 +1,7 @@
 #![cfg(unix)]
 
 use miax_supervisor_protocol::{
-    ClientMessage, ControlCommand, ControlError, ControlErrorCode, ControlResponse,
+    ClientMessage, CommandParams, ControlCommand, ControlError, ControlErrorCode, ControlResponse,
     OperationSnapshot, PROTOCOL_VERSION, ServerMessage, StatusReport, decode_frame, encode_frame,
 };
 use std::collections::HashMap;
@@ -15,12 +15,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 const MAX_FRAME_LENGTH: usize = 64 * 1024;
 const READ_POLL_INTERVAL: Duration = Duration::from_millis(25);
 const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(20);
+/// How long a frame write may wait for a slow client before the connection is
+/// dropped.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PeerCredentials {
@@ -31,9 +34,30 @@ pub struct PeerCredentials {
 pub trait RuntimeController: Send + Sync + 'static {
     fn status(&self) -> Result<StatusReport, ControlError>;
 
+    /// Answer a command that is not an operation (see
+    /// [`ControlCommand::is_operation`]). The default answers `status` and
+    /// rejects the others as unsupported.
+    fn respond(
+        &self,
+        command: ControlCommand,
+        _params: &CommandParams,
+    ) -> Result<ControlResponse, ControlError> {
+        match command {
+            ControlCommand::Status => self.status().map(ControlResponse::from),
+            _ => Err(ControlError {
+                code: ControlErrorCode::UnsupportedCommand,
+                message: format!("{} is not supported by this supervisor", command.name()),
+            }),
+        }
+    }
+
     /// Accept the operation independently of the client connection and return
     /// its stable ID so it can continue after that connection closes.
-    fn start_operation(&self, command: ControlCommand) -> Result<Uuid, ControlError>;
+    fn start_operation(
+        &self,
+        command: ControlCommand,
+        params: CommandParams,
+    ) -> Result<Uuid, ControlError>;
 
     fn get_operation(&self, operation_id: Uuid) -> Result<OperationSnapshot, ControlError>;
 }
@@ -41,8 +65,23 @@ pub trait RuntimeController: Send + Sync + 'static {
 #[derive(Clone)]
 struct RequestRecord {
     command: ControlCommand,
+    params: Option<serde_json::Value>,
     operation_id: Option<Uuid>,
 }
+
+impl RequestRecord {
+    fn matches(&self, command: ControlCommand, params: &Option<serde_json::Value>) -> bool {
+        self.command == command && normalized(&self.params) == normalized(params)
+    }
+}
+
+fn normalized(params: &Option<serde_json::Value>) -> Option<&serde_json::Value> {
+    params.as_ref().filter(|value| !value.is_null())
+}
+
+/// Operations started on one connection whose progress is pushed to it, with
+/// the last sequence sent.
+type Watched = HashMap<Uuid, u64>;
 
 pub struct UnixControlServer {
     listener: UnixListener,
@@ -282,6 +321,7 @@ fn serve_connection(
         },
     )?;
 
+    let mut watched = Watched::new();
     while !stopping.load(Ordering::SeqCst) {
         match read_frame(&mut stream, &mut input)? {
             FrameRead::Frame(frame) => {
@@ -297,15 +337,68 @@ fn serve_connection(
                         return Ok(());
                     }
                 };
-                if !handle_message(&mut stream, message, &controller, &requests)? {
+                if !handle_message(&mut stream, message, &controller, &requests, &mut watched)? {
                     return Ok(());
                 }
+                push_progress(&mut stream, &controller, &mut watched)?;
             }
-            FrameRead::Pending => thread::sleep(READ_POLL_INTERVAL),
+            FrameRead::Pending => {
+                push_progress(&mut stream, &controller, &mut watched)?;
+                thread::sleep(READ_POLL_INTERVAL);
+            }
             FrameRead::Eof => return Ok(()),
         }
     }
 
+    Ok(())
+}
+
+/// Push `operation_progress` for new snapshots of watched operations and
+/// `operation_finished` once they complete. Clients may still poll with
+/// `get_operation`, for example after reconnecting.
+fn push_progress(
+    stream: &mut UnixStream,
+    controller: &Arc<dyn RuntimeController>,
+    watched: &mut Watched,
+) -> io::Result<()> {
+    if watched.is_empty() {
+        return Ok(());
+    }
+    let mut done = Vec::new();
+    for (operation_id, sent) in watched.iter_mut() {
+        let snapshot = match controller.get_operation(*operation_id) {
+            Ok(snapshot) => snapshot,
+            Err(_) => {
+                done.push(*operation_id);
+                continue;
+            }
+        };
+        if let Some(result) = snapshot.result {
+            send_message(
+                stream,
+                &ServerMessage::OperationFinished {
+                    operation_id: *operation_id,
+                    result,
+                },
+            )?;
+            done.push(*operation_id);
+        } else if snapshot.sequence > *sent {
+            *sent = snapshot.sequence;
+            send_message(
+                stream,
+                &ServerMessage::OperationProgress {
+                    operation_id: *operation_id,
+                    sequence: snapshot.sequence,
+                    state: snapshot.state,
+                    percentage: snapshot.percentage,
+                    message: snapshot.message,
+                },
+            )?;
+        }
+    }
+    for operation_id in done {
+        watched.remove(&operation_id);
+    }
     Ok(())
 }
 
@@ -355,6 +448,7 @@ fn handle_message(
     message: ClientMessage,
     controller: &Arc<dyn RuntimeController>,
     requests: &Arc<Mutex<HashMap<Uuid, RequestRecord>>>,
+    watched: &mut Watched,
 ) -> io::Result<bool> {
     let keep_open = match message {
         ClientMessage::Hello { .. } => {
@@ -368,109 +462,30 @@ fn handle_message(
         }
         ClientMessage::Request {
             request_id,
-            command: ControlCommand::Status,
-        } => {
-            let mut requests = requests
-                .lock()
-                .map_err(|_| io::Error::other("control request registry is unavailable"))?;
-            let conflict = match requests.get(&request_id) {
-                Some(record) => record.command != ControlCommand::Status,
-                None => {
-                    requests.insert(
-                        request_id,
-                        RequestRecord {
-                            command: ControlCommand::Status,
-                            operation_id: None,
-                        },
-                    );
-                    false
-                }
-            };
-            drop(requests);
-
-            if conflict {
-                send_message(
-                    stream,
-                    &ServerMessage::Error {
-                        request_id: Some(request_id),
-                        error: ControlError {
-                            code: ControlErrorCode::RequestIdConflict,
-                            message: "request ID was already used for a different command"
-                                .to_owned(),
-                        },
-                    },
-                )?;
-                return Ok(true);
-            }
-
-            let response = controller.status().map(ControlResponse::from);
-            match response {
-                Ok(response) => send_message(
-                    stream,
-                    &ServerMessage::Response {
-                        request_id,
-                        response,
-                    },
-                )?,
-                Err(error) => send_message(
-                    stream,
-                    &ServerMessage::Error {
-                        request_id: Some(request_id),
-                        error,
-                    },
-                )?,
-            }
-            true
-        }
-        ClientMessage::Request {
-            request_id,
             command,
+            params,
         } => {
-            let mut requests = requests
-                .lock()
-                .map_err(|_| io::Error::other("control request registry is unavailable"))?;
-            let operation_id = match requests.get(&request_id) {
-                Some(record) if record.command == command => {
-                    record.operation_id.ok_or_else(|| ControlError {
-                        code: ControlErrorCode::InternalError,
-                        message: "accepted operation is missing its operation ID".to_owned(),
-                    })
+            let parsed = match CommandParams::parse(command, params.as_ref()) {
+                Ok(parsed) => parsed,
+                Err(error) => {
+                    send_message(
+                        stream,
+                        &ServerMessage::Error {
+                            request_id: Some(request_id),
+                            error,
+                        },
+                    )?;
+                    return Ok(true);
                 }
-                Some(_) => Err(ControlError {
-                    code: ControlErrorCode::RequestIdConflict,
-                    message: "request ID was already used for a different command".to_owned(),
-                }),
-                None => match controller.start_operation(command) {
-                    Ok(operation_id) => {
-                        requests.insert(
-                            request_id,
-                            RequestRecord {
-                                command,
-                                operation_id: Some(operation_id),
-                            },
-                        );
-                        Ok(operation_id)
-                    }
-                    Err(error) => Err(error),
-                },
             };
-            drop(requests);
-
-            match operation_id {
-                Ok(operation_id) => send_message(
-                    stream,
-                    &ServerMessage::RequestAccepted {
-                        request_id,
-                        operation_id,
-                    },
-                )?,
-                Err(error) => send_message(
-                    stream,
-                    &ServerMessage::Error {
-                        request_id: Some(request_id),
-                        error,
-                    },
-                )?,
+            if command.is_operation() {
+                handle_operation_request(
+                    stream, request_id, command, params, parsed, controller, requests, watched,
+                )?;
+            } else {
+                handle_direct_request(
+                    stream, request_id, command, params, parsed, controller, requests,
+                )?;
             }
             true
         }
@@ -500,6 +515,125 @@ fn handle_message(
     Ok(keep_open)
 }
 
+fn request_id_conflict() -> ControlError {
+    ControlError {
+        code: ControlErrorCode::RequestIdConflict,
+        message: "request ID was already used for a different command or parameters".to_owned(),
+    }
+}
+
+fn handle_direct_request(
+    stream: &mut UnixStream,
+    request_id: Uuid,
+    command: ControlCommand,
+    params: Option<serde_json::Value>,
+    parsed: CommandParams,
+    controller: &Arc<dyn RuntimeController>,
+    requests: &Arc<Mutex<HashMap<Uuid, RequestRecord>>>,
+) -> io::Result<()> {
+    let mut registry = requests
+        .lock()
+        .map_err(|_| io::Error::other("control request registry is unavailable"))?;
+    let conflict = match registry.get(&request_id) {
+        Some(record) => !record.matches(command, &params),
+        None => {
+            registry.insert(
+                request_id,
+                RequestRecord {
+                    command,
+                    params,
+                    operation_id: None,
+                },
+            );
+            false
+        }
+    };
+    drop(registry);
+
+    let response = if conflict {
+        Err(request_id_conflict())
+    } else {
+        controller.respond(command, &parsed)
+    };
+    match response {
+        Ok(response) => send_message(
+            stream,
+            &ServerMessage::Response {
+                request_id,
+                response,
+            },
+        ),
+        Err(error) => send_message(
+            stream,
+            &ServerMessage::Error {
+                request_id: Some(request_id),
+                error,
+            },
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_operation_request(
+    stream: &mut UnixStream,
+    request_id: Uuid,
+    command: ControlCommand,
+    params: Option<serde_json::Value>,
+    parsed: CommandParams,
+    controller: &Arc<dyn RuntimeController>,
+    requests: &Arc<Mutex<HashMap<Uuid, RequestRecord>>>,
+    watched: &mut Watched,
+) -> io::Result<()> {
+    let mut registry = requests
+        .lock()
+        .map_err(|_| io::Error::other("control request registry is unavailable"))?;
+    let operation_id = match registry.get(&request_id) {
+        Some(record) if record.matches(command, &params) => {
+            record.operation_id.ok_or_else(|| ControlError {
+                code: ControlErrorCode::InternalError,
+                message: "accepted operation is missing its operation ID".to_owned(),
+            })
+        }
+        Some(_) => Err(request_id_conflict()),
+        None => match controller.start_operation(command, parsed) {
+            Ok(operation_id) => {
+                registry.insert(
+                    request_id,
+                    RequestRecord {
+                        command,
+                        params,
+                        operation_id: Some(operation_id),
+                    },
+                );
+                Ok(operation_id)
+            }
+            Err(error) => Err(error),
+        },
+    };
+    drop(registry);
+
+    match operation_id {
+        Ok(operation_id) => {
+            send_message(
+                stream,
+                &ServerMessage::RequestAccepted {
+                    request_id,
+                    operation_id,
+                },
+            )?;
+            watched.entry(operation_id).or_insert(0);
+            Ok(())
+        }
+        Err(error) => send_message(
+            stream,
+            &ServerMessage::Error {
+                request_id: Some(request_id),
+                error,
+            },
+        ),
+    }
+}
+
 fn send_error(
     stream: &mut UnixStream,
     request_id: Option<Uuid>,
@@ -520,7 +654,27 @@ fn send_error(
 
 fn send_message(stream: &mut UnixStream, message: &ServerMessage) -> io::Result<()> {
     let frame = encode_frame(message).map_err(io::Error::other)?;
-    stream.write_all(&frame)
+    // The stream is nonblocking, so a full socket buffer yields WouldBlock.
+    let deadline = Instant::now() + WRITE_TIMEOUT;
+    let mut written = 0;
+    while written < frame.len() {
+        match stream.write(&frame[written..]) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(length) => written += length,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                if Instant::now() >= deadline {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "control client is not reading its frames",
+                    ));
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 fn peer_credentials(stream: &UnixStream) -> io::Result<PeerCredentials> {
@@ -586,7 +740,11 @@ mod tests {
             Ok(test_status())
         }
 
-        fn start_operation(&self, _command: ControlCommand) -> Result<Uuid, ControlError> {
+        fn start_operation(
+            &self,
+            _command: ControlCommand,
+            _params: CommandParams,
+        ) -> Result<Uuid, ControlError> {
             self.starts.fetch_add(1, Ordering::SeqCst);
             Ok(self.operation_id)
         }
@@ -600,6 +758,7 @@ mod tests {
                 message: Some("Runtime is running".to_owned()),
                 result: Some(OperationResult::Succeeded {
                     runtime: Some(self.status()?.runtime),
+                    packages: None,
                 }),
             })
         }
@@ -620,6 +779,7 @@ mod tests {
                 message: None,
                 launched_by_launcher: false,
             },
+            packages: None,
         }
     }
 
@@ -660,10 +820,19 @@ mod tests {
             .expect("send frame");
     }
 
+    /// Next frame that is not a pushed operation event.
     fn receive(reader: &mut BufReader<UnixStream>) -> ServerMessage {
-        let mut frame = Vec::new();
-        reader.read_until(b'\n', &mut frame).expect("read response");
-        decode_frame(&frame).expect("decode response")
+        loop {
+            let mut frame = Vec::new();
+            reader.read_until(b'\n', &mut frame).expect("read response");
+            let message = decode_frame(&frame).expect("decode response");
+            if !matches!(
+                message,
+                ServerMessage::OperationProgress { .. } | ServerMessage::OperationFinished { .. }
+            ) {
+                return message;
+            }
+        }
     }
 
     fn hello(stream: &mut UnixStream, reader: &mut BufReader<UnixStream>) {
@@ -727,6 +896,7 @@ mod tests {
             &ClientMessage::Request {
                 request_id,
                 command: ControlCommand::Status,
+                params: None,
             },
         );
         assert_eq!(
@@ -741,6 +911,7 @@ mod tests {
             &ClientMessage::Request {
                 request_id,
                 command: ControlCommand::Start,
+                params: None,
             },
         );
         assert!(matches!(
@@ -764,6 +935,7 @@ mod tests {
         let request = ClientMessage::Request {
             request_id,
             command: ControlCommand::Start,
+            params: None,
         };
         let (mut stream, mut reader) = connect(&path);
         hello(&mut stream, &mut reader);
@@ -808,6 +980,7 @@ mod tests {
             &ClientMessage::Request {
                 request_id,
                 command: ControlCommand::Stop,
+                params: None,
             },
         );
         assert!(matches!(
