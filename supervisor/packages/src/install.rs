@@ -410,7 +410,12 @@ impl Installer {
             .clone()
             .ok_or_else(|| PackageError::NoRollbackTarget(id.to_owned()))?;
         let previous_dir = self.version_dir(id, &previous);
-        let manifest = InstallManifest::load(&previous_dir)?;
+        let manifest = match InstallManifest::load(&previous_dir) {
+            Err(PackageError::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {
+                return Err(PackageError::NoRollbackTarget(id.to_owned()));
+            }
+            result => result?,
+        };
         if manifest.schema_version != INSTALL_MANIFEST_SCHEMA_VERSION
             || manifest.id != id
             || manifest.version != previous
