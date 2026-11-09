@@ -22,6 +22,10 @@ supervisor lifecycle are separate status layers (docs/supervisor-protocol.md).
 Supervisor package catalogs are Ed25519-signed JSON with per-artifact SHA-256,
 staged installs and journaled rollback; read [the package catalog](docs/package-catalog.md)
 before changing package installation.
+The service manager starts `miax-launcher` (supervisor/launcher), which runs the
+current supervisor version and performs health-checked hand-over with rollback
+for supervisor self-update (exit code 75 + `supervisor-switch.json`); keep the
+launcher minimal and independent of the runtime (docs/supervisor.md).
 `miax.conversation` stays independent of FastAPI; the HTTP adapter is an
 optional `http` extra. Provider HTTP clients are owned by the application and
 closed through its lifecycle.
