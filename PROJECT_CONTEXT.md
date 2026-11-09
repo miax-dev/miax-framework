@@ -2,6 +2,12 @@
 
 Read README.md for modules, setup, tests, and packaging.
 
+Read [the framework architecture](docs/framework-architecture.md) before adding
+or placing reusable parts. MIAX assumes no single assistant shape: it provides
+layered, optional building blocks for general-purpose and single-purpose
+assistants, ships mechanisms rather than product choices, and keeps contracts
+language-neutral so each component's language follows its role.
+
 Own the reusable Python functionality consumed by Roscoe: shared types and
 contracts, conversation composition, provider adapters, and common HTTP handling.
 Keep assistant-specific instructions, environment configuration, runtime assembly,
