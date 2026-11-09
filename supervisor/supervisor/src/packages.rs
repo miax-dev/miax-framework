@@ -838,7 +838,7 @@ impl Inner {
         if is_runtime && let Err(failure) = self.trial_runtime().await {
             // The previous version does not start either; return to the
             // version that was running before.
-            let restored = self.manager.rollback(id).await;
+            let restored = self.manager.recover_previous(id).await;
             self.resume_runtime(false).await;
             return Err(match restored {
                 Ok(_) => error(
@@ -1035,7 +1035,7 @@ impl Inner {
             .map(|package| package.id.clone())
             .collect();
         for id in stale {
-            match self.manager.rollback(&id).await {
+            match self.manager.recover_previous(&id).await {
                 Ok(_) => self.log.warn(&format!(
                     "package {id} rolled back to the running supervisor {running}"
                 )),
