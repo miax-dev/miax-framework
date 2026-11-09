@@ -270,6 +270,10 @@ impl Installer {
             max_bytes,
         )?;
         if let Some(entry) = &artifact.entry {
+            let entry = &entry
+                .trim_start_matches("./")
+                .trim_end_matches('/')
+                .to_owned();
             let found = files.iter().any(|file| {
                 matches!(file, ManifestEntry::File { path, .. } | ManifestEntry::Symlink { path, .. } if path == entry)
             });
