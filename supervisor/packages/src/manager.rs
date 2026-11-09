@@ -1,0 +1,499 @@
+//! High-level asynchronous package operations for a supervisor.
+
+use crate::download::{DownloadLimits, Downloader};
+use crate::error::{PackageError, Result};
+use crate::install::Installer;
+use crate::inventory::{self, ComponentStatus, DetectionDepth, InstalledPackage, Inventory};
+use crate::journal::{JournalPhase, OperationKind};
+use crate::resolve::{self, Plan, PlanStep, ResolveRequest};
+use crate::trust::{CatalogState, SignedCatalog, TrustedKeys, VerifiedCatalog};
+use crate::util::{create_dir_all, write_atomic};
+use semver::{Version, VersionReq};
+use serde::{Deserialize, Serialize};
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+/// `[packages]` section of an application's supervisor configuration.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackagesConfig {
+    #[serde(default)]
+    pub catalog_url: Option<String>,
+    pub components_directory: PathBuf,
+    #[serde(default)]
+    pub channel: Option<String>,
+    #[serde(default)]
+    pub max_download_bytes: Option<u64>,
+    #[serde(default)]
+    pub max_unpacked_bytes: Option<u64>,
+    #[serde(default)]
+    pub download_timeout_secs: Option<u64>,
+}
+
+impl PackagesConfig {
+    pub fn limits(&self) -> DownloadLimits {
+        let mut limits = DownloadLimits::default();
+        if let Some(bytes) = self.max_download_bytes {
+            limits.max_artifact_bytes = bytes;
+        }
+        if let Some(bytes) = self.max_unpacked_bytes {
+            limits.max_unpacked_bytes = bytes;
+        }
+        if let Some(seconds) = self.download_timeout_secs {
+            limits.total_timeout = Duration::from_secs(seconds);
+        }
+        limits
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PackageManagerOptions {
+    pub components_directory: PathBuf,
+    /// Package state directory, e.g. `<supervisor state>/packages`; holds
+    /// `inventory.json`, `journal.jsonl`, `catalog-state.json` and the last
+    /// verified `catalog.json`.
+    pub state_directory: PathBuf,
+    pub catalog_url: Option<String>,
+    pub channel: String,
+    /// Catalog signing keys supplied by the application build.
+    pub trusted_keys: TrustedKeys,
+    pub supervisor_version: Version,
+    /// Artifact target, normally [`crate::current_target`].
+    pub target: String,
+    pub limits: DownloadLimits,
+    pub user_agent: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum ProgressEvent {
+    PlanStarted {
+        steps: usize,
+        download_bytes: u64,
+    },
+    StepStarted {
+        index: usize,
+        total: usize,
+        id: String,
+        version: Version,
+    },
+    Downloading {
+        id: String,
+        received: u64,
+        total: u64,
+    },
+    Unpacking {
+        id: String,
+    },
+    Activating {
+        id: String,
+    },
+    Committed {
+        id: String,
+        version: Version,
+    },
+    RolledBack {
+        id: String,
+        reason: String,
+    },
+    PlanFinished,
+}
+
+/// Hooks around activation so the supervisor can stop a running component
+/// before `current` switches and check its health afterwards. A failing
+/// `after_activate` rolls the step back.
+pub trait ActivationGuard: Send + Sync {
+    fn before_activate(&self, step: &PlanStep) -> impl Future<Output = Result<()>> + Send;
+
+    fn after_activate(&self, step: &PlanStep) -> impl Future<Output = Result<()>> + Send;
+
+    /// Called after a step was rolled back following activation.
+    fn rolled_back(&self, _step: &PlanStep) -> impl Future<Output = ()> + Send {
+        async {}
+    }
+}
+
+pub struct NoActivationGuard;
+
+impl ActivationGuard for NoActivationGuard {
+    async fn before_activate(&self, _step: &PlanStep) -> Result<()> {
+        Ok(())
+    }
+
+    async fn after_activate(&self, _step: &PlanStep) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RecoveredOperation {
+    pub operation_id: Uuid,
+    pub kind: OperationKind,
+    pub package: String,
+    pub outcome: JournalPhase,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct RecoveryReport {
+    pub operations: Vec<RecoveredOperation>,
+}
+
+pub struct PackageManager {
+    options: PackageManagerOptions,
+    installer: Installer,
+    downloader: Downloader,
+    catalog: Mutex<Option<Arc<VerifiedCatalog>>>,
+    operation_lock: tokio::sync::Mutex<()>,
+}
+
+impl PackageManager {
+    pub fn new(options: PackageManagerOptions) -> Result<Self> {
+        if options.trusted_keys.is_empty() {
+            return Err(PackageError::Configuration(
+                "at least one trusted catalog key is required".into(),
+            ));
+        }
+        let installer = Installer::new(
+            &options.components_directory,
+            &options.state_directory,
+            &options.target,
+            options.limits.max_unpacked_bytes,
+        );
+        let downloader = Downloader::new(options.limits.clone(), &options.user_agent)?;
+        Ok(Self {
+            options,
+            installer,
+            downloader,
+            catalog: Mutex::new(None),
+            operation_lock: tokio::sync::Mutex::new(()),
+        })
+    }
+
+    pub fn options(&self) -> &PackageManagerOptions {
+        &self.options
+    }
+
+    pub fn installer(&self) -> &Installer {
+        &self.installer
+    }
+
+    fn catalog_state_path(&self) -> PathBuf {
+        self.options.state_directory.join("catalog-state.json")
+    }
+
+    fn cached_catalog_path(&self) -> PathBuf {
+        self.options.state_directory.join("catalog.json")
+    }
+
+    /// Finish or undo operations interrupted by a crash. Call once at
+    /// supervisor start before any other package operation.
+    pub async fn recover_interrupted(&self) -> Result<RecoveryReport> {
+        let _guard = self.operation_lock.lock().await;
+        let installer = self.installer.clone();
+        let outcomes = blocking(move || installer.recover_interrupted()).await?;
+        Ok(RecoveryReport {
+            operations: outcomes
+                .into_iter()
+                .map(|(record, outcome)| RecoveredOperation {
+                    operation_id: record.operation_id,
+                    kind: record.kind,
+                    package: record.package,
+                    outcome,
+                })
+                .collect(),
+        })
+    }
+
+    /// Download and verify the catalog, enforcing signature, expiry and
+    /// sequence, then persist it as the last accepted catalog.
+    pub async fn refresh_catalog(&self) -> Result<Arc<VerifiedCatalog>> {
+        let url = self
+            .options
+            .catalog_url
+            .as_deref()
+            .ok_or_else(|| PackageError::Configuration("no catalog_url configured".into()))?;
+        let bytes = self.downloader.fetch_catalog(url).await?;
+        let envelope = SignedCatalog::parse(&bytes)?;
+        let state_path = self.catalog_state_path();
+        let accepted = CatalogState::load(&state_path)?;
+        let now = OffsetDateTime::now_utc();
+        let verified = envelope.verify(&self.options.trusted_keys, now, accepted.as_ref())?;
+        create_dir_all(&self.options.state_directory)?;
+        write_atomic(&self.cached_catalog_path(), &bytes)?;
+        verified.state(now).store(&state_path)?;
+        let verified = Arc::new(verified);
+        *self.catalog.lock().expect("catalog lock") = Some(verified.clone());
+        Ok(verified)
+    }
+
+    /// The last accepted catalog from memory or disk. Its signature is
+    /// re-checked; expiry is not, so it may be used for offline inspection
+    /// but [`Self::fresh_catalog`] is used for planning.
+    pub fn cached_catalog(&self) -> Result<Option<Arc<VerifiedCatalog>>> {
+        if let Some(catalog) = self.catalog.lock().expect("catalog lock").clone() {
+            return Ok(Some(catalog));
+        }
+        let path = self.cached_catalog_path();
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(PackageError::io(path, error)),
+        };
+        let envelope = SignedCatalog::parse(&bytes)?;
+        envelope.verify_signature(&self.options.trusted_keys)?;
+        let catalog = crate::catalog::Catalog::parse(envelope.catalog.as_bytes())?;
+        let verified = Arc::new(VerifiedCatalog {
+            catalog,
+            key_id: envelope.key_id.clone(),
+            sha256: crate::util::sha256_hex(envelope.catalog.as_bytes()),
+        });
+        *self.catalog.lock().expect("catalog lock") = Some(verified.clone());
+        Ok(Some(verified))
+    }
+
+    /// An unexpired catalog, refreshing it when needed.
+    pub async fn fresh_catalog(&self) -> Result<Arc<VerifiedCatalog>> {
+        if let Some(catalog) = self.cached_catalog()?
+            && OffsetDateTime::now_utc() < catalog.catalog.expires_at
+        {
+            return Ok(catalog);
+        }
+        self.refresh_catalog().await
+    }
+
+    pub fn inventory(&self) -> Result<Inventory> {
+        self.installer.inventory()
+    }
+
+    /// Classify every known component as absent, installed, incompatible or
+    /// damaged. Works offline with the cached catalog or none.
+    pub async fn detect(&self, depth: DetectionDepth) -> Result<Vec<ComponentStatus>> {
+        let catalog = self.cached_catalog().ok().flatten();
+        let inventory = self.inventory()?;
+        let components = self.options.components_directory.clone();
+        let supervisor = self.options.supervisor_version.clone();
+        let target = self.options.target.clone();
+        blocking(move || {
+            Ok(inventory::detect(
+                &components,
+                &inventory,
+                catalog.as_deref().map(|verified| &verified.catalog),
+                &supervisor,
+                &target,
+                depth,
+            ))
+        })
+        .await
+    }
+
+    /// Plan installing `requested` (with mandatory and optionally essential
+    /// packages) and their dependencies.
+    pub async fn plan_install(
+        &self,
+        requested: Vec<(String, Option<VersionReq>)>,
+        include_essential: bool,
+        reinstall: Vec<String>,
+    ) -> Result<Plan> {
+        let catalog = self.fresh_catalog().await?;
+        let request = ResolveRequest {
+            channel: self.options.channel.clone(),
+            requested,
+            include_essential,
+            upgrade: false,
+            reinstall,
+            supervisor_version: self.options.supervisor_version.clone(),
+            target: self.options.target.clone(),
+        };
+        resolve::resolve(&catalog.catalog, &self.inventory()?, &request)
+    }
+
+    /// Plan updates of installed packages on the configured channel.
+    pub async fn check_updates(&self) -> Result<Plan> {
+        let catalog = self.refresh_catalog().await?;
+        resolve::check_updates(
+            &catalog.catalog,
+            &self.inventory()?,
+            &self.options.channel,
+            &self.options.supervisor_version,
+            &self.options.target,
+        )
+    }
+
+    /// Execute a plan step by step: download, verify, stage, activate,
+    /// commit. Stops at the first failure; the failing step is rolled back
+    /// and earlier committed steps stay installed.
+    pub async fn execute<G: ActivationGuard>(
+        &self,
+        plan: &Plan,
+        guard: &G,
+        progress: &(dyn Fn(ProgressEvent) + Send + Sync),
+    ) -> Result<Vec<InstalledPackage>> {
+        let _lock = self.operation_lock.lock().await;
+        let catalog = self.fresh_catalog().await?;
+        progress(ProgressEvent::PlanStarted {
+            steps: plan.steps.len(),
+            download_bytes: plan.download_bytes,
+        });
+        let mut installed = Vec::new();
+        for (index, step) in plan.steps.iter().enumerate() {
+            progress(ProgressEvent::StepStarted {
+                index,
+                total: plan.steps.len(),
+                id: step.id.clone(),
+                version: step.version.clone(),
+            });
+            installed.push(self.execute_step(&catalog, step, guard, progress).await?);
+            progress(ProgressEvent::Committed {
+                id: step.id.clone(),
+                version: step.version.clone(),
+            });
+        }
+        progress(ProgressEvent::PlanFinished);
+        Ok(installed)
+    }
+
+    async fn execute_step<G: ActivationGuard>(
+        &self,
+        catalog: &VerifiedCatalog,
+        step: &PlanStep,
+        guard: &G,
+        progress: &(dyn Fn(ProgressEvent) + Send + Sync),
+    ) -> Result<InstalledPackage> {
+        let package = catalog
+            .catalog
+            .package(&step.id)
+            .ok_or_else(|| PackageError::UnknownPackage(step.id.clone()))?
+            .clone();
+        let version = package
+            .version(&step.version)
+            .ok_or_else(|| {
+                PackageError::Resolution(format!(
+                    "{} {} is no longer in the catalog",
+                    step.id, step.version
+                ))
+            })?
+            .clone();
+        let installer = self.installer.clone();
+        let selection = step.selection;
+        let pending = blocking({
+            let installer = installer.clone();
+            move || installer.begin_install(&package, &version, selection)
+        })
+        .await?;
+
+        let id = step.id.clone();
+        let report = |received: u64, total: u64| {
+            progress(ProgressEvent::Downloading {
+                id: id.clone(),
+                received,
+                total,
+            })
+        };
+        let artifact = pending.artifact().clone();
+        if let Err(error) = self
+            .downloader
+            .download_artifact(&artifact, &pending.artifact_path(), &report)
+            .await
+        {
+            let _ = blocking({
+                let installer = installer.clone();
+                move || installer.abort_pending(pending)
+            })
+            .await;
+            return Err(error);
+        }
+
+        progress(ProgressEvent::Unpacking {
+            id: step.id.clone(),
+        });
+        let staged = blocking({
+            let installer = installer.clone();
+            move || installer.stage(pending)
+        })
+        .await?;
+
+        if let Err(error) = guard.before_activate(step).await {
+            let _ = blocking({
+                let installer = installer.clone();
+                move || installer.abort_staged(staged)
+            })
+            .await;
+            return Err(error);
+        }
+        progress(ProgressEvent::Activating {
+            id: step.id.clone(),
+        });
+        let activated = blocking({
+            let installer = installer.clone();
+            move || installer.activate(staged)
+        })
+        .await;
+        let activated = match activated {
+            Ok(activated) => activated,
+            Err(error) => {
+                guard.rolled_back(step).await;
+                return Err(error);
+            }
+        };
+        if let Err(error) = guard.after_activate(step).await {
+            blocking({
+                let installer = installer.clone();
+                move || installer.abort_activated(activated)
+            })
+            .await?;
+            progress(ProgressEvent::RolledBack {
+                id: step.id.clone(),
+                reason: error.to_string(),
+            });
+            guard.rolled_back(step).await;
+            return Err(PackageError::ActivationRejected(error.to_string()));
+        }
+        blocking(move || installer.commit(activated)).await
+    }
+
+    /// Switch a package back to its previous installed version.
+    pub async fn rollback(&self, id: &str) -> Result<InstalledPackage> {
+        let _lock = self.operation_lock.lock().await;
+        let installer = self.installer.clone();
+        let id = id.to_owned();
+        blocking(move || installer.rollback(&id)).await
+    }
+
+    /// Remove a package that is neither mandatory nor required by another
+    /// installed package.
+    pub async fn remove(&self, id: &str) -> Result<()> {
+        let _lock = self.operation_lock.lock().await;
+        let mandatory = self
+            .cached_catalog()
+            .ok()
+            .flatten()
+            .and_then(|catalog| catalog.catalog.package(id).map(|package| package.selection))
+            .or_else(|| {
+                self.inventory()
+                    .ok()
+                    .and_then(|inventory| inventory.get(id).map(|installed| installed.selection))
+            })
+            == Some(crate::catalog::Selection::Mandatory);
+        if mandatory {
+            return Err(PackageError::RemovalRefused {
+                package: id.to_owned(),
+                reason: "the package is mandatory".into(),
+            });
+        }
+        let installer = self.installer.clone();
+        let id = id.to_owned();
+        blocking(move || installer.remove(&id)).await
+    }
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| PackageError::Configuration(format!("blocking task failed: {error}")))?
+}

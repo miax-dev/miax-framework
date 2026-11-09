@@ -35,7 +35,12 @@ applies configured socket permissions, and provides idempotent operation
 request IDs. The `miax-supervisor` binary under `supervisor/supervisor` runs an
 application-configured runtime with readiness checks, graceful stop, crash
 recovery, rotating logs and incident bundles; see
-[the supervisor service](docs/supervisor.md). Run the focused tests with
+[the supervisor service](docs/supervisor.md).
+`supervisor/packages` provides signed package catalogs, verified
+HTTPS downloads, staged installation with atomic activation, rollback and crash
+recovery, an installed-package inventory, and dependency/update planning; its
+`miax-catalog` tool creates signing keys and signs or verifies catalogs (see
+[the package catalog](docs/package-catalog.md)). Run the focused tests with
 `cargo test --manifest-path supervisor/Cargo.toml`.
 
 ## Conversation and HTTP contract
