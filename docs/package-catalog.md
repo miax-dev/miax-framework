@@ -127,6 +127,22 @@ Rules enforced when parsing (`Catalog::parse`):
    SHA-256 before anything is unpacked.
 
 Planning always refreshes online; cached metadata is for inspection only.
+
+Applications distributing private GitHub releases can opt into an authenticated
+relay without changing the signed catalog or its artifact URLs. Configure
+`packages.download_relay` with an HTTPS `origin`, one `owner/repository` and an
+absolute `token_file`; interactive consumers can instead supply an in-memory
+token through `Downloader::with_relay`. The relay maps that repository's
+release API to `/delivery/metadata/TAG` and assets to
+`/delivery/assets/TAG/NAME`. Other repositories and origins are rejected, not
+retried unauthenticated. Relay requests never follow redirects; publication
+digest, signature, sequence and archive checks remain unchanged.
+On Unix the token file must be a regular non-symlink file owned by the running
+service with permissions `0600`; it is reread for each request. Protected file
+credentials are not yet implemented on other platforms. Tokens are 64
+lowercase hexadecimal characters, never embedded in the signed catalog or
+world-readable supervisor configuration. Applications own enrollment, protected
+provisioning and revocation; MIAX does not assume a particular sign-in provider.
 This detects a stale download CDN response and rollback relative to remembered
 state without forcing periodic re-signing. It trusts GitHub's HTTPS API for
 current publication and does not protect against a compromised publisher

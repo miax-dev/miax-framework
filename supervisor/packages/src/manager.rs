@@ -1,6 +1,6 @@
 //! High-level asynchronous package operations for a supervisor.
 
-use crate::download::{DownloadLimits, Downloader};
+use crate::download::{DownloadLimits, DownloadRelayConfig, Downloader};
 use crate::error::{PackageError, Result};
 use crate::install::Installer;
 use crate::inventory::{self, ComponentStatus, DetectionDepth, InstalledPackage, Inventory};
@@ -21,6 +21,8 @@ use uuid::Uuid;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackagesConfig {
+    #[serde(default)]
+    pub download_relay: Option<DownloadRelayConfig>,
     #[serde(default)]
     pub catalog_url: Option<String>,
     pub components_directory: PathBuf,
@@ -82,6 +84,7 @@ impl PackagesConfig {
 
 #[derive(Clone, Debug)]
 pub struct PackageManagerOptions {
+    pub download_relay: Option<DownloadRelayConfig>,
     pub components_directory: PathBuf,
     /// Package state directory, e.g. `<supervisor state>/packages`; holds
     /// `inventory.json`, `journal.jsonl`, `catalog-state.json` and the last
@@ -195,6 +198,7 @@ mod tests {
         let keys = TrustedKeys::from_base64_pairs(&[("test", &public)]).unwrap();
         let directory = std::env::temp_dir().join(format!("miax-offline-test-{}", Uuid::new_v4()));
         let manager = PackageManager::new(PackageManagerOptions {
+            download_relay: None,
             components_directory: directory.join("components"),
             state_directory: directory.join("state"),
             catalog_url: None,
@@ -236,6 +240,10 @@ impl PackageManager {
             options.limits.max_unpacked_bytes,
         );
         let downloader = Downloader::new(options.limits.clone(), &options.user_agent)?;
+        let downloader = match &options.download_relay {
+            Some(config) => downloader.with_relay_file(config)?,
+            None => downloader,
+        };
         Ok(Self {
             options,
             installer,

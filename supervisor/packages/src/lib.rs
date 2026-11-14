@@ -23,7 +23,7 @@ pub use catalog::{
     ArchiveFormat, Artifact, Catalog, ChannelInfo, ContentEntry, ContentKind, Dependency,
     PackageEntry, PackageKind, PackageVersion, Selection,
 };
-pub use download::{DownloadLimits, Downloader};
+pub use download::{DownloadLimits, DownloadRelayConfig, Downloader};
 pub use error::{PackageError, Result};
 pub use install::{ActivatedInstall, Installer, PendingInstall, StagedInstall};
 pub use inventory::{

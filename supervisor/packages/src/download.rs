@@ -5,10 +5,161 @@ use crate::error::{PackageError, Result};
 use crate::util::hex;
 use futures_util::StreamExt;
 use reqwest::redirect::Policy;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
+
+/// Optional application-owned relay for private GitHub releases. Signed URLs
+/// and publication metadata retain their original identity.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadRelayConfig {
+    pub origin: String,
+    pub repository: String,
+    pub token_file: PathBuf,
+}
+
+#[derive(Clone)]
+struct Relay {
+    origin: reqwest::Url,
+    repository: String,
+    secret: RelaySecret,
+}
+
+#[derive(Clone)]
+enum RelaySecret {
+    Token(reqwest::header::HeaderValue),
+    File(PathBuf),
+}
+
+fn bearer(token: &str) -> Result<reqwest::header::HeaderValue> {
+    if token.len() != 64
+        || !token
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    {
+        return Err(PackageError::Configuration(
+            "invalid download credential".into(),
+        ));
+    }
+    let mut value = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
+        .map_err(|_| PackageError::Configuration("invalid download credential".into()))?;
+    value.set_sensitive(true);
+    Ok(value)
+}
+
+impl Relay {
+    fn new(origin: &str, repository: &str, secret: RelaySecret) -> Result<Self> {
+        let origin = reqwest::Url::parse(origin)
+            .map_err(|_| PackageError::Configuration("invalid download relay origin".into()))?;
+        if origin.scheme() != "https"
+            || origin.host_str().is_none()
+            || !origin.username().is_empty()
+            || origin.password().is_some()
+            || origin.path() != "/"
+            || origin.query().is_some()
+            || origin.fragment().is_some()
+            || repository.split('/').count() != 2
+            || repository.split('/').any(|p| {
+                p.is_empty()
+                    || !p
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            })
+        {
+            return Err(PackageError::Configuration(
+                "invalid download relay configuration".into(),
+            ));
+        }
+        Ok(Self {
+            origin,
+            repository: repository.into(),
+            secret,
+        })
+    }
+
+    fn route(&self, url: &reqwest::Url) -> Result<reqwest::Url> {
+        let github = format!("/{}/releases/download/", self.repository);
+        let api = format!("/repos/{}/releases/tags/", self.repository);
+        let path = if url.host_str() == Some("github.com") && url.path().starts_with(&github) {
+            format!("/delivery/assets/{}", &url.path()[github.len()..])
+        } else if url.host_str() == Some("api.github.com") && url.path().starts_with(&api) {
+            format!("/delivery/metadata/{}", &url.path()[api.len()..])
+        } else {
+            return Err(PackageError::Configuration(
+                "download URL is outside the configured private release repository".into(),
+            ));
+        };
+        if url.scheme() != "https"
+            || url.port().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(PackageError::Configuration(
+                "unsafe private release URL".into(),
+            ));
+        }
+        let mut result = self.origin.clone();
+        result.set_path(&path);
+        result.set_query(url.query());
+        Ok(result)
+    }
+
+    fn authorization(&self) -> Result<reqwest::header::HeaderValue> {
+        match &self.secret {
+            RelaySecret::Token(value) => Ok(value.clone()),
+            RelaySecret::File(path) => {
+                #[cfg(not(unix))]
+                {
+                    let _ = path;
+                    return Err(PackageError::Configuration(
+                        "protected download credential files currently require Unix".into(),
+                    ));
+                }
+                #[cfg(unix)]
+                {
+                    // Open without following symlinks, then inspect the opened file.
+                    use std::io::Read;
+                    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+                    let file = std::fs::OpenOptions::new()
+                        .read(true)
+                        .custom_flags(libc::O_NOFOLLOW)
+                        .open(path)
+                        .map_err(|_| {
+                            PackageError::Configuration("cannot read download credential".into())
+                        })?;
+                    let metadata = file.metadata().map_err(|_| {
+                        PackageError::Configuration("cannot inspect download credential".into())
+                    })?;
+                    if !metadata.is_file()
+                        || metadata.mode() & 0o777 != 0o600
+                        || metadata.uid() != unsafe { libc::geteuid() }
+                        || metadata.len() > 65
+                    {
+                        return Err(PackageError::Configuration(
+                            "download credential must be an owned regular file with mode 0600"
+                                .into(),
+                        ));
+                    }
+                    let mut token = String::new();
+                    file.take(66).read_to_string(&mut token).map_err(|_| {
+                        PackageError::Configuration("cannot read download credential".into())
+                    })?;
+                    if token.len() > 65 {
+                        return Err(PackageError::Configuration(
+                            "invalid download credential".into(),
+                        ));
+                    }
+                    bearer(token.trim())
+                }
+            }
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct DownloadLimits {
@@ -39,6 +190,8 @@ impl Default for DownloadLimits {
 #[derive(Clone)]
 pub struct Downloader {
     client: reqwest::Client,
+    relay_client: reqwest::Client,
+    relay: Option<Relay>,
     limits: DownloadLimits,
 }
 
@@ -63,9 +216,57 @@ impl Downloader {
             .map_err(|error| {
                 PackageError::Download(format!("cannot create HTTP client: {error}"))
             })?;
-        Ok(Self { client, limits })
+        let relay_client = reqwest::Client::builder()
+            .user_agent(user_agent)
+            .https_only(true)
+            .redirect(Policy::none())
+            .connect_timeout(limits.connect_timeout)
+            .read_timeout(limits.read_timeout)
+            .timeout(limits.total_timeout)
+            .build()
+            .map_err(|error| {
+                PackageError::Download(format!("cannot create relay client: {error}"))
+            })?;
+        Ok(Self {
+            client,
+            relay_client,
+            relay: None,
+            limits,
+        })
     }
 
+    pub fn with_relay(mut self, origin: &str, repository: &str, token: &str) -> Result<Self> {
+        self.relay = Some(Relay::new(
+            origin,
+            repository,
+            RelaySecret::Token(bearer(token)?),
+        )?);
+        Ok(self)
+    }
+
+    pub fn with_relay_file(mut self, config: &DownloadRelayConfig) -> Result<Self> {
+        if !config.token_file.is_absolute() {
+            return Err(PackageError::Configuration(
+                "download credential path must be absolute".into(),
+            ));
+        }
+        self.relay = Some(Relay::new(
+            &config.origin,
+            &config.repository,
+            RelaySecret::File(config.token_file.clone()),
+        )?);
+        Ok(self)
+    }
+
+    fn request(&self, url: reqwest::Url) -> Result<reqwest::RequestBuilder> {
+        match &self.relay {
+            Some(relay) => Ok(self
+                .relay_client
+                .get(relay.route(&url)?)
+                .header(reqwest::header::AUTHORIZATION, relay.authorization()?)),
+            None => Ok(self.client.get(url)),
+        }
+    }
     pub fn limits(&self) -> &DownloadLimits {
         &self.limits
     }
@@ -94,17 +295,24 @@ impl Downloader {
             .query_pairs_mut()
             .append_pair("miax_check", &uuid::Uuid::new_v4().to_string());
         let response = self
-            .client
-            .get(fresh_url)
+            .request(fresh_url)?
             .header("Cache-Control", "no-cache, no-store")
             .header("Accept", "application/json")
             .timeout(self.limits.connect_timeout + self.limits.read_timeout)
             .send()
             .await
-            .and_then(reqwest::Response::error_for_status)
             .map_err(|error| {
-                PackageError::Download(format!("cannot check current catalog: {error}"))
+                PackageError::Download(format!(
+                    "cannot check current catalog: {}",
+                    error.without_url()
+                ))
             })?;
+        if !response.status().is_success() {
+            return Err(PackageError::Download(format!(
+                "cannot check current catalog: HTTP {}",
+                response.status()
+            )));
+        }
         let limit = self.limits.max_catalog_bytes;
         if response
             .content_length()
@@ -314,9 +522,10 @@ impl Downloader {
     }
 
     async fn get(&self, url: &str) -> Result<reqwest::Response> {
+        let parsed = reqwest::Url::parse(url)
+            .map_err(|_| PackageError::Configuration("invalid artifact URL".into()))?;
         let response = self
-            .client
-            .get(url)
+            .request(parsed)?
             .send()
             .await
             .map_err(|error| PackageError::Download(error.without_url().to_string()))?;
@@ -333,5 +542,94 @@ fn require_https(url: &str) -> Result<()> {
         Ok(())
     } else {
         Err(PackageError::Download("only https URLs are allowed".into()))
+    }
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+
+    fn relay() -> Relay {
+        Relay::new(
+            "https://downloads.example.org",
+            "example/private",
+            RelaySecret::Token(bearer(&"a".repeat(64)).unwrap()),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn relay_routes_only_configured_release_assets_and_metadata() {
+        let relay = relay();
+        for (source, destination) in [
+            (
+                "https://github.com/example/private/releases/download/catalog/catalog.json",
+                "https://downloads.example.org/delivery/assets/catalog/catalog.json",
+            ),
+            (
+                "https://api.github.com/repos/example/private/releases/tags/catalog?fresh=123",
+                "https://downloads.example.org/delivery/metadata/catalog?fresh=123",
+            ),
+        ] {
+            assert_eq!(
+                relay
+                    .route(&reqwest::Url::parse(source).unwrap())
+                    .unwrap()
+                    .as_str(),
+                destination
+            );
+        }
+        for url in [
+            "https://github.com/example/other/releases/download/catalog/catalog.json",
+            "https://attacker.example/releases/download/catalog/catalog.json",
+            "http://github.com/example/private/releases/download/catalog/catalog.json",
+            "https://user:secret@github.com/example/private/releases/download/catalog/catalog.json",
+            "https://api.github.com/repos/example/private/releases/latest",
+        ] {
+            assert!(relay.route(&reqwest::Url::parse(url).unwrap()).is_err());
+        }
+        assert!(relay.authorization().unwrap().is_sensitive());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn relay_rejects_unsafe_token_files_and_rereads_replacements() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let directory = std::env::temp_dir().join(format!("miax-relay-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("credential");
+        std::fs::write(&path, "a".repeat(64)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let relay = Relay::new(
+            "https://downloads.example.org",
+            "example/private",
+            RelaySecret::File(path.clone()),
+        )
+        .unwrap();
+        assert!(relay.authorization().is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(
+            relay.authorization().unwrap(),
+            format!("Bearer {}", "a".repeat(64))
+        );
+        std::fs::write(&path, "b".repeat(64)).unwrap();
+        assert_eq!(
+            relay.authorization().unwrap(),
+            format!("Bearer {}", "b".repeat(64))
+        );
+        let link = directory.join("link");
+        symlink(&path, &link).unwrap();
+        let linked = Relay::new(
+            "https://downloads.example.org",
+            "example/private",
+            RelaySecret::File(link.clone()),
+        )
+        .unwrap();
+        assert!(linked.authorization().is_err());
+        std::fs::write(&path, "b".repeat(128)).unwrap();
+        assert!(relay.authorization().is_err());
+        std::fs::remove_file(link).unwrap();
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(directory).unwrap();
     }
 }

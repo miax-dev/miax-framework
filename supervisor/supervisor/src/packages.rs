@@ -98,6 +98,7 @@ impl PackageService {
             })
             .collect();
         let manager = PackageManager::new(PackageManagerOptions {
+            download_relay: config.download_relay.clone(),
             components_directory: config.components_directory.clone(),
             state_directory: state.path("packages"),
             catalog_url: config.catalog_url.clone(),
