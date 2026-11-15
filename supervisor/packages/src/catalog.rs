@@ -166,6 +166,14 @@ impl Catalog {
 
     /// Check the structural rules that do not depend on the client.
     pub fn validate(&self) -> Result<()> {
+        self.validate_source(false)
+    }
+
+    pub(crate) fn validate_local(&self) -> Result<()> {
+        self.validate_source(true)
+    }
+
+    fn validate_source(&self, local: bool) -> Result<()> {
         let invalid = |message: String| Err(PackageError::InvalidCatalog(message));
         if self.schema_version != CATALOG_SCHEMA_VERSION {
             return invalid(format!(
@@ -196,14 +204,14 @@ impl Catalog {
             return invalid("package ids must be unique".into());
         }
         for package in &self.packages {
-            package.validate(self, &ids)?;
+            package.validate(self, &ids, local)?;
         }
         Ok(())
     }
 }
 
 impl PackageEntry {
-    fn validate(&self, catalog: &Catalog, ids: &BTreeSet<&str>) -> Result<()> {
+    fn validate(&self, catalog: &Catalog, ids: &BTreeSet<&str>, local: bool) -> Result<()> {
         let id = &self.id;
         let invalid =
             |message: String| Err(PackageError::InvalidCatalog(format!("{id}: {message}")));
@@ -243,7 +251,10 @@ impl PackageEntry {
                 if !is_identifier(target) {
                     return invalid(format!("{label}: invalid target {target:?}"));
                 }
-                if !artifact.url.starts_with("https://") {
+                if local && !crate::local::is_bundle_path(&artifact.url) {
+                    return invalid(format!("{label}/{target}: unsafe local artifact path"));
+                }
+                if !local && !artifact.url.starts_with("https://") {
                     return invalid(format!("{label}/{target}: url must use https"));
                 }
                 if !is_sha256_hex(&artifact.sha256) {

@@ -7,6 +7,37 @@ trusted signing keys, catalog URL, update channel, directories and catalog
 contents. New component releases only need new catalog entries; the
 supervisor code does not change.
 
+## Explicit local builds
+
+`[packages].local_bundle_directory` selects `bundle.json` in an
+application-provisioned directory instead of `catalog_url`; configuring both
+is an error. Local mode needs no signing key and never contacts the network.
+Missing or damaged local files are errors, not a reason to use the remote
+catalog or cache.
+
+The `miax-local-bundle/1` JSON object contains `format`, a `catalog` object
+using the body schema below, a `bootstrap` file declaration and an optional
+`manager` file declaration. File declarations contain `path`, `sha256` and
+`size`. Artifact `url` fields in this mode are relative bundle paths, not URLs.
+Absolute paths, traversal, backslashes, schemes and symlinked artifact paths
+are rejected. `LocalBundle::snapshot` copies only declared files and verifies
+their exact sizes/hashes while copying. The ordinary remote `Catalog::parse`
+continues requiring HTTPS.
+
+Local selection represents explicit trust in local code; checksums do not
+authenticate its publisher. The consuming application owns consent, import
+permissions and atomic publication of a completed service-readable snapshot.
+The package manager still resolves dependencies and uses the existing
+journaled staging, guarded activation and rollback pipeline. Local catalog
+sequence identifies a build; remote publication rollback/signature rules do
+not apply to explicit local selection.
+
+Use distinct semantic-version build metadata, e.g. `0.1.0+local.<digest>`, for
+rebuilds of the same product version. They retain separate package directories
+and previous-build rollback. The supervisor reports its installed local build
+identity from its canonical version directory; the launcher and durable
+operation receipts check that identity, not merely the base product version.
+
 ## Signed envelope
 
 The catalog URL serves a JSON envelope:

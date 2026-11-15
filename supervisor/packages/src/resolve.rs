@@ -158,6 +158,15 @@ pub fn resolve(catalog: &Catalog, inventory: &Inventory, request: &ResolveReques
             let installed = inventory.get(id);
             let action = match installed {
                 None => Some(PlanAction::Install),
+                Some(installed)
+                    if choice.version.build.as_str().starts_with("local.")
+                        && installed.version != choice.version
+                        && installed.version.cmp_precedence(&choice.version).is_eq() =>
+                {
+                    Some(PlanAction::Update {
+                        from: installed.version.clone(),
+                    })
+                }
                 Some(installed) if installed.version < choice.version => Some(PlanAction::Update {
                     from: installed.version.clone(),
                 }),

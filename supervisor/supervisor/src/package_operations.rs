@@ -103,8 +103,9 @@ impl OperationStore {
                 .supervisor_version
                 .as_deref()
                 .is_some_and(|expected| {
-                    semver::Version::parse(expected)
-                        .is_ok_and(|expected| expected.cmp_precedence(&running).is_eq())
+                    semver::Version::parse(expected).is_ok_and(|expected| {
+                        crate::runtime::same_supervisor_build(&expected, &running)
+                    })
                 })
             {
                 receipt.snapshot.state = OperationState::Succeeded;
