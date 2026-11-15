@@ -156,7 +156,12 @@ impl Config {
             ));
         }
         if let Some(packages) = &self.packages {
-            if packages.trusted_keys.is_empty() {
+            if packages.local_bundle_directory.is_some() && packages.catalog_url.is_some() {
+                return Err(ConfigError(
+                    "configure either a local bundle or an online catalog, not both".into(),
+                ));
+            }
+            if packages.local_bundle_directory.is_none() && packages.trusted_keys.is_empty() {
                 return Err(ConfigError(
                     "packages.trusted_keys must list at least one catalog signing key".to_owned(),
                 ));
@@ -200,4 +205,34 @@ fn default_log_max_bytes() -> u64 {
 
 fn default_log_max_files() -> u32 {
     5
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_packages_need_no_signing_key_and_cannot_fall_back_to_an_online_catalog() {
+        let mut config: Config = toml::from_str(
+            r#"
+            [control]
+            socket = "/tmp/local-test.sock"
+            [runtime]
+            command = ["/usr/bin/false"]
+            [logs]
+            directory = "/tmp/local-test-logs"
+            [state]
+            directory = "/tmp/local-test-state"
+            [packages]
+            local_bundle_directory = "/tmp/local-test-build"
+            components_directory = "/tmp/local-test-components"
+        "#,
+        )
+        .unwrap();
+        assert!(config.validate().is_ok());
+        config.packages.as_mut().unwrap().catalog_url = Some("https://example.test/catalog".into());
+        assert!(config.validate().is_err());
+        config.packages.as_mut().unwrap().local_bundle_directory = None;
+        assert!(config.validate().is_err());
+    }
 }

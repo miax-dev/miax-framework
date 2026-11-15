@@ -12,6 +12,7 @@ pub mod error;
 pub mod install;
 pub mod inventory;
 pub mod journal;
+pub mod local;
 pub mod manager;
 pub mod platform;
 pub mod resolve;

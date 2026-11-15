@@ -33,6 +33,43 @@ const MAX_OUTPUT_LINE: u64 = 16 * 1024;
 
 pub const SUPERVISOR_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Local package builds keep the product version and add an immutable build identity.
+pub fn installed_supervisor_version() -> &'static str {
+    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    VERSION.get_or_init(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|path| path.canonicalize().ok())
+            .and_then(|path| {
+                path.ancestors()
+                    .skip(1)
+                    .find_map(|directory| {
+                        semver::Version::parse(directory.file_name()?.to_str()?).ok()
+                    })
+                    .map(|version| version.to_string())
+            })
+            .filter(|name| {
+                semver::Version::parse(name).is_ok_and(|version| {
+                    version.build.as_str().starts_with("local.")
+                        && version
+                            .cmp_precedence(
+                                &semver::Version::parse(SUPERVISOR_VERSION).expect("crate version"),
+                            )
+                            .is_eq()
+                })
+            })
+            .unwrap_or_else(|| SUPERVISOR_VERSION.to_owned())
+    })
+}
+
+pub(crate) fn same_supervisor_build(left: &semver::Version, right: &semver::Version) -> bool {
+    if left.build.as_str().starts_with("local.") || right.build.as_str().starts_with("local.") {
+        left == right
+    } else {
+        left.cmp_precedence(right).is_eq()
+    }
+}
+
 enum Message {
     Command {
         operation_id: Uuid,
@@ -85,7 +122,7 @@ impl RuntimeManager {
                 },
                 supervisor: SupervisorSnapshot {
                     lifecycle: SupervisorLifecycle::Stopped,
-                    version: SUPERVISOR_VERSION.to_owned(),
+                    version: installed_supervisor_version().to_owned(),
                     recovery: None,
                     message: None,
                     launched_by_launcher: false,
@@ -1040,7 +1077,7 @@ impl Worker {
             },
             supervisor: SupervisorSnapshot {
                 lifecycle: self.lifecycle,
-                version: SUPERVISOR_VERSION.to_owned(),
+                version: installed_supervisor_version().to_owned(),
                 recovery,
                 message: self.message.clone(),
                 launched_by_launcher: false,

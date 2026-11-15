@@ -21,7 +21,13 @@ its TOML configuration (see docs/supervisor.md); runtime process state and
 supervisor lifecycle are separate status layers (docs/supervisor-protocol.md).
 Supervisor package catalogs are Ed25519-signed JSON with per-artifact SHA-256,
 staged installs and journaled rollback; read [the package catalog](docs/package-catalog.md)
-before changing package installation. Package commands travel over the
+before changing package installation. An explicit `local_bundle_directory`
+instead selects a portable unsigned local build manifest with relative files
+and verified sizes/checksums; it is mutually exclusive with `catalog_url` and
+never falls back to a remote source. Applications own local trust consent and
+copying builds into service-readable installation storage. Local rebuild
+metadata distinguishes activation, launcher health and rollback even when the
+product version is unchanged. Package commands travel over the
 control protocol (request `params`, pushed operation progress); the
 `[packages] runtime_package` is suspended and readiness-checked around its
 activation, and activating a `supervisor` package hands over to the launcher.
