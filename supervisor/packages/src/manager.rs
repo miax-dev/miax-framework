@@ -23,6 +23,9 @@ use uuid::Uuid;
 pub struct PackagesConfig {
     #[serde(default)]
     pub catalog_url: Option<String>,
+    /// Explicit local source; mutually exclusive with an online catalog.
+    #[serde(default)]
+    pub local_bundle_directory: Option<PathBuf>,
     pub components_directory: PathBuf,
     #[serde(default)]
     pub channel: Option<String>,
@@ -88,6 +91,7 @@ pub struct PackageManagerOptions {
     /// verified `catalog.json`.
     pub state_directory: PathBuf,
     pub catalog_url: Option<String>,
+    pub local_bundle_directory: Option<PathBuf>,
     pub channel: String,
     /// Catalog signing keys supplied by the application build.
     pub trusted_keys: TrustedKeys,
@@ -198,6 +202,7 @@ mod tests {
             components_directory: directory.join("components"),
             state_directory: directory.join("state"),
             catalog_url: None,
+            local_bundle_directory: None,
             channel: "stable".into(),
             trusted_keys: keys,
             supervisor_version: Version::new(0, 1, 0),
@@ -224,7 +229,12 @@ mod tests {
 
 impl PackageManager {
     pub fn new(options: PackageManagerOptions) -> Result<Self> {
-        if options.trusted_keys.is_empty() {
+        if options.local_bundle_directory.is_some() && options.catalog_url.is_some() {
+            return Err(PackageError::Configuration(
+                "choose either local_bundle_directory or catalog_url, not both".into(),
+            ));
+        }
+        if options.local_bundle_directory.is_none() && options.trusted_keys.is_empty() {
             return Err(PackageError::Configuration(
                 "at least one trusted catalog key is required".into(),
             ));
@@ -285,6 +295,11 @@ impl PackageManager {
     /// sequence, then persist it as the last accepted catalog.
     pub async fn refresh_catalog(&self) -> Result<Arc<VerifiedCatalog>> {
         let _catalog_guard = self.catalog_lock.lock().await;
+        if let Some(directory) = &self.options.local_bundle_directory {
+            let verified = Arc::new(crate::local::LocalBundle::open(directory)?.catalog());
+            *self.catalog.lock().expect("catalog lock") = Some(verified.clone());
+            return Ok(verified);
+        }
         let url = self
             .options
             .catalog_url
@@ -308,6 +323,11 @@ impl PackageManager {
     /// re-checked; expiry is not, so it may be used for offline inspection
     /// but [`Self::fresh_catalog`] is used for planning.
     pub fn cached_catalog(&self) -> Result<Option<Arc<VerifiedCatalog>>> {
+        if let Some(directory) = &self.options.local_bundle_directory {
+            return Ok(Some(Arc::new(
+                crate::local::LocalBundle::open(directory)?.catalog(),
+            )));
+        }
         if let Some(catalog) = self.catalog.lock().expect("catalog lock").clone() {
             return Ok(Some(catalog));
         }
@@ -418,6 +438,11 @@ impl PackageManager {
             return Err(PackageError::Cancelled);
         }
         let catalog = self.fresh_catalog().await?;
+        if catalog.catalog.sequence != plan.catalog_sequence {
+            return Err(PackageError::Resolution(
+                "package source changed; check updates again".into(),
+            ));
+        }
         progress(ProgressEvent::PlanStarted {
             steps: plan.steps.len(),
             download_bytes: plan.download_bytes,
@@ -468,6 +493,17 @@ impl PackageManager {
                 ))
             })?
             .clone();
+        if version
+            .artifacts
+            .get(&self.options.target)
+            .is_none_or(|artifact| {
+                artifact.sha256 != step.artifact.sha256 || artifact.size != step.artifact.size
+            })
+        {
+            return Err(PackageError::Resolution(
+                "artifact changed since planning; check updates again".into(),
+            ));
+        }
         let installer = self.installer.clone();
         let selection = step.selection;
         let pending = blocking({
@@ -486,9 +522,31 @@ impl PackageManager {
         };
         let artifact = pending.artifact().clone();
         let destination = pending.artifact_path();
-        let download = self
-            .downloader
-            .download_artifact(&artifact, &destination, &report);
+        let download = async {
+            if let Some(directory) = &self.options.local_bundle_directory {
+                let directory = crate::local::LocalBundle::open(directory)?.directory;
+                let artifact = artifact.clone();
+                let destination = destination.clone();
+                let limit = self.options.limits.max_artifact_bytes;
+                // Run disk I/O off the async executor. Activation still uses the normal guard/journal.
+                blocking(move || {
+                    crate::local::copy_artifact(
+                        &directory,
+                        &artifact,
+                        &destination,
+                        limit,
+                        &|_, _| {},
+                    )
+                })
+                .await?;
+                report(step.artifact.size, step.artifact.size);
+                Ok(())
+            } else {
+                self.downloader
+                    .download_artifact(&artifact, &destination, &report)
+                    .await
+            }
+        };
         let cancellation = async {
             loop {
                 if cancelled() {
@@ -497,9 +555,13 @@ impl PackageManager {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         };
-        let downloaded = tokio::select! {
-            result = download => result,
-            _ = cancellation => Err(PackageError::Cancelled),
+        let downloaded = if self.options.local_bundle_directory.is_some() {
+            download.await
+        } else {
+            tokio::select! {
+                result = download => result,
+                _ = cancellation => Err(PackageError::Cancelled),
+            }
         };
         if let Err(error) = downloaded {
             blocking({

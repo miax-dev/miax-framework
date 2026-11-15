@@ -24,7 +24,9 @@ pub async fn probe(socket: &Path, expected_version: &str, timeout: Duration) -> 
         .supervisor
         .and_then(|supervisor| supervisor.version)
         .ok_or_else(|| "status did not report a supervisor version".to_owned())?;
-    if without_build_metadata(&reported) != without_build_metadata(expected_version) {
+    if (expected_version.contains("+local.") && reported != expected_version)
+        || without_build_metadata(&reported) != without_build_metadata(expected_version)
+    {
         return Err(format!(
             "control socket answered with supervisor {reported}, expected {expected_version}"
         ));
