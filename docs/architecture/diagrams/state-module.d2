@@ -1,0 +1,21 @@
+# State of one module entry inside Core (kernel._Entry.state).
+...@_style
+...@_legend-state
+title: "State: module entry" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+init: {class: terminal}
+inactive: "inactive" {class: state}
+starting: "starting" {class: state}
+active: "active" {class: state}
+stopping: "stopping" {class: state}
+stopped: "stopped" {class: state}
+failed: "failed\n(error kept on the entry)" {class: state-error}
+
+init -> inactive: "Core.add()" {class: transition}
+inactive -> starting: "Core.start() reaches it" {class: transition}
+starting -> active: "requires met, start() ok,\nall provides registered" {class: transition}
+starting -> failed: "missing_dependency, start() raised,\ncontract_not_provided" {class: transition}
+active -> stopping: "Core.stop() (reverse order)" {class: transition}
+stopping -> stopped: "stop() ok" {class: transition}
+stopping -> failed: "stop() raised" {class: transition}
+stopped -> inactive: "next Core.start()" {class: transition}
+failed -> inactive: "next Core.start()" {class: transition}

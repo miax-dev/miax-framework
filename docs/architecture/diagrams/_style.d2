@@ -1,0 +1,35 @@
+# Shared MIAX diagram vocabulary. Every diagram imports this file.
+# Meanings are fixed; see docs/architecture/README.md#visual-vocabulary.
+classes: {
+  # Node status
+  component: {style: {fill: "#e3f5e1"; stroke: "#2e7d32"; border-radius: 6}}
+  partial: {style: {fill: "#fff3d6"; stroke: "#b26a00"; border-radius: 6}}
+  planned: {style: {fill: "#f5f5f5"; stroke: "#9e9e9e"; stroke-dash: 4; font-color: "#757575"; border-radius: 6}}
+  gap: {style: {fill: "#fdecea"; stroke: "#c62828"; stroke-width: 3; border-radius: 6}}
+  # Node kinds
+  contract: {shape: hexagon; style: {fill: "#e8eaf6"; stroke: "#3949ab"}}
+  store: {shape: cylinder; style: {fill: "#e0f2f1"; stroke: "#00695c"}}
+  boundary: {style: {fill: "#fafafa"; stroke: "#546e7a"; font-size: 16; bold: true; border-radius: 4}}
+  external: {style: {fill: "#eceff1"; stroke: "#607d8b"; border-radius: 6}}
+  actor: {shape: person; style: {fill: "#eceff1"; stroke: "#607d8b"}}
+  note: {shape: page; style: {fill: "#fffde7"; stroke: "#c62828"; font-size: 13}}
+  module-members: {style: {fill: "#546e7a"}}
+  # State machines
+  state: {style: {fill: "#e3f5e1"; stroke: "#2e7d32"; border-radius: 20}}
+  state-planned: {style: {fill: "#f5f5f5"; stroke: "#9e9e9e"; stroke-dash: 4; font-color: "#757575"; border-radius: 20}}
+  state-error: {style: {fill: "#fdecea"; stroke: "#c62828"; border-radius: 20}}
+  terminal: {shape: circle; width: 24; height: 24; label: ""; style: {fill: "#37474f"; stroke: "#37474f"}}
+
+  # Edges
+  owns: {source-arrowhead: {shape: diamond; style.filled: true}; style.stroke: "#37474f"}
+  calls: {style.stroke: "#37474f"}
+  contract-use: {style: {stroke: "#3949ab"; stroke-dash: 6}}
+  knows: {style: {stroke: "#9e9e9e"; stroke-dash: 2}}
+  gap-edge: {style: {stroke: "#c62828"; stroke-width: 3}}
+  planned-edge: {style: {stroke: "#9e9e9e"; stroke-dash: 4}}
+  returns: {style: {stroke: "#607d8b"; stroke-dash: 4}}
+  inherits: {target-arrowhead: {shape: triangle; style.filled: false}; style.stroke: "#37474f"}
+  has: {source-arrowhead: {shape: diamond; style.filled: false}; style: {stroke: "#607d8b"}}
+  transition: {style.stroke: "#37474f"}
+  note-link: {style: {stroke: "#c62828"; stroke-dash: 2}; target-arrowhead.shape: none}
+}

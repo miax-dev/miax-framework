@@ -1,0 +1,104 @@
+# L2: components of the Python runtime library and how they connect.
+...@_style
+...@_legend-structure
+direction: down
+title: "MIAX runtime library: components (L2)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+
+host: "Application module or host\n(composition root)" {class: external; tooltip: "Builds engines and modules, adds them to Core, starts Core. In Roscoe: app.py and RoscoeModule."}
+
+registration: "Kernel and registration" {
+  class: boundary
+  direction: right
+  core: "MIAX Core\nmiax.core.Core" {
+    class: component
+    tooltip: "Implemented. Starts modules in dependency order, rolls back on failure, stops in reverse, reports status. Never routes calls. Click for internals."
+    link: ./L3-core.svg
+  }
+  registry: "Contract registry\nContractRegistry" {
+    class: component
+    tooltip: "Implemented. Contract ID to implementations; subscriptions replay earlier providers."
+    link: ./L3-core.svg
+  }
+  modules: "Module wrappers" {
+    class: boundary
+    nem: "Neural Engine module\nNeuralEngineModule" {class: component; link: ../../../src/miax/neural/module.py}
+    tem: "Tool Engine module\nToolEngineModule" {class: component; link: ../../../src/miax/tools/module.py}
+    tpm: "Tool provider module\nToolProviderModule" {class: component; link: ../../../src/miax/tools/module.py}
+  }
+  contracts: "Contracts" {
+    class: boundary
+    neural: "miax.neural/1" {class: contract; tooltip: "Implemented by NeuralEngineModule (provides the NeuralEngine)."}
+    tools: "miax.tools/1" {class: contract; tooltip: "Implemented by ToolEngineModule (provides the ToolEngine)."}
+    provider: "miax.tools.provider/1" {class: contract; tooltip: "Any number of tool providers; ToolEngineModule subscribes."}
+    assistant: "miax.assistant/1" {class: contract; tooltip: "Provided by an application module (Roscoe: RoscoeModule). Not a MIAX module."}
+  }
+  core <-> registry: "owns" {class: owns}
+  core -> modules: "start(ModuleContext)\nin dependency order" {class: calls}
+          contracts -> registry: "registered in" {class: knows}
+  modules.nem -> contracts.neural: "provide" {class: contract-use}
+  modules.tem -> contracts.tools: "provide" {class: contract-use}
+  modules.tem -> contracts.provider: "subscribe" {class: contract-use}
+  modules.tpm -> contracts.provider: "provide" {class: contract-use}
+}
+
+capabilities: "Capabilities" {
+  class: boundary
+  neural: "Neural Engine\nNeuralEngine, InferenceTarget" {
+    class: partial
+    tooltip: "Partial. Owns the live connection mapping; target() resolves a connection and model. target() is not used yet (gap G1)."
+    link: ./L4-neural.svg
+  }
+  providers: "Provider adapters\nOllamaProvider, OpenAICompatibleProvider" {
+    class: partial
+    tooltip: "Partial. Text and tool turns over HTTP. Ollama offers tools only to models reporting 'tools'; the OpenAI-compatible adapter always sends them (gap G2)."
+    link: ./L4-providers.svg
+  }
+  tools: "Tool Engine\nToolEngine" {
+    class: component
+    tooltip: "Implemented. Catalog across providers, argument check, 30 s timeout, failures returned as results. Click for internals."
+    link: ./L3-tool-engine.svg
+  }
+  native: "Native tools\nNativeTools, system_tools()" {class: component; tooltip: "Implemented. Python functions as tools; system_tools() offers get_current_time."; link: ../../../src/miax/tools/builtin.py}
+  mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would register as another miax.tools.provider/1."}
+  agent: "Tool agent\nToolAgent" {
+    class: component
+    tooltip: "Implemented. Inference and tool loop, at most 8 rounds; emits TextDelta, ToolStarted, ToolFinished, Completed."
+    link: ./L4-agents.svg
+  }
+  tasks: "Task agents, sub-agents" {class: planned}
+  assistant: "Assistant runtime\nAssistantRuntime, PreparedInteraction" {
+    class: component
+    tooltip: "Implemented. Prepares one interaction: validates history, builds context, runs the agent, commits context notes and recordings. Click for internals."
+    link: ./L3-assistant.svg
+  }
+  conversation: "Conversation runner\nConversationRunner" {class: component; tooltip: "Implemented. Instructions plus the shared connection mapping; plain replies without tools."; link: ./L4-miax.svg}
+  speech: "Speech adapters\nPiperSynthesizer, WhisperCppTranscriber" {class: component; tooltip: "Implemented. Not modules yet; the application wraps them."; link: ./L4-speech.svg}
+  http: "HTTP chat adapter\ncreate_chat_app" {class: component; tooltip: "Implemented, optional FastAPI adapter over ConversationRunner. Roscoe does not use it."; link: ./L4-miax.svg}
+  supervisor_client: "Supervisor client\nSupervisorClient" {class: component; link: ./L4-miax.svg}
+  events: "Events and daemons" {class: planned}
+}
+
+store: "Assistant state store\nSQLiteStateStore" {class: store; tooltip: "Assistants, memories, contexts, interactions, recordings."; link: ./data-assistant-state.svg}
+
+g1: "G1: AssistantRuntime builds InferenceTarget from the\nconversation's connection mapping instead of\nNeuralEngine.target(); the Neural Engine is bypassed." {class: note}
+g2: "G2: no tool-capability check for\nOpenAI-compatible endpoints." {class: note}
+
+host -> registration.core: "add(module), start(), stop()" {class: calls}
+registration.modules.nem -> capabilities.neural: "wraps" {class: knows}
+registration.modules.tem -> capabilities.tools: "wraps; add_provider()" {class: calls}
+registration.modules.tpm -> capabilities.native: "wraps" {class: knows}
+capabilities.mcp -> registration.contracts.provider: "would provide" {class: planned-edge}
+
+capabilities.assistant <-> capabilities.agent: "creates per interaction" {class: owns}
+capabilities.assistant -> capabilities.conversation: "connections, instructions" {class: calls}
+capabilities.assistant -> capabilities.neural: "InferenceTarget(connection, model)\n(G1)" {class: gap-edge}
+capabilities.assistant -> store: "commit_interaction()" {class: calls}
+capabilities.agent -> capabilities.neural: "stream() / complete()" {class: calls}
+capabilities.agent -> capabilities.tools: "specs(), invoke()" {class: calls}
+capabilities.tools -> capabilities.native: "invoke(name, arguments)" {class: calls}
+capabilities.neural -> capabilities.providers: "stream_turn() / stream()" {class: calls}
+capabilities.http -> capabilities.conversation: "reply()" {class: calls}
+capabilities.tasks -> capabilities.agent: "" {class: planned-edge}
+host -> registration.contracts.assistant: "provides (application module)" {class: contract-use}
+g1 -> capabilities.assistant {class: note-link}
+g2 -> capabilities.providers {class: note-link}
