@@ -12,7 +12,7 @@
 use crate::handover::{Handover, SwitchRequest};
 use crate::logging::Logger;
 use crate::package_operations::OperationStore;
-use crate::runtime::{RuntimeManager, SUPERVISOR_VERSION};
+use crate::runtime::{RuntimeManager, SUPERVISOR_VERSION, installed_supervisor_version};
 use crate::state::StateStore;
 use miax_supervisor_packages::{
     ActivationGuard, Catalog, ComponentState, DetectionDepth, InstallManifest, InstalledPackage,
@@ -75,7 +75,7 @@ impl PackageService {
         let trusted_keys = config
             .trusted_keys()
             .map_err(|error| format!("packages.trusted_keys: {error}"))?;
-        let supervisor_version = Version::parse(SUPERVISOR_VERSION)
+        let supervisor_version = Version::parse(installed_supervisor_version())
             .map_err(|error| format!("invalid supervisor version: {error}"))?;
         let channel = config
             .channel
@@ -101,6 +101,7 @@ impl PackageService {
             components_directory: config.components_directory.clone(),
             state_directory: state.path("packages"),
             catalog_url: config.catalog_url.clone(),
+            local_bundle_directory: config.local_bundle_directory.clone(),
             channel: channel.clone(),
             trusted_keys,
             supervisor_version,
@@ -418,7 +419,7 @@ impl Inner {
             .lock()
             .map_err(|_| "package receipts lock poisoned")?;
         receipts
-            .recover(SUPERVISOR_VERSION)
+            .recover(installed_supervisor_version())
             .map_err(|error| error.to_string())?;
         let mut operations = self
             .operations
@@ -861,8 +862,8 @@ impl Inner {
     /// Hand-over request for an activated supervisor package, or `None` when
     /// it is the running version.
     fn switch_request(&self, package: &InstalledPackage, explicit: bool) -> Option<SwitchRequest> {
-        if Version::parse(SUPERVISOR_VERSION)
-            .is_ok_and(|running| running.cmp_precedence(&package.version).is_eq())
+        if Version::parse(installed_supervisor_version())
+            .is_ok_and(|running| crate::runtime::same_supervisor_build(&running, &package.version))
         {
             return None;
         }
@@ -1015,7 +1016,7 @@ impl Inner {
         if !self.handover.launched_by_launcher() {
             return;
         }
-        let Ok(running) = Version::parse(SUPERVISOR_VERSION) else {
+        let Ok(running) = Version::parse(installed_supervisor_version()) else {
             return;
         };
         let Ok(inventory) = self.manager.inventory() else {
@@ -1026,11 +1027,10 @@ impl Inner {
             .values()
             .filter(|package| {
                 package.kind == PackageKind::Supervisor
-                    && !package.version.cmp_precedence(&running).is_eq()
-                    && package
-                        .previous_version
-                        .as_ref()
-                        .is_some_and(|previous| previous.cmp_precedence(&running).is_eq())
+                    && !crate::runtime::same_supervisor_build(&package.version, &running)
+                    && package.previous_version.as_ref().is_some_and(|previous| {
+                        crate::runtime::same_supervisor_build(previous, &running)
+                    })
             })
             .map(|package| package.id.clone())
             .collect();
