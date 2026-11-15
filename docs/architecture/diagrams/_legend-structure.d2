@@ -1,0 +1,15 @@
+vars: {
+  d2-legend: {
+    a: Implemented {class: component}
+    b: Partial {class: partial}
+    c: Planned {class: planned}
+    d: Known gap {class: gap}
+    e: Contract {class: contract}
+    f: Data store {class: store}
+    a <-> b: creates / owns {class: owns}
+    a -> c: calls {class: calls}
+    a -> e: uses through a contract {class: contract-use}
+    b -> d: knows / imports, no call {class: knows}
+    c -> d: gap {class: gap-edge}
+  }
+}

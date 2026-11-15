@@ -1,0 +1,19 @@
+# Provider connections: today there is no connection state; most of this is planned.
+...@_style
+...@_legend-state
+title: "State: provider connection" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+init: {class: terminal}
+configured: "configured\n(conversation.connections entry)" {class: state; tooltip: "Implemented: a connection is plain configuration; every request opens a fresh HTTP call."}
+checking: "checking" {class: state-planned}
+available: "available" {class: state-planned}
+degraded: "degraded" {class: state-planned}
+unavailable: "unavailable" {class: state-planned}
+
+init -> configured: "load configuration" {class: transition}
+configured -> checking: "planned health probe" {class: planned-edge}
+checking -> available: "reachable" {class: planned-edge}
+checking -> unavailable: "unreachable" {class: planned-edge}
+available -> degraded: "errors / slow" {class: planned-edge}
+degraded -> available: "recovers" {class: planned-edge}
+degraded -> unavailable: "keeps failing" {class: planned-edge}
+unavailable -> checking: "retry" {class: planned-edge}

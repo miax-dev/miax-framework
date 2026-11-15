@@ -1,0 +1,25 @@
+# Flow 1: MIAX Core starts modules. Failure path: flow-core-startup-rollback.
+...@_style
+title: "Flow: Core startup (success)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+flow: "" {
+  shape: sequence_diagram
+  host: "Composition root" {class: external}
+  core: "Core" {class: component; link: ./L3-core.svg}
+  registry: "ContractRegistry" {class: component; link: ./L3-core.svg}
+  module: "Module\n(each, in order)" {class: external}
+
+  host -> core: "add(module) for each module\nvalidates ID and contract names" {class: calls}
+  host -> core: "start()" {class: calls}
+  core -> core: "order(): providers before consumers;\nmissing_dependency or dependency_cycle stops here" {class: calls}
+  core -> core: "state = starting; every entry = inactive" {class: calls}
+  "for each module in order": {
+    core -> registry: "registrations(c) for each requires c" {class: calls}
+    registry -> core: "missing provider → missing_dependency" {class: returns}
+    core -> module: "start(ModuleContext(registry, id))" {class: calls}
+    module -> registry: "context.provide() / context.subscribe()" {class: calls}
+    registry -> module: "subscribe replays existing providers (added)" {class: returns}
+    core -> registry: "owned(id): every provides contract registered?" {class: calls}
+    core -> core: "entry = active; append to _started" {class: calls}
+  }
+  core -> host: "state = ready" {class: returns}
+}
