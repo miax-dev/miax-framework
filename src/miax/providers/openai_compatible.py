@@ -1,14 +1,16 @@
 """Text chat through an explicitly configured OpenAI-compatible HTTP endpoint."""
 
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
+from contextlib import aclosing
+from dataclasses import dataclass, field
 import json
 
 import httpx
 
-from ..messages import Message
+from ..messages import Message, ToolSpec
 from ..models import ModelInfo
 from .errors import ProviderError
+from .wire import openai_message, tool_call, tool_definitions
 
 
 @dataclass(frozen=True)
@@ -56,28 +58,47 @@ class OpenAICompatibleProvider:
         # capabilities from a provider's mixed embedding/image/chat catalog.
         return [ModelInfo(name) for name in self.models if name in available]
 
-    async def complete(self, messages: Sequence[Message], *, model: str) -> str:
+    def _payload(self, messages: Sequence[Message], model: str, tools: Sequence[ToolSpec], stream: bool) -> dict:
         if model not in self.models:
             raise ProviderError("model_not_available", "This model is not enabled for this connection.")
-        body = await self._request("/chat/completions", {
-            "model": model, "messages": [asdict(message) for message in messages], "stream": False,
-        })
+        payload = {"model": model, "messages": [openai_message(message) for message in messages], "stream": stream}
+        if tools:
+            payload["tools"] = tool_definitions(tools)
+        return payload
+
+    async def complete_turn(self, messages: Sequence[Message], *, model: str, tools: Sequence[ToolSpec] = ()) -> Message:
+        body = await self._request("/chat/completions", self._payload(messages, model, tools, False))
         try:
             message = body["choices"][0]["message"]
-            if not isinstance(message, dict) or message.get("role") != "assistant" or not isinstance(message["content"], str):
+            if not isinstance(message, dict) or message.get("role") != "assistant":
                 raise ValueError()
-            return message["content"]
-        except (KeyError, IndexError, TypeError, ValueError) as error:
+            calls = message.get("tool_calls") or []
+            content = message["content"]
+            if content is None and calls:
+                content = ""
+            if not isinstance(content, str) or not isinstance(calls, list) or (calls and not tools):
+                raise ValueError()
+            return Message("assistant", content, tool_calls=tuple(
+                tool_call(item.get("id"), item["function"]["name"], item["function"].get("arguments"), index)
+                for index, item in enumerate(calls)))
+        except (KeyError, IndexError, TypeError, ValueError, AttributeError) as error:
             raise ProviderError("invalid_response", "The provider returned an unexpected chat response.") from error
 
+    async def complete(self, messages: Sequence[Message], *, model: str) -> str:
+        return (await self.complete_turn(messages, model=model)).content
+
     async def stream(self, messages: Sequence[Message], *, model: str):
-        if model not in self.models:
-            raise ProviderError("model_not_available", "This model is not enabled for this connection.")
+        async with aclosing(self.stream_turn(messages, model=model)) as items:
+            async for item in items:
+                yield item
+
+    async def stream_turn(self, messages: Sequence[Message], *, model: str, tools: Sequence[ToolSpec] = ()):
+        """Yield text deltas (str), then any requested tool calls (ToolCall) once complete."""
+        payload = self._payload(messages, model, tools, True)
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         try:
-            async with self.client.stream("POST", self.base_url.rstrip("/") + "/chat/completions", headers=headers, json={
-                "model": model, "messages": [asdict(message) for message in messages], "stream": True,
-            }, timeout=120) as response:
+            async with self.client.stream("POST", self.base_url.rstrip("/") + "/chat/completions", headers=headers,
+                                          json=payload, timeout=120) as response:
                 if response.status_code in {401, 403}:
                     raise ProviderError("provider_auth", "Provider authentication failed.")
                 if response.status_code == 429:
@@ -87,6 +108,8 @@ class OpenAICompatibleProvider:
                 if response.is_error:
                     raise ProviderError("provider_error", "The provider could not complete the request.")
                 data, finished = [], False
+                # Tool-call fragments accumulate by index until the turn finishes.
+                pending: dict[int, dict] = {}
                 async for line in response.aiter_lines():
                     if line.startswith("data:"):
                         data.append(line[5:].lstrip(" "))
@@ -96,6 +119,7 @@ class OpenAICompatibleProvider:
                             if not finished:
                                 raise ProviderError("response_interrupted", "The provider ended before completing its response.")
                             return
+                        calls = ()
                         try:
                             body = json.loads(event)
                             choices = body["choices"]
@@ -106,17 +130,30 @@ class OpenAICompatibleProvider:
                             choice = choices[0]
                             delta = choice["delta"]
                             content = delta.get("content")
-                            if choice.get("index", 0) != 0 or delta.get("tool_calls") or (content is not None and not isinstance(content, str)):
+                            fragments = delta.get("tool_calls")
+                            if choice.get("index", 0) != 0 or (fragments and not tools) or (content is not None and not isinstance(content, str)):
                                 raise ValueError()
-                            if finished and content:
+                            if finished and (content or fragments):
                                 raise ValueError()
+                            for fragment in fragments or ():
+                                entry = pending.setdefault(int(fragment.get("index", 0)), {"id": None, "name": "", "arguments": ""})
+                                function = fragment.get("function") or {}
+                                entry["id"] = fragment.get("id") or entry["id"]
+                                entry["name"] += function.get("name") or ""
+                                entry["arguments"] += function.get("arguments") or ""
                             reason = choice.get("finish_reason")
+                            if reason == "tool_calls" or (reason == "stop" and pending):
+                                calls = tuple(tool_call(entry["id"], entry["name"], entry["arguments"], index)
+                                              for index, entry in sorted(pending.items()))
+                                pending.clear()
                         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
                             raise ProviderError("invalid_response", "The provider returned an unexpected streaming response.") from None
                         if content:
                             yield content
+                        for call in calls:
+                            yield call
                         if reason is not None:
-                            if reason != "stop":
+                            if reason not in {"stop", "tool_calls"} or (reason == "tool_calls" and not calls):
                                 raise ProviderError("response_incomplete", "The provider stopped before completing its response.")
                             finished = True
                 raise ProviderError("response_interrupted", "The connection ended before the response completed.")

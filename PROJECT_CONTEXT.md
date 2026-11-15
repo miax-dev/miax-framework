@@ -10,7 +10,10 @@ assistants, ships mechanisms rather than product choices, and keeps contracts
 language-neutral so each component's language follows its role.
 
 Own the reusable Python functionality consumed by Roscoe: shared types and
-contracts, conversation composition, provider adapters, and common HTTP handling.
+contracts, conversation composition, provider adapters, and common HTTP handling,
+plus the MIAX Core kernel (`miax.core`), Neural Engine, Tool Engine and the
+reusable tool agent (`miax.agents`); see the architecture's implemented
+foundation section.
 Keep assistant-specific instructions, environment configuration, runtime assembly,
 and interface applications in the consuming repository.
 

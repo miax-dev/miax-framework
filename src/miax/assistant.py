@@ -6,15 +6,20 @@ from dataclasses import dataclass
 from threading import RLock
 from uuid import uuid4
 
+from .agents.tool_agent import Completed, TextDelta, ToolAgent
 from .context.builder import ActiveContext, ContextBuilder
 from .context.continuity import ContextManager
 from .conversation import ConversationRunner
 from .memory import MemoryManager
 from .messages import Message
+from .neural.engine import InferenceTarget
 from .providers.errors import ProviderError
 from .recording import Recorder
 from .state.base import StateStore
 from .state.records import AssistantIdentity, RecordedTurn, StateError, validate_text
+from .tools.engine import ToolEngine
+
+ASSISTANT = 'miax.assistant/1'
 
 
 @dataclass(frozen=True)
@@ -33,11 +38,14 @@ class PreparedInteraction:
     """
 
     def __init__(self, runtime: 'AssistantRuntime', identifier: str, history: tuple[Message, ...],
-                 runner: ConversationRunner, connection_id: str, model: str, context: ActiveContext,
-                 source: str | None, recording_id: str | None):
+                 agent, target: InferenceTarget, instructions: str, connection_id: str, model: str,
+                 context: ActiveContext, source: str | None, recording_id: str | None):
         self.runtime, self.id, self.history = runtime, identifier, history
-        self.runner, self.connection_id, self.model = runner, connection_id, model
+        self.agent, self.target, self.instructions = agent, target, instructions
+        self.connection_id, self.model = connection_id, model
         self.context, self.source, self.recording_id = context, source, recording_id
+        # Tool activity (ToolStarted/ToolFinished events) for hosts that present progress.
+        self.activity: list = []
         self._started = False
         self._reply: Message | None = None
         self._closed = False
@@ -48,12 +56,28 @@ class PreparedInteraction:
             raise StateError('interaction_exists', 'This interaction has already been started or closed.')
         self._started = True
 
+    def _run(self, stream: bool):
+        messages = [Message('system', self.instructions), *self.context.apply(self.history)]
+        return self.agent.run(self.target, messages, stream=stream)
+
+    async def _text(self, stream: bool) -> AsyncIterator[str]:
+        async with aclosing(self._run(stream)) as events:
+            async for event in events:
+                if isinstance(event, TextDelta):
+                    yield event.text
+                elif not isinstance(event, Completed):
+                    self.activity.append(event)
+
     async def reply(self) -> Message:
         self._begin()
         try:
-            reply = await self.runner.reply(self.context.apply(self.history), connection_id=self.connection_id, model=self.model)
-            if len(reply.content) > self._limit:
-                raise ProviderError('response_too_long', 'The response exceeded the interaction limit.')
+            content = ''
+            async with aclosing(self._text(False)) as chunks:
+                async for chunk in chunks:
+                    content += chunk
+                    if len(content) > self._limit:
+                        raise ProviderError('response_too_long', 'The response exceeded the interaction limit.')
+            reply = Message('assistant', content)
             self._reply = reply
             return reply
         except BaseException:
@@ -62,7 +86,7 @@ class PreparedInteraction:
 
     def stream(self) -> AsyncIterator[str]:
         self._begin()
-        stream = self.runner.stream_reply(self.context.apply(self.history), connection_id=self.connection_id, model=self.model)
+        stream = self._text(True)
 
         async def generate():
             content = ''
@@ -117,8 +141,12 @@ class AssistantRuntime:
 
     def __init__(self, identity: AssistantIdentity, conversation: ConversationRunner, store: StateStore,
                  *, contexts: ContextManager | None = None, memories: MemoryManager | None = None,
-                 context_builder: ContextBuilder | None = None):
+                 context_builder: ContextBuilder | None = None, tools: ToolEngine | None = None, agent=None):
         self.identity, self.conversation, self.store = identity, conversation, store
+        # Tools may be attached later, for example when a Tool Engine becomes active.
+        self.tools = tools
+        # Any object with ToolAgent's ``run(target, messages, stream=)`` signature.
+        self.agent = agent
         self.contexts = contexts or ContextManager(store)
         self.memories = memories or MemoryManager(store)
         self.context_builder = context_builder or ContextBuilder(self.contexts, self.memories)
@@ -165,8 +193,9 @@ class AssistantRuntime:
             if source is not None:
                 source = validate_text(source, 256, "Source reference")
             context = self.context_builder.build(self.identity.id, captured)
-            runner = ConversationRunner({connection_id: connection}, self.conversation.instructions)
-            prepared = PreparedInteraction(self, identifier, captured, runner, connection_id, model, context, source, recording_id)
+            agent = self.agent if self.agent is not None else ToolAgent(self.tools)
+            prepared = PreparedInteraction(self, identifier, captured, agent, InferenceTarget(connection, model),
+                                           self.conversation.instructions, connection_id, model, context, source, recording_id)
             self._active.add(identifier)
             return prepared
 

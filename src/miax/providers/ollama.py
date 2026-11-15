@@ -1,14 +1,16 @@
 """Discover installed local models and generate using an explicit selection."""
 
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from contextlib import aclosing
+from dataclasses import dataclass
 import json
 
 import httpx
 
-from ..messages import Message
+from ..messages import Message, ToolCall, ToolSpec
 from ..models import ModelInfo
 from .errors import ProviderError
+from .wire import ollama_message, tool_call, tool_definitions
 
 
 def _is_remote(details: dict) -> bool:
@@ -66,7 +68,7 @@ class OllamaProvider:
             models[name] = ModelInfo(name, size)
         return list(models.values())
 
-    async def _validate_model(self, model: str):
+    async def _validate_model(self, model: str) -> list | None:
         # Validate on every request: the caller’s selection may be stale.
         # Listing/inspecting models never pulls weights or starts a cloud request.
         if _is_remote({"name": model}):
@@ -80,47 +82,74 @@ class OllamaProvider:
         capabilities = details.get("capabilities")
         if isinstance(capabilities, list) and "completion" not in capabilities:
             raise ProviderError("model_not_supported", "The selected model does not support text generation.")
+        return capabilities if isinstance(capabilities, list) else None
+
+    @staticmethod
+    def _payload(messages: Sequence[Message], model: str, tools: Sequence[ToolSpec], capabilities, stream: bool) -> dict:
+        payload = {"model": model, "messages": [ollama_message(message) for message in messages], "stream": stream}
+        # Offer tools only to models that report tool support; others answer in text.
+        if tools and capabilities is not None and "tools" in capabilities:
+            payload["tools"] = tool_definitions(tools)
+        return payload
+
+    @staticmethod
+    def _parse(message, tools_offered: bool, index: int) -> tuple[str, tuple[ToolCall, ...]]:
+        content = message["content"]
+        if message.get("role") != "assistant" or not isinstance(content, str):
+            raise ValueError("Invalid assistant response")
+        calls = message.get("tool_calls") or []
+        if calls and not tools_offered or not isinstance(calls, list):
+            raise ValueError("Unexpected tool calls")
+        return content, tuple(tool_call(item.get("id"), item["function"]["name"], item["function"].get("arguments", {}), index + i)
+                              for i, item in enumerate(calls))
+
+    async def complete_turn(self, messages: Sequence[Message], *, model: str, tools: Sequence[ToolSpec] = ()) -> Message:
+        capabilities = await self._validate_model(model)
+        payload = self._payload(messages, model, tools, capabilities, False)
+        body = await self._request("/api/chat", payload)
+        try:
+            content, calls = self._parse(body["message"], "tools" in payload, 0)
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise ProviderError("invalid_response", "Ollama returned an unexpected response.") from error
+        return Message("assistant", content, tool_calls=calls)
 
     async def complete(self, messages: Sequence[Message], *, model: str) -> str:
-        await self._validate_model(model)
-        body = await self._request("/api/chat", {
-            "model": model, "messages": [asdict(message) for message in messages], "stream": False,
-        })
-        try:
-            message = body["message"]
-            content = message["content"]
-            if message.get("role") != "assistant" or not isinstance(content, str):
-                raise ValueError("Invalid assistant response")
-        except (ValueError, KeyError, TypeError) as error:
-            raise ProviderError("invalid_response", "Ollama returned an unexpected response.") from error
-        return content
+        return (await self.complete_turn(messages, model=model)).content
 
     async def stream(self, messages: Sequence[Message], *, model: str):
-        await self._validate_model(model)
+        async with aclosing(self.stream_turn(messages, model=model)) as items:
+            async for item in items:
+                yield item
+
+    async def stream_turn(self, messages: Sequence[Message], *, model: str, tools: Sequence[ToolSpec] = ()):
+        """Yield text deltas (str) and any requested tool calls (ToolCall)."""
+        capabilities = await self._validate_model(model)
+        payload = self._payload(messages, model, tools, capabilities, True)
         url = self.base_url.rstrip("/") + "/api/chat" if self.base_url else "/api/chat"
         try:
-            async with self.client.stream("POST", url, json={
-                "model": model, "messages": [asdict(message) for message in messages], "stream": True,
-            }, timeout=120) as response:
+            async with self.client.stream("POST", url, json=payload, timeout=120) as response:
                 if response.status_code == 404:
                     raise ProviderError("model_not_available", "The selected model is unavailable.")
                 if response.status_code == 429:
                     raise ProviderError("provider_busy", "Ollama is busy.")
                 if response.is_error:
                     raise ProviderError("provider_error", "Ollama could not complete the request.")
+                count = 0
                 async for line in response.aiter_lines():
                     if not line.strip():
                         continue
                     try:
                         body = json.loads(line)
-                        message = body["message"]
-                        content = message["content"]
-                        if message.get("role") != "assistant" or not isinstance(content, str) or type(body.get("done")) is not bool:
+                        content, calls = self._parse(body["message"], "tools" in payload, count)
+                        if type(body.get("done")) is not bool:
                             raise ValueError()
-                    except (ValueError, KeyError, TypeError):
+                    except (ValueError, KeyError, TypeError, AttributeError):
                         raise ProviderError("invalid_response", "Ollama returned an unexpected streaming response.") from None
                     if content:
                         yield content
+                    for call in calls:
+                        count += 1
+                        yield call
                     if body["done"]:
                         if body.get("done_reason", "stop") != "stop":
                             raise ProviderError("response_incomplete", "The model stopped before completing its response.")
