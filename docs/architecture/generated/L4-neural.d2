@@ -13,7 +13,7 @@ direction: down
 }
 "miax.neural.catalog"."CatalogEntry": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L22"
+  link: "../../../src/miax/neural/catalog.py#L23"
   "+id": "str"
   "+kind": "CatalogKind"
   "+name": "str"
@@ -23,7 +23,7 @@ direction: down
 }
 "miax.neural.catalog"."Offering": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L32"
+  link: "../../../src/miax/neural/catalog.py#L33"
   "+id": "str"
   "+variant_id": "str"
   "+connection_id": "str"
@@ -37,7 +37,7 @@ direction: down
 }
 "miax.neural.catalog"."ModelReference": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L48"
+  link: "../../../src/miax/neural/catalog.py#L49"
   "+id": "str"
   "+providers": "tuple[str, ...]"
   "+requirements": "Mapping[str, SettingValue]"
@@ -45,7 +45,7 @@ direction: down
 }
 "miax.neural.catalog"."SelectionRejection": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L63"
+  link: "../../../src/miax/neural/catalog.py#L64"
   "+offering_id": "str | None"
   "+connection_id": "str | None"
   "+criterion": "str"
@@ -53,14 +53,14 @@ direction: down
 }
 "miax.neural.catalog"."ResolutionError": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L70"
+  link: "../../../src/miax/neural/catalog.py#L71"
   "+reference": "ModelReference"
   "+rejections": "Sequence[SelectionRejection]"
   "+__init__(reference, rejections, code)": " "
 }
 "miax.neural.catalog"."ResolvedModel": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L82"
+  link: "../../../src/miax/neural/catalog.py#L83"
   "+reference": "ModelReference"
   "+model": "CatalogEntry"
   "+variant": "CatalogEntry"
@@ -70,7 +70,7 @@ direction: down
 }
 "miax.neural.catalog"."ModelCatalog": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L105"
+  link: "../../../src/miax/neural/catalog.py#L106"
   "+path": "str | Path"
   "-_db": " "
   "+__init__(path)": " "
@@ -87,6 +87,14 @@ direction: down
   "+aliases(identifier)": "tuple[tuple[str, str], ...]"
   "+rekey(identifier, new_id)": "None"
   "+rekey_offering(identifier, new_id)": "None"
+  "+canonical_model(identifier)": "CatalogEntry"
+  "-_match_snapshot(identifier)": "str"
+  "+match_context(source_model_id, target_model_id)": "MatchContext"
+  "-_check_match_context(context)": "None"
+  "+propose_match(context, assessment)": "ModelMatch"
+  "+get_match(identifier)": "ModelMatch"
+  "+matches()": "tuple[ModelMatch, ...]"
+  "+review_match(identifier, decision)": "ModelMatch"
   "+put_offering(offering)": "None"
   "-_put_offering(offering)": "None"
   "+offerings(connection_id)": "tuple[Offering, ...]"
@@ -121,6 +129,54 @@ direction: down
   "+async resolve(reference, operation, settings, features)": "ResolvedModel"
   "+infer(operation)": "RequestHandle[Output, Delta]"
   "+async aclose()": "None"
+}
+"miax.neural.matching": "miax.neural.matching" {class: boundary; link: "../../../src/miax/neural/matching.py"}
+"miax.neural.matching"."MatchEvidence": {
+  shape: class
+  link: "../../../src/miax/neural/matching.py#L24"
+  "+source": "str"
+  "+excerpt": "str"
+  "+observed_at": "datetime"
+  "+__post_init__()": " "
+}
+"miax.neural.matching"."MatchContext": {
+  shape: class
+  link: "../../../src/miax/neural/matching.py#L39"
+  "+source_model_id": "str"
+  "+target_model_id": "str"
+  "+source_snapshot": "str"
+  "+target_snapshot": "str"
+}
+"miax.neural.matching"."MatchAssessment": {
+  shape: class
+  link: "../../../src/miax/neural/matching.py#L47"
+  "+verdict": "MatchVerdict"
+  "+reason": "str"
+  "+evidence": "tuple[MatchEvidence, ...]"
+  "+inference_request_id": "str | None"
+  "+connection_id": "str | None"
+  "+requested_model": "str | None"
+  "+reported_model": "str | None"
+  "+__post_init__()": " "
+}
+"miax.neural.matching"."ModelMatch": {
+  shape: class
+  link: "../../../src/miax/neural/matching.py#L70"
+  "+id": "str"
+  "+context": "MatchContext"
+  "+assessment": "MatchAssessment"
+  "+state": "MatchState"
+  "+created_at": "datetime"
+  "+reviewed_at": "datetime | None"
+}
+"miax.neural.matching"."ModelMatcher": {
+  shape: class
+  link: "../../../src/miax/neural/matching.py#L79"
+  "+neural": "NeuralEngine"
+  "+connection": "ModelConnection"
+  "+model": "str"
+  "+__init__(neural, connection, model)": " "
+  "+async propose(catalog, source_model_id, target_model_id, evidence)": "ModelMatch"
 }
 "miax.neural.module": "miax.neural.module" {class: boundary; link: "../../../src/miax/neural/module.py"}
 "miax.neural.module"."NeuralEngineModule": {
@@ -244,6 +300,10 @@ direction: down
 "miax.neural.engine"."DiscoveryResult" <-> "miax.neural.catalog"."Offering": "offerings" {class: has}
 "miax.neural.request"."InferenceSnapshot" <-> "miax.neural.request"."InferenceFailure": "error" {class: has}
 "miax.neural.request"."InferenceSnapshot" <-> "miax.neural.request"."RequestReceipt": "receipt" {class: has}
+"miax.neural.matching"."MatchAssessment" <-> "miax.neural.matching"."MatchEvidence": "evidence" {class: has}
+"miax.neural.matching"."ModelMatch" <-> "miax.neural.matching"."MatchAssessment": "assessment" {class: has}
+"miax.neural.matching"."ModelMatch" <-> "miax.neural.matching"."MatchContext": "context" {class: has}
+"miax.neural.matching"."ModelMatcher" <-> "miax.neural.engine"."NeuralEngine": "neural" {class: has}
 "miax.neural.engine"."NeuralEngine" <-> "miax.neural.catalog"."ModelCatalog": "catalog" {class: has}
 "miax.neural.engine"."NeuralEngine" <-> "miax.neural.request"."RequestHandle": "_requests" {class: has}
 "miax.neural.module"."NeuralEngineModule" <-> "miax.neural.engine"."NeuralEngine": "engine" {class: has}

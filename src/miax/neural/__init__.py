@@ -16,6 +16,9 @@ from .request import (
     ReceiptUpdate, RequestReceipt, RequestStatus,
 )
 from .text import TextGeneration
+from .matching import (
+    MatchAssessment, MatchContext, MatchEvidence, MatchState, MatchVerdict, ModelMatch, ModelMatcher,
+)
 
 __all__ = [
     'NEURAL_ENGINE', 'NeuralEngine', 'NeuralEngineModule', 'InferenceOperation',
@@ -26,4 +29,6 @@ __all__ = [
     'Capabilities', 'SettingCapability', 'AppliedSetting', 'InferenceProvider', 'ProviderModel',
     'ModelCatalog', 'CatalogEntry', 'Offering', 'ModelReference', 'ResolvedModel',
     'ResolutionError', 'SelectionRejection', 'DiscoveryResult',
+    'MatchAssessment', 'MatchContext', 'MatchEvidence', 'MatchState', 'MatchVerdict',
+    'ModelMatch', 'ModelMatcher',
 ]

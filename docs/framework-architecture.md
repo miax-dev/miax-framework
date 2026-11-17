@@ -95,6 +95,11 @@ built in, even if only some assistants use it.
   choice. There is no generic strict mode, model substitution or automatic
   post-submission retry. Capability/settings checks and Ollama, compatible,
   OpenRouter and native Gemini adapters implement the initial text scope.
+  An optional `ModelMatcher` uses caller-selected inference and supplied dated
+  evidence to propose same/different/uncertain model identities. The caller
+  explicitly accepts or rejects proposals; accepted model-only links are
+  reversible and preserve IDs. Snapshots reject stale judgments, and no
+  variant equivalence is inferred. Discovery never runs matching inference.
   Catalog synchronization, research, model tradeoff policy and recovery stay
   external or follow-up work. Provider disclosures do not prove weight identity
   or that unacknowledged settings were applied.

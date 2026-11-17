@@ -327,7 +327,53 @@ Matching is conservative and rule-based: explicit canonical model identity can
 join models, but similar display names, architecture families and quantization
 labels never establish exact variant equality. Unknown variants stay separate.
 External, evidence-backed identity correction uses the same catalog mutation
-API. Uncertain cross-provider matching/research is follow-up work.
+API. Inference-assisted proposals add an explicit review step; research and
+automatic model-selection policy remain separate.
+
+### Inference-assisted model matching
+
+`ModelMatcher` compares two explicit catalog model IDs using a caller-selected
+inference connection/model and caller-supplied, dated source excerpts:
+
+```python
+from miax.neural import MatchEvidence, ModelMatcher
+
+proposal = await ModelMatcher(engine, research_connection, research_model).propose(
+    catalog, source_model_id, target_model_id,
+    evidence=(MatchEvidence(source_url, supporting_excerpt, observed_at),),
+)
+# A caller (which may itself be automated) reviews the evidence and uncertainty.
+catalog.review_match(proposal.id, "accept")  # only an evidence-backed "same" claim
+canonical = catalog.canonical_model(source_model_id)
+catalog.review_match(proposal.id, "revoke")  # undo only this approved relationship
+```
+
+Proposal generation never changes identity. Judgments are `same`, `different`
+or `uncertain`; positive/negative claims need citations to supplied sources.
+Sources remain evidence supplied by the caller, not independently verified
+facts merely because inference cited them. The matcher does not browse, install
+models, select a research model, retry, or trigger inference during discovery.
+The host owns source acquisition/freshness and any cost authorization.
+
+The catalog persists snapshots, dated evidence, reasons, inference provenance
+and review state. `matches()` / `get_match()` expose them. Callers can also use
+`match_context()` and `propose_match(context, assessment)` with another research
+component. Metadata changes during inference or before acceptance produce
+`match_stale`, not a silently applied outdated judgment. Uncertain/different
+claims cannot be accepted as identity links; proposals can be rejected.
+
+Acceptance adds a reversible model-only link to the target canonical model.
+Existing model, variant, offering and alias IDs are preserved, including across
+explicit rekeys. Neither variant equality nor original-variant certainty is
+inferred: multiple known originals in a linked group remain ambiguous, and
+exact variant/offering references never gain another variant's offerings.
+Revocation removes that relationship without deleting records or undoing
+independently approved links. A pending proposal whose IDs are rekeyed requires
+a fresh assessment; historical snapshots retain the original evidence.
+
+Opening a version-1 catalog upgrades it in place to schema 2, preserving its
+entries, offerings and aliases. Older framework versions reject schema 2;
+retain a backup before a manual downgrade.
 
 `ModelReference.id` selects an exact offering, variant or model. A model selects
 its uniquely identified original variant; an unknown/ambiguous original or an
