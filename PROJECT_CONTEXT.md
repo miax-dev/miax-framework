@@ -88,6 +88,17 @@ connection. There is no post-submission retry or fallback; agents own recovery.
 The framework implements inference, not model tradeoff policy, spending policy,
 continuous health monitoring or catalog synchronization.
 
+The separate caller-owned `miax.agents.TextRecovery` now implements explicit
+opt-in, bounded recovery across an ordered allowlist of connections. Only
+transient unavailable/timeout/busy failures before any text/tool-call output
+can advance; every attempt preserves the captured model/variant, input and
+requirements. An exact offering cannot switch offerings. No connection starts
+generation twice; cancellation, partial output, identity changes, authentication,
+rate limits and malformed responses are terminal. Each attempt retains its
+normal request handle and receipt. The caller owns the workflow, authorization
+and budget policy; this does not add retries to `infer`, providers, ToolAgent,
+AssistantRuntime or Roscoe.
+
 Inference-assisted model matching is explicit and caller-reviewed.
 `ModelMatcher` uses a caller-selected inference target and supplied dated
 evidence to persist same/different/uncertain proposals, never to change identity

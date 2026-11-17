@@ -57,6 +57,7 @@ Each diagram has its own legend.
 - [Reply with tools](rendered/flow-reply-with-tools.svg)
 - [Reply without tool support](rendered/flow-reply-without-tool-support.svg)
 - [Supervisor-managed runtime start](rendered/flow-supervisor-runtime-start.svg)
+- [Explicit text recovery](rendered/flow-neural-recovery.svg)
 
 ## States and data
 
@@ -91,8 +92,10 @@ conversation transport callers still own their own tool-offering decisions.
 - MCP adapter, web search and tools beyond `get_current_time`; tool permissions.
 - Task agents, sub-agents, parallel tasks, persistent agents, progress messages.
 - Daemon and event infrastructure.
-- Provider connection health states; model routing; non-text modalities.
-- Automated model research, recovery and budget policy. Uncertain identity
+- Provider connection health states; model-choice routing; non-text modalities.
+- Automated model research and budget policy. Bounded opt-in exact-variant
+  recovery is implemented separately from the single-execution engine.
+  Uncertain identity
   proposals are implemented; approval remains an explicit caller decision.
 - Proof of actual weights or honored settings when a provider does not attest
   to them; receipt fields remain unknown rather than being inferred.
