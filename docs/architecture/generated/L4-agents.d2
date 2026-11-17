@@ -6,31 +6,31 @@ direction: down
 "miax.agents.tool_agent": "miax.agents.tool_agent" {class: boundary; link: "../../../src/miax/agents/tool_agent.py"}
 "miax.agents.tool_agent"."TextDelta": {
   shape: class
-  link: "../../../src/miax/agents/tool_agent.py#L19"
+  link: "../../../src/miax/agents/tool_agent.py#L22"
   "+text": "str"
 }
 "miax.agents.tool_agent"."ToolStarted": {
   shape: class
-  link: "../../../src/miax/agents/tool_agent.py#L24"
+  link: "../../../src/miax/agents/tool_agent.py#L27"
   "+call": "ToolCall"
 }
 "miax.agents.tool_agent"."ToolFinished": {
   shape: class
-  link: "../../../src/miax/agents/tool_agent.py#L29"
+  link: "../../../src/miax/agents/tool_agent.py#L32"
   "+call": "ToolCall"
   "+result": "ToolResult"
 }
 "miax.agents.tool_agent"."Completed": {
   shape: class
-  link: "../../../src/miax/agents/tool_agent.py#L35"
+  link: "../../../src/miax/agents/tool_agent.py#L38"
   "+text": "str"
   "+rounds": "int"
 }
 "miax.agents.tool_agent"."ToolAgent": {
   shape: class
-  link: "../../../src/miax/agents/tool_agent.py#L45"
+  link: "../../../src/miax/agents/tool_agent.py#L48"
   "+tools": "ToolEngine | None"
   "+max_rounds": "int"
   "+__init__(tools, max_rounds)": " "
-  "+run(target, messages, stream)": "AsyncIterator[AgentEvent]"
+  "+run(neural, messages, connection, model, stream)": "AsyncIterator[AgentEvent]"
 }

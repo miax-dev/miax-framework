@@ -12,7 +12,7 @@ direction: down
 }
 "miax.assistant"."InteractionResult": {
   shape: class
-  link: "../../../src/miax/assistant.py#L26"
+  link: "../../../src/miax/assistant.py#L27"
   "+id": "str"
   "+message": "Message"
   "+context": "ActiveContext"
@@ -20,12 +20,12 @@ direction: down
 }
 "miax.assistant"."PreparedInteraction": {
   shape: class
-  link: "../../../src/miax/assistant.py#L33"
+  link: "../../../src/miax/assistant.py#L34"
   "+runtime": "'AssistantRuntime'"
   "+id": "str"
   "+history": "tuple[Message, ...]"
   "+agent": " "
-  "+target": "InferenceTarget"
+  "+connection": "ModelConnection"
   "+instructions": "str"
   "+connection_id": "str"
   "+model": "str"
@@ -37,7 +37,7 @@ direction: down
   "-_reply": "Message | None"
   "-_closed": " "
   "-_limit": " "
-  "+__init__(runtime, identifier, history, agent, target, instructions, connection_id, model, context, source, recording_id)": " "
+  "+__init__(runtime, identifier, history, agent, connection, instructions, connection_id, model, context, source, recording_id)": " "
   "-_begin()": " "
   "-_run(stream)": " "
   "-async _text(stream)": "AsyncIterator[str]"
@@ -48,11 +48,12 @@ direction: down
 }
 "miax.assistant"."AssistantRuntime": {
   shape: class
-  link: "../../../src/miax/assistant.py#L139"
+  link: "../../../src/miax/assistant.py#L140"
   "+identity": "AssistantIdentity"
   "+conversation": "ConversationRunner"
   "+store": "StateStore"
   "+tools": "ToolEngine | None"
+  "+neural": "NeuralEngine | None"
   "+agent": " "
   "+contexts": "ContextManager | None"
   "+memories": "MemoryManager | None"
@@ -61,7 +62,7 @@ direction: down
   "-_active": "set[str]"
   "-_lock": " "
   "-_open": " "
-  "+__init__(identity, conversation, store, contexts, memories, context_builder, tools, agent)": " "
+  "+__init__(identity, conversation, store, contexts, memories, context_builder, tools, agent, neural)": " "
   "+open()": " "
   "+close()": " "
   "+prepare(history, connection_id, model, interaction_id, source, recording_id)": "PreparedInteraction"
@@ -182,10 +183,11 @@ direction: down
   "+id": "str"
   "+name": "str"
   "+arguments": "Mapping[str, Any]"
+  "+provider_data": "Mapping[str, str]"
 }
 "miax.messages"."Message": {
   shape: class
-  link: "../../../src/miax/messages.py#L27"
+  link: "../../../src/miax/messages.py#L28"
   "+role": "Literal['system', 'user', 'assistant', 'tool']"
   "+content": "str"
   "+tool_calls": "tuple[ToolCall, ...]"

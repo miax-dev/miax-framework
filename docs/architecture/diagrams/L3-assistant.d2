@@ -6,7 +6,7 @@ title: "Assistant runtime internals (L3)" {near: top-center; shape: text; style:
 
 host: "Application interface\n(Roscoe: Responses, chat routes)" {class: external}
 conversation: "Conversation runner\nConversationRunner" {class: external; tooltip: "Holds instructions and the shared connection mapping."; link: ./L4-miax.svg}
-neural: "Neural Engine\nNeuralEngine, InferenceTarget" {class: partial; link: ./L4-neural.svg}
+neural: "Neural Engine\nNeuralEngine, RequestHandle" {class: partial; link: ./L3-neural.svg}
 tools: "Tool Engine" {class: external; link: ./L3-tool-engine.svg}
 
 assistant: "miax.assistant and helpers" {
@@ -36,18 +36,18 @@ assistant: "miax.assistant and helpers" {
   runtime -> builder: "build(assistant_id, history)" {class: calls}
   builder -> contexts: "recall()" {class: calls}
   builder -> memories: "recall()" {class: calls}
-  prepared -> agent: "run(target, system + context + history)" {class: calls}
+  prepared -> agent: "run(neural, system + context + history,\nconnection=, model=)" {class: calls}
   prepared -> contexts: "note()" {class: calls}
 }
 
 store: "State store\nStateStore → SQLiteStateStore" {class: store; link: ./data-assistant-state.svg}
-g1: "G1: prepare() reads conversation.connections[id] and\nbuilds InferenceTarget itself; NeuralEngine.target() is unused." {class: note}
+g1: "G1: Roscoe does not yet inject its module-provided\nengine; AssistantRuntime creates a standalone engine." {class: note}
 
 host -> assistant.runtime: "prepare(history, connection_id, model)" {class: calls}
 host -> assistant.prepared: "stream() / reply(), commit(), abort()" {class: calls}
 assistant.runtime -> conversation: "connections, instructions" {class: calls}
-assistant.runtime -> neural: "InferenceTarget(connection, model)" {class: gap-edge}
-assistant.agent -> neural: "stream() / complete()" {class: calls}
+assistant.runtime -> neural: "neural= injection, or standalone engine" {class: knows}
+assistant.agent -> neural: "infer(TextGeneration)\nobserve, result, aclose" {class: calls}
 assistant.agent -> tools: "specs(), invoke()" {class: calls}
 assistant.prepared -> store: "commit_interaction()" {class: calls}
 assistant.contexts -> store: "" {class: calls}
