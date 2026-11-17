@@ -1,0 +1,38 @@
+# Generic lifecycle and the first operation adapter. No durable jobs or orchestration.
+...@_style
+...@_legend-structure
+direction: right
+title: "Neural Engine: inference and exact selection (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+
+caller: "Caller / tool agent" {class: external}
+observer: "Independent observers" {class: external}
+engine: "NeuralEngine" {class: component; tooltip: "infer(operation) submits once on the current asyncio loop. Retains active requests only; aclose cancels and waits. No conversation or activity orchestration."; link: ../../../src/miax/neural/engine.py}
+handle: "RequestHandle" {class: component; tooltip: "Owns one execution task, accumulated output and status. result() waiting and observation never start work; explicit cancel()/aclose() control execution."; link: ../../../src/miax/neural/request.py}
+operation: "InferenceOperation[Output, Delta]" {class: contract; tooltip: "initial_output(), run() async generator, accumulate(output, delta). Produces read-only values. No modality-specific branches."; link: ./L4-neural.svg}
+text: "TextGeneration" {class: component; tooltip: "Captured connection/model/messages/tools/settings. Preflight operation/features/settings; complete or streamed generation. Never retries or switches providers after submission."; link: ../../../src/miax/neural/text.py}
+provider: "Configured provider adapter" {class: external; link: ./L4-providers.svg}
+snapshot: "Current snapshot\noutput, status, error, receipt" {class: component; tooltip: "Submitted/running/succeeded/failed/cancelled, monotonic revisions. Lifecycle timing and available provider evidence, including on failure. No full event replay."}
+queue: "Bounded queue per observer" {class: component; tooltip: "Snapshot first, then live events. Atomic registration. Overflow raises ObserverLagged for this observer only; resubscribe to get a current snapshot. Never stalls inference."}
+catalog: "ModelCatalog (SQLite)\nfamily / model / variant / offering" {class: store; tooltip: "Host-selected path. Stable editable local IDs, aliases, conservative matching and transactional discovery. Host owns lifetime; synchronization external."; link: ./data-neural-catalog.svg}
+selection: "Exact resolution\nordered allowed providers" {class: component; tooltip: "Preserves model/variant/settings/requirements. No strict flag. Unknown is not equivalent. Metadata-only preflight; failures list rejected criteria. No runtime retry."; link: ./flow-neural-selection.svg}
+receipts: "Capabilities and provider receipts" {class: component; tooltip: "Supported/unsupported/unknown; configurable/fixed/unsupported/unknown settings. Requested vs sent vs confirmed. Actual model/provider/usage/cost unknown if not disclosed."; link: ../../../src/miax/providers/inference.py}
+adapters: "Ollama / compatible /\nOpenRouter / native Gemini" {class: component; link: ./L4-providers.svg}
+
+caller -> engine: "infer(captured operation)" {class: calls}
+engine <-> handle: "retains until execution ends" {class: owns}
+caller -> handle: "result(), cancel(), aclose()" {class: calls}
+handle -> operation: "run(), accumulate()" {class: contract-use}
+text -> operation: "implements" {class: contract-use}
+text -> provider: "capabilities(), generate()" {class: calls}
+handle <-> snapshot: "latest state only" {class: owns}
+handle <-> queue: "live events" {class: owns}
+observer -> handle: "events(): snapshot then live;\ndetach does not cancel" {class: calls}
+queue -> observer: "deltas, states or explicit lag error" {class: calls}
+engine -> catalog: "explicit discover(), refresh" {class: calls}
+caller -> selection: "ModelReference + constraints" {class: calls}
+selection -> catalog: "eligible exact offerings" {class: calls}
+selection -> provider: "metadata-only preflight" {class: calls}
+selection -> text: "captured ResolvedModel" {class: calls}
+provider -> receipts: "reported evidence, not guesses" {class: calls}
+receipts -> snapshot: "ReceiptUpdate" {class: calls}
+adapters -> provider: "implements" {class: contract-use}

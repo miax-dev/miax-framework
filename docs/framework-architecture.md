@@ -80,7 +80,24 @@ built in, even if only some assistants use it.
   wires implementations; Core starts modules in dependency order, rolls back
   started modules on failure and stops in reverse. Composition is fixed today.
 - **Neural Engine** (`miax.neural`, `miax.neural/1`) owns model connections and
-  resolves an inference target for a connection and model.
+  active inference requests. `infer(operation)` submits immediately and returns
+  a handle for results, independent snapshot-then-live observation and explicit
+  cancellation. Extensible operations own output accumulation; `TextGeneration`
+  captures a provider/model/input and adapts complete or streamed text/tool
+  output. Slow observers fail explicitly without stalling execution. Shutdown
+  awaits upstream cleanup before closing shared transports. Handles are
+  process-local, not durable jobs or an orchestration system. Lifecycle timing
+  and provider evidence receipts are implemented, with unknown accounting and
+  unconfirmed settings represented honestly. The host can supply a persistent
+  SQLite catalog of families/models/variants/offerings with editable IDs/aliases.
+  Explicit discovery and preflight resolution preserve exact model/variant and
+  constraints; an ordered provider list permits only selection-time provider
+  choice. There is no generic strict mode, model substitution or automatic
+  post-submission retry. Capability/settings checks and Ollama, compatible,
+  OpenRouter and native Gemini adapters implement the initial text scope.
+  Catalog synchronization, research, model tradeoff policy and recovery stay
+  external or follow-up work. Provider disclosures do not prove weight identity
+  or that unacknowledged settings were applied.
 - **Tool Engine** (`miax.tools`, `miax.tools/1`) aggregates tool providers
   registered under `miax.tools.provider/1`. Invocation never raises: failures
   become error results returned to the model. `NativeTools` hosts in-process
@@ -88,5 +105,7 @@ built in, even if only some assistants use it.
 - **Agents** (`miax.agents`): `ToolAgent` runs the inference ⇄ tool loop with a
   round limit. Tools are offered only when the provider and model support them,
   so behaviour without tools is unchanged.
-- The assistant runtime (`miax.assistant/1`) uses the Neural Engine target and
-  an agent; an application module provides it to its interfaces.
+- The assistant runtime (`miax.assistant/1`) captures a connection and uses an
+  agent with an injected or standalone Neural Engine; an application module
+  provides it to its interfaces. Each tool-agent round owns one request and
+  cancels it on early exit. Roscoe does not yet inject its module-provided engine.

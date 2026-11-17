@@ -7,24 +7,29 @@ flow: "" {
   runtime: "AssistantRuntime" {class: component; link: ./L3-assistant.svg}
   prepared: "PreparedInteraction" {class: component; link: ./L3-assistant.svg}
   agent: "ToolAgent" {class: component; link: ./L4-agents.svg}
-  target: "InferenceTarget" {class: partial; link: ./L4-neural.svg}
-  provider: "Provider adapter\n(Ollama / compatible)" {class: partial; link: ./L4-providers.svg}
+  neural: "Neural Engine" {class: component; link: ./L3-neural.svg}
+  request: "RequestHandle" {class: component; link: ./L3-neural.svg}
+  provider: "Provider adapter\n(Ollama / compatible / OpenRouter / Gemini)" {class: component; link: ./L4-providers.svg}
   tools: "ToolEngine" {class: component; link: ./L3-tool-engine.svg}
   tool: "ToolProvider\n(e.g. system tools)" {class: component}
   store: "StateStore" {class: store; link: ./data-assistant-state.svg}
 
   host -> runtime: "prepare(history, connection_id, model)" {class: calls}
   runtime -> runtime: "validate limits; connection = conversation.connections[id];\ncontext_builder.build(); ToolAgent(tools)" {class: calls}
-  runtime -> target: "InferenceTarget(connection, model): G1, Neural Engine bypassed" {class: gap-edge}
   runtime -> host: "PreparedInteraction" {class: returns}
   host -> prepared: "stream()  (reply() is the same without streaming)" {class: calls}
-  prepared -> agent: "run(target, [system, context + history])" {class: calls}
+  prepared -> agent: "run(neural, [system, context + history], connection=, model=)" {class: calls}
   "each round, at most 8": {
-    agent -> tools: "specs()  (only if target.supports_tools)" {class: calls}
-    agent -> target: "stream(transcript, tools)" {class: calls}
-    target -> provider: "stream_turn(messages, model, tools)" {class: calls}
-    provider -> agent: "text deltas and ToolCall items" {class: returns}
+    agent -> provider: "capabilities(model): offer optional tools only if supported" {class: calls}
+    agent -> tools: "specs()  (only if supported)" {class: calls}
+    agent -> neural: "infer(TextGeneration(connection, model, transcript, tools))" {class: calls}
+    neural -> agent: "submitted RequestHandle" {class: returns}
+    request -> provider: "capabilities(), generate(messages, model, tools, settings)" {class: calls}
+    provider -> request: "text, ToolCall and provider evidence" {class: returns}
+    agent -> request: "events(): snapshot then live updates" {class: calls}
+    request -> agent: "output deltas and terminal snapshot" {class: returns}
     agent -> prepared: "TextDelta → yielded to host as chunks" {class: returns}
+    agent -> request: "result(); finally aclose() (explicit cancel on early exit)" {class: calls}
     "if the round produced tool calls": {
       agent -> prepared: "ToolStarted (kept in activity, not shown to host)" {class: returns}
       agent -> tools: "invoke(call)" {class: calls}
@@ -39,4 +44,4 @@ flow: "" {
   host -> prepared: "commit()" {class: calls}
   prepared -> store: "commit_interaction(note, recorded turn, limits)" {class: calls}
 }
-errors: "empty_response, tool_rounds_exceeded, response_too_long or\ncancellation → abort(); nothing is committed" {class: note; near: bottom-center}
+errors: "Provider errors, observer_lagged, tool_rounds_exceeded,\nresponse_too_long or cancellation → abort(); nothing is committed.\nThe agent explicitly cancels unfinished inference on exit." {class: note; near: bottom-center}

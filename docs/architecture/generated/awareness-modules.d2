@@ -23,13 +23,20 @@ direction: right
 "miax.messages": "miax.messages" {class: component; tooltip: "messages.py"; link: "../../../src/miax/messages.py"}
 "miax.models": "miax.models" {class: component; tooltip: "models.py"; link: "../../../src/miax/models.py"}
 "miax.neural": "miax.neural" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/__init__.py"}
+"miax.neural"."miax.neural.catalog": "miax.neural.catalog" {class: component; tooltip: "catalog.py"; link: "../../../src/miax/neural/catalog.py"}
 "miax.neural"."miax.neural.engine": "miax.neural.engine" {class: component; tooltip: "engine.py"; link: "../../../src/miax/neural/engine.py"}
 "miax.neural"."miax.neural.module": "miax.neural.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/neural/module.py"}
+"miax.neural"."miax.neural.request": "miax.neural.request" {class: component; tooltip: "request.py"; link: "../../../src/miax/neural/request.py"}
+"miax.neural"."miax.neural.text": "miax.neural.text" {class: component; tooltip: "text.py"; link: "../../../src/miax/neural/text.py"}
 "miax.providers": "miax.providers" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/providers/__init__.py"}
 "miax.providers"."miax.providers.base": "miax.providers.base" {class: component; tooltip: "base.py"; link: "../../../src/miax/providers/base.py"}
 "miax.providers"."miax.providers.errors": "miax.providers.errors" {class: component; tooltip: "errors.py"; link: "../../../src/miax/providers/errors.py"}
+"miax.providers"."miax.providers.gemini": "miax.providers.gemini" {class: component; tooltip: "gemini.py"; link: "../../../src/miax/providers/gemini.py"}
+"miax.providers"."miax.providers.http": "miax.providers.http" {class: component; tooltip: "http.py"; link: "../../../src/miax/providers/http.py"}
+"miax.providers"."miax.providers.inference": "miax.providers.inference" {class: component; tooltip: "inference.py"; link: "../../../src/miax/providers/inference.py"}
 "miax.providers"."miax.providers.ollama": "miax.providers.ollama" {class: component; tooltip: "ollama.py"; link: "../../../src/miax/providers/ollama.py"}
 "miax.providers"."miax.providers.openai_compatible": "miax.providers.openai_compatible" {class: component; tooltip: "openai_compatible.py"; link: "../../../src/miax/providers/openai_compatible.py"}
+"miax.providers"."miax.providers.openrouter": "miax.providers.openrouter" {class: component; tooltip: "openrouter.py"; link: "../../../src/miax/providers/openrouter.py"}
 "miax.providers"."miax.providers.wire": "miax.providers.wire" {class: component; tooltip: "wire.py"; link: "../../../src/miax/providers/wire.py"}
 "miax.recording": "miax.recording" {class: component; tooltip: "recording.py"; link: "../../../src/miax/recording.py"}
 "miax.speech": "miax.speech" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/speech/__init__.py"}
@@ -56,8 +63,11 @@ direction: right
 "miax.tools".class: boundary
 "miax.agents" -> "miax.agents"."miax.agents.tool_agent" {class: knows}
 "miax.agents"."miax.agents.tool_agent" -> "miax.messages" {class: knows}
-"miax.agents"."miax.agents.tool_agent" -> "miax.neural"."miax.neural.engine" {class: knows}
+"miax.agents"."miax.agents.tool_agent" -> "miax.neural" {class: knows}
+"miax.agents"."miax.agents.tool_agent" -> "miax.neural"."miax.neural.text" {class: knows}
+"miax.agents"."miax.agents.tool_agent" -> "miax.providers"."miax.providers.base" {class: knows}
 "miax.agents"."miax.agents.tool_agent" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.agents"."miax.agents.tool_agent" -> "miax.providers"."miax.providers.inference" {class: knows}
 "miax.agents"."miax.agents.tool_agent" -> "miax.tools"."miax.tools.engine" {class: knows}
 "miax.assistant" -> "miax.agents"."miax.agents.tool_agent" {class: knows}
 "miax.assistant" -> "miax.context"."miax.context.builder" {class: knows}
@@ -65,7 +75,8 @@ direction: right
 "miax.assistant" -> "miax.conversation" {class: knows}
 "miax.assistant" -> "miax.memory" {class: knows}
 "miax.assistant" -> "miax.messages" {class: knows}
-"miax.assistant" -> "miax.neural"."miax.neural.engine" {class: knows}
+"miax.assistant" -> "miax.neural" {class: knows}
+"miax.assistant" -> "miax.providers"."miax.providers.base" {class: knows}
 "miax.assistant" -> "miax.providers"."miax.providers.errors" {class: knows}
 "miax.assistant" -> "miax.recording" {class: knows}
 "miax.assistant" -> "miax.state"."miax.state.base" {class: knows}
@@ -95,25 +106,59 @@ direction: right
 "miax.memory" -> "miax.context"."miax.context.relevance" {class: knows}
 "miax.memory" -> "miax.state"."miax.state.base" {class: knows}
 "miax.memory" -> "miax.state"."miax.state.records" {class: knows}
+"miax.neural" -> "miax.neural"."miax.neural.catalog" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.engine" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.module" {class: knows}
-"miax.neural"."miax.neural.engine" -> "miax.messages" {class: knows}
+"miax.neural" -> "miax.neural"."miax.neural.request" {class: knows}
+"miax.neural" -> "miax.neural"."miax.neural.text" {class: knows}
+"miax.neural" -> "miax.providers"."miax.providers.inference" {class: knows}
+"miax.neural"."miax.neural.catalog" -> "miax.providers"."miax.providers.base" {class: knows}
+"miax.neural"."miax.neural.catalog" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.neural"."miax.neural.catalog" -> "miax.providers"."miax.providers.inference" {class: knows}
+"miax.neural"."miax.neural.engine" -> "miax.neural"."miax.neural.catalog" {class: knows}
+"miax.neural"."miax.neural.engine" -> "miax.neural"."miax.neural.request" {class: knows}
 "miax.neural"."miax.neural.engine" -> "miax.providers"."miax.providers.base" {class: knows}
 "miax.neural"."miax.neural.engine" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.neural"."miax.neural.engine" -> "miax.providers"."miax.providers.inference" {class: knows}
 "miax.neural"."miax.neural.module" -> "miax.core"."miax.core.module" {class: knows}
 "miax.neural"."miax.neural.module" -> "miax.neural"."miax.neural.engine" {class: knows}
+"miax.neural"."miax.neural.request" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.neural"."miax.neural.request" -> "miax.providers"."miax.providers.inference" {class: knows}
+"miax.neural"."miax.neural.text" -> "miax.messages" {class: knows}
+"miax.neural"."miax.neural.text" -> "miax.neural"."miax.neural.catalog" {class: knows}
+"miax.neural"."miax.neural.text" -> "miax.neural"."miax.neural.request" {class: knows}
+"miax.neural"."miax.neural.text" -> "miax.providers"."miax.providers.base" {class: knows}
+"miax.neural"."miax.neural.text" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.neural"."miax.neural.text" -> "miax.providers"."miax.providers.inference" {class: knows}
 "miax.providers" -> "miax.providers"."miax.providers.base" {class: knows}
 "miax.providers" -> "miax.providers"."miax.providers.errors" {class: knows}
 "miax.providers"."miax.providers.base" -> "miax.messages" {class: knows}
 "miax.providers"."miax.providers.base" -> "miax.models" {class: knows}
+"miax.providers"."miax.providers.gemini" -> "miax.messages" {class: knows}
+"miax.providers"."miax.providers.gemini" -> "miax.models" {class: knows}
+"miax.providers"."miax.providers.gemini" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.providers"."miax.providers.gemini" -> "miax.providers"."miax.providers.http" {class: knows}
+"miax.providers"."miax.providers.gemini" -> "miax.providers"."miax.providers.inference" {class: knows}
+"miax.providers"."miax.providers.gemini" -> "miax.providers"."miax.providers.wire" {class: knows}
+"miax.providers"."miax.providers.http" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.providers"."miax.providers.inference" -> "miax.messages" {class: knows}
+"miax.providers"."miax.providers.inference" -> "miax.providers"."miax.providers.base" {class: knows}
+"miax.providers"."miax.providers.inference" -> "miax.providers"."miax.providers.errors" {class: knows}
 "miax.providers"."miax.providers.ollama" -> "miax.messages" {class: knows}
 "miax.providers"."miax.providers.ollama" -> "miax.models" {class: knows}
 "miax.providers"."miax.providers.ollama" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.providers"."miax.providers.ollama" -> "miax.providers"."miax.providers.inference" {class: knows}
 "miax.providers"."miax.providers.ollama" -> "miax.providers"."miax.providers.wire" {class: knows}
 "miax.providers"."miax.providers.openai_compatible" -> "miax.messages" {class: knows}
 "miax.providers"."miax.providers.openai_compatible" -> "miax.models" {class: knows}
 "miax.providers"."miax.providers.openai_compatible" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.providers"."miax.providers.openai_compatible" -> "miax.providers"."miax.providers.http" {class: knows}
+"miax.providers"."miax.providers.openai_compatible" -> "miax.providers"."miax.providers.inference" {class: knows}
 "miax.providers"."miax.providers.openai_compatible" -> "miax.providers"."miax.providers.wire" {class: knows}
+"miax.providers"."miax.providers.openrouter" -> "miax.messages" {class: knows}
+"miax.providers"."miax.providers.openrouter" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.providers"."miax.providers.openrouter" -> "miax.providers"."miax.providers.inference" {class: knows}
+"miax.providers"."miax.providers.openrouter" -> "miax.providers"."miax.providers.openai_compatible" {class: knows}
 "miax.providers"."miax.providers.wire" -> "miax.messages" {class: knows}
 "miax.recording" -> "miax.state"."miax.state.base" {class: knows}
 "miax.recording" -> "miax.state"."miax.state.records" {class: knows}

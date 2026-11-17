@@ -44,7 +44,7 @@ optional `http` extra. Provider HTTP clients are owned by the application and
 closed through its lifecycle.
 
 The current implementation includes text conversation. Configured OpenAI-compatible
-HTTP endpoints are supported alongside local-only Ollama. No routers, implicit paid calls,
+HTTP endpoints, OpenRouter and native Gemini are supported alongside local-only Ollama. No routers, implicit paid calls,
 workflow engines, or multi-assistant host is required.
 Add repositories or abstractions when a concrete need establishes their boundary.
 Do not add nested submodules.
@@ -53,6 +53,54 @@ Run `python -m unittest discover -s tests -v` in an environment with this packag
 and its `http` extra installed. Test the actual consuming application after
 changes to the shared API or packaging. A controlled provider is not evidence
 of real-model inference.
+
+## Neural Engine request lifecycle
+
+`NeuralEngine.infer(operation)` immediately submits a captured invocation and
+returns a handle. The generic operation contract owns initial output, execution
+and accumulation; text generation is its first implementation, not a modality
+branch in the core. Result waiting, independent snapshot-then-live observers,
+and explicit cancellation share that single execution. Detaching an observer
+or cancelling a result waiter never cancels inference. Bounded observer queues
+fail explicitly on lag and allow resubscription; no replay log or durable jobs
+are implied. Engine shutdown cancels active work before host transports close.
+Terminal snapshots preserve partial output, safe errors, lifecycle timing and
+provider-reported identity/settings/usage/cost evidence. Unknown stays unknown;
+sent parameters are not proof they were honored. Catalog selection IDs are
+not actual-weight attestation.
+See README.md for the API and resource-lifetime contract.
+
+The host can supply a `ModelCatalog` at an explicit SQLite path. Families,
+models, variants and offerings have stable locally generated, externally
+editable IDs and namespaced aliases. Discovery is explicit, metadata-only,
+per-connection and transactional; failures do not erase prior catalog state.
+Canonical model evidence can join models; names and quantization labels alone
+cannot join variants. Original-variant resolution fails on uncertainty or
+unavailability instead of selecting another variant.
+
+Selection has no strict/non-strict mode. An ordered allowed-provider list
+expresses exact selection (one provider) or permitted selection-time fallback
+(several), always preserving model, variant and every explicit requirement.
+Unspecified provider means any configured eligible offering. Unknown capability,
+setting or required property is not evidence of compatibility. Authentication,
+rate-limit and malformed-response errors surface without trying another
+connection. There is no post-submission retry or fallback; agents own recovery.
+The framework implements inference, not model tradeoff policy, spending policy,
+continuous health monitoring or catalog synchronization.
+
+Ollama, configurable compatible endpoints, OpenRouter and native Gemini expose
+rich discovery/capability/generation contracts. Native Gemini keeps function-call
+signatures with calls for round trips. Compatible endpoint settings/tools require
+explicit per-model capability configuration when not reported; Gemini tool
+capability likewise remains unknown unless configured. OpenRouter disables its
+implicit provider retry chain and requests parameter support; host configuration
+can pin its upstream provider, quantization and data policy.
+
+The old `InferenceTarget` API is replaced, not wrapped for compatibility.
+The framework tool agent uses request handles; assistant runtime can accept an
+injected engine. Roscoe's module-level injection and wider product integration
+are separate work. Conversation, memory, agent coordination and synchronization
+remain outside the Neural Engine.
 
 ## Approved speech and audio architecture
 

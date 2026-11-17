@@ -43,14 +43,14 @@ registration: "Kernel and registration" {
 
 capabilities: "Capabilities" {
   class: boundary
-  neural: "Neural Engine\nNeuralEngine, InferenceTarget" {
-    class: partial
-    tooltip: "Partial. Owns the live connection mapping; target() resolves a connection and model. target() is not used yet (gap G1)."
-    link: ./L4-neural.svg
+  neural: "Neural Engine\nNeuralEngine, RequestHandle" {
+    class: component
+    tooltip: "Immediate submission, independent observers, explicit cancellation/cleanup, capability/settings checks and evidence receipts. Optional host-located catalog, exact model/variant resolution and ordered allowed-provider choice; no runtime retry."
+    link: ./L3-neural.svg
   }
-  providers: "Provider adapters\nOllamaProvider, OpenAICompatibleProvider" {
-    class: partial
-    tooltip: "Partial. Text and tool turns over HTTP. Ollama offers tools only to models reporting 'tools'; the OpenAI-compatible adapter always sends them (gap G2)."
+  providers: "Provider adapters\nOllama / compatible / OpenRouter / Gemini" {
+    class: component
+    tooltip: "Text/tool generation, discovery, capabilities and available provider evidence. Unknown remains unknown. Clients and credential configuration belong to the host."
     link: ./L4-providers.svg
   }
   tools: "Tool Engine\nToolEngine" {
@@ -80,8 +80,7 @@ capabilities: "Capabilities" {
 
 store: "Assistant state store\nSQLiteStateStore" {class: store; tooltip: "Assistants, memories, contexts, interactions, recordings."; link: ./data-assistant-state.svg}
 
-g1: "G1: AssistantRuntime builds InferenceTarget from the\nconversation's connection mapping instead of\nNeuralEngine.target(); the Neural Engine is bypassed." {class: note}
-g2: "G2: no tool-capability check for\nOpenAI-compatible endpoints." {class: note}
+g1: "G1: Roscoe has not injected its module-provided engine\ninto AssistantRuntime(neural=...); replies use a\nstandalone Neural Engine instead." {class: note}
 
 host -> registration.core: "add(module), start(), stop()" {class: calls}
 registration.modules.nem -> capabilities.neural: "wraps" {class: knows}
@@ -91,14 +90,13 @@ capabilities.mcp -> registration.contracts.provider: "would provide" {class: pla
 
 capabilities.assistant <-> capabilities.agent: "creates per interaction" {class: owns}
 capabilities.assistant -> capabilities.conversation: "connections, instructions" {class: calls}
-capabilities.assistant -> capabilities.neural: "InferenceTarget(connection, model)\n(G1)" {class: gap-edge}
+capabilities.assistant -> capabilities.neural: "injected or standalone engine" {class: knows}
 capabilities.assistant -> store: "commit_interaction()" {class: calls}
-capabilities.agent -> capabilities.neural: "stream() / complete()" {class: calls}
+capabilities.agent -> capabilities.neural: "infer(TextGeneration), events(), result()\nexplicit aclose() on early exit" {class: calls}
 capabilities.agent -> capabilities.tools: "specs(), invoke()" {class: calls}
 capabilities.tools -> capabilities.native: "invoke(name, arguments)" {class: calls}
-capabilities.neural -> capabilities.providers: "stream_turn() / stream()" {class: calls}
+capabilities.neural -> capabilities.providers: "capabilities() / generate()" {class: calls}
 capabilities.http -> capabilities.conversation: "reply()" {class: calls}
 capabilities.tasks -> capabilities.agent: "" {class: planned-edge}
 host -> registration.contracts.assistant: "provides (application module)" {class: contract-use}
 g1 -> capabilities.assistant {class: note-link}
-g2 -> capabilities.providers {class: note-link}

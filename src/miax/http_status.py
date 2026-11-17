@@ -11,6 +11,14 @@ _STATUS_BY_CODE = {
     "provider_busy": 503,
     "provider_auth": 401,
     "provider_limit": 429,
+    "selection_unavailable": 409,
+    "capability_unknown": 409,
+    "capability_unsupported": 409,
+    "setting_unknown": 409,
+    "setting_unsupported": 409,
+    "setting_fixed": 409,
+    "invalid_setting": 422,
+    "engine_closed": 503,
 }
 
 

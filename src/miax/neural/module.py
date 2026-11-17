@@ -18,5 +18,8 @@ class NeuralEngineModule(Module):
         context.provide(NEURAL_ENGINE, self.engine)
 
     async def stop(self) -> None:
-        # Shared transport resources (for example an HTTP client) close last.
-        await call(self._close)
+        try:
+            await self.engine.aclose()
+        finally:
+            # Shared transport resources (for example an HTTP client) close last.
+            await call(self._close)

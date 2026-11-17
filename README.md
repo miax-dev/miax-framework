@@ -78,7 +78,8 @@ The compatible API adapter expects `GET /models` with `data[].id` and
 caller-enabled IDs present in the catalog; catalog capabilities are not guessed.
 The caller supplies an API base URL and optional key plus a shared HTTP client.
 Catalog requests time out after 5 seconds; generation after 120 seconds. It does
-not implement native provider APIs, automatic retries, routing, or paid fallback.
+not perform automatic retries or paid fallback. Native Gemini and OpenRouter
+have separate adapters described below.
 
 ## Speech transcription
 
@@ -155,3 +156,203 @@ guarantee immediate remote compute termination or reversal of charges. Persisten
 observer reconnection, deadlines, output limits, and partial-turn context policy
 belong to the host. Existing `complete`, `reply`, and HTTP `/chat` remain available.
 No automatic retry or non-streaming fallback is performed.
+
+## Neural Engine request lifecycle
+
+`miax.neural` submits inference independently of its consumers:
+
+```python
+from miax.messages import Message
+from miax.neural import NeuralEngine, TextGeneration
+
+engine = NeuralEngine()
+try:
+    request = engine.infer(TextGeneration(
+        connection, "selected-model", [Message("user", "Hello")],
+    ))
+    answer = await request.result()
+finally:
+    await engine.aclose()
+```
+
+`infer(operation)` is synchronous and requires a running asyncio event loop. It
+immediately submits exactly one execution and returns its `RequestHandle`.
+Waiting for a result or subscribing never starts or restarts execution. The
+operation captures its provider, model and input; text generation copies message
+and tool inputs on construction. Catalog selection is explicit preparation, not inferred from
+the operation's name.
+
+The generic `InferenceOperation[Output, Delta]` contract has `initial_output()`,
+`run()` (an async generator), and `accumulate(output, delta)`. Operations supply
+read-only values and must not mutate previously emitted output or deltas.
+There are no modality branches in the lifecycle core. `TextGeneration` is the
+first operation: its output is a `Message`, its deltas are text or `ToolCall`,
+and `stream=False` explicitly selects the provider's complete-response transport
+without changing the handle API. Requested unsupported tools fail explicitly;
+adapter-level tool support is not proof of model-level support.
+
+For observation, use `contextlib.aclosing`:
+
+```python
+from contextlib import aclosing
+from miax.neural import InferenceDelta, InferenceSnapshot
+
+async with aclosing(request.events()) as events:
+    async for event in events:
+        if isinstance(event, InferenceSnapshot):
+            show_snapshot(event.output, event.status)
+        elif isinstance(event, InferenceDelta):
+            show_delta(event.delta)
+answer = await request.result()
+```
+
+- Every observer starts on its first iteration with the current
+  `InferenceSnapshot`, then receives live `InferenceDelta` and state snapshots.
+  Registration and snapshot capture are atomic on the owning event loop.
+  Revisions increase once per state/output change: no handoff gaps or duplicates.
+  A finished request yields just its terminal snapshot. There is no history replay.
+- Observers are independent, not competing consumers. Closing or cancelling an
+  observer, or cancelling a task awaiting `result()`, does **not** cancel inference.
+  `result()` can be awaited repeatedly and raises a safe `ProviderError` on
+  failure, or `InferenceCancelled` for a cancelled request.
+- Each observer has a bounded queue (64 live events by default, configurable via
+  `NeuralEngine(observer_buffer=...)`). Overflow disconnects that observer with
+  `ObserverLagged`; it never silently drops events, blocks inference or affects
+  other observers. Subscribe again for a fresh snapshot. Accumulated output is
+  retained once per handle; this is not an output-size limit.
+- `cancel()` requests cooperative cancellation and returns whether this is the
+  first accepted request. It is not a completion acknowledgement. Await
+  `aclose()` to cancel and wait for upstream cleanup; partial output remains in
+  the terminal snapshot. Remote compute termination and refunded charges cannot
+  be guaranteed by closing a transport.
+- Terminal snapshots retain status, partial/final output, safe error information
+  and a `RequestReceipt` with lifecycle timestamps and available inference evidence.
+  `receipt.inference` captures the selected connection and requested model plus
+  the latest `ProviderReceipt`. Provider-reported model, variant, upstream
+  provider, request ID, usage, finish reason and cost remain unknown when the
+  protocol does not supply them. Unknown cost is `None`, not zero. Catalog IDs
+  describe selection, not proof that a server served those weights.
+- The engine retains active requests even with no observers, then releases
+  them. Callers retain completed handles only as long as needed. `engine.aclose()`
+  permanently rejects new submissions, cancels active work and awaits cleanup.
+  `NeuralEngineModule` does this before closing host-owned shared resources.
+
+The old `InferenceTarget.complete/stream` API is removed, with no compatibility
+shim. The framework tool agent now owns one handle per round and explicitly
+cancels it when its own iterator closes. `AssistantRuntime` accepts an injected
+`neural=` engine or uses a standalone engine; Roscoe's module-level engine
+injection remains integration work. Existing conversation/HTTP interfaces are
+separate consumers, not alternate Neural Engine execution APIs.
+
+## Neural capabilities, settings and provider evidence
+
+The inference adapters implement `discover()`, `capabilities(model)` and
+`generate(...)`. `TextGeneration` checks the operation, requested features and
+settings before generation. Capabilities report `supported`, `unsupported` or
+`unknown`; settings report `configurable`, `fixed`, `unsupported` or `unknown`.
+Explicit tools or settings with unknown/unsupported capabilities fail clearly,
+without omitting them. The tool agent instead chooses whether to offer its
+optional tools after checking model-level support. Minimal custom chat providers
+can still implement the independent conversation protocol, but cannot accept
+unverifiable settings through the Neural Engine.
+
+Common text settings use `temperature`, `top_p`, `top_k`,
+`max_output_tokens`, `seed`, `stop` (a tuple of strings), `frequency_penalty` and
+`presence_penalty`; each adapter reports which it can encode. Invalid values
+fail rather than being clipped. Setting support does not imply support for
+every value; provider-specific limits may still reject a request.
+`AppliedSetting` distinguishes requested, sent and confirmed-applied values.
+Sending a parameter is **not** evidence it was honored. Fixed settings matching
+the requested value are recorded as fixed and not sent as overrides.
+No prices are estimated from token counts.
+
+Provider adapters (all HTTP clients remain caller-owned):
+
+| Adapter | Discovery and capability evidence | Generation and receipts |
+| --- | --- | --- |
+| `providers.ollama.OllamaProvider` | Installed local models and `/api/show` capabilities/quantization. Cloud aliases are rejected; nothing is pulled. | Complete/NDJSON text and tools; reported token counts. Monetary cost and actual quantization stay unknown unless attested. |
+| `providers.openai_compatible.OpenAICompatibleProvider` | Explicitly enabled models from `/models`. Supply per-model `model_capabilities` for endpoint-specific settings/tools; absent information stays unknown. | Complete/SSE text and tools; reported model and usage. Enable `stream_usage=True` only for endpoints supporting that option. |
+| `providers.openrouter.OpenRouterProvider` | Enabled `/models` offerings, supported parameters and upstream identity aliases. A Hugging Face ID can identify a model, not an identical quantization. | Compatible transport plus actual upstream provider, usage and reported cost in `openrouter_credits`. Missing accounting remains unknown, including on free variants. |
+| `providers.gemini.GeminiProvider` | Paginated native model discovery and native model metadata, restricted to configured IDs. Tool support is unknown unless supplied in `model_capabilities`; discovery does not claim unsupported per-model facts. | Native `generateContent` / SSE `streamGenerateContent`, system instructions, function calls/results and opaque function-call signatures; model version and token usage including reasoning/cache counts. Cost stays unknown. |
+
+OpenRouter configuration can pin an `upstream_provider`, `quantization`,
+`data_collection`, `zero_data_retention` and `max_price`. Requests disable
+OpenRouter's automatic provider retry chain (`allow_fallbacks=False`) and require
+parameter support (`require_parameters=True`). Leaving its upstream provider
+unspecified delegates the initial endpoint choice to OpenRouter, not permission
+to change models. Free-tier quotas and data-use terms are service policies, not
+hard-coded guarantees or spending enforcement. Hosts explicitly configure
+credentials and enabled models; this library never configures a paid service.
+
+## Local Neural model catalog and exact resolution
+
+`ModelCatalog(path)` uses SQLite at a host-selected path. Its parent directory
+must already exist; there is no hidden default data directory. The caller owns
+and closes the catalog independently of `NeuralEngine.aclose()`. It stores
+families, models, variants and connection-specific offerings, capabilities,
+availability observations, aliases and caller-supplied offering properties.
+It stores neither credentials nor conversations.
+
+```python
+from miax.neural import ModelCatalog, ModelReference, NeuralEngine, TextGeneration
+
+with ModelCatalog(data_directory / "models.sqlite") as catalog:
+    engine = NeuralEngine(connections, catalog=catalog)
+    try:
+        discoveries = await engine.discover()  # metadata only; inspect each .error
+        # Choose an ID from catalog.entries()/offerings(), not a provider name.
+        selected = await engine.resolve(
+            ModelReference(selected_variant_id, providers=("local", "approved-api")),
+            features=("streaming",),
+        )
+        request = engine.infer(TextGeneration.from_selection(selected, messages))
+        answer = await request.result()
+        evidence = request.snapshot.receipt.inference
+    finally:
+        await engine.aclose()
+```
+
+IDs are generated locally and persist across refreshes and reopenings. `put()`,
+`put_offering()`, `set_alias()`, `aliases()`, `rekey()` and `rekey_offering()`
+let an external synchronizer explicitly manage identities and links. Namespace
+provider aliases by connection. Synchronization and its conflict policy remain
+outside the engine. A successful discovery atomically refreshes one connection;
+missing offerings become unavailable rather than being deleted. A failed
+discovery reports an error without replacing the prior snapshot with an empty
+catalog. Availability is an observation, not a continuous health guarantee.
+When reported identity/quantization changes beneath an alias, refresh retires
+the old offering rather than silently retargeting its ID.
+
+Matching is conservative and rule-based: explicit canonical model identity can
+join models, but similar display names, architecture families and quantization
+labels never establish exact variant equality. Unknown variants stay separate.
+External, evidence-backed identity correction uses the same catalog mutation
+API. Uncertain cross-provider matching/research is follow-up work.
+
+`ModelReference.id` selects an exact offering, variant or model. A model selects
+its uniquely identified original variant; an unknown/ambiguous original or an
+unavailable original fails, without substituting a quantized variant. Select a
+variant ID explicitly when that is what is wanted.
+
+There is **no strict/non-strict mode**:
+
+- `providers=("a",)` means connection a or failure.
+- `providers=("a", "b")` permits selection-time fallback to b, preserving the
+  exact model and variant, operation, settings and every explicit requirement.
+- Omitting providers leaves the provider unspecified among configured eligible
+  offerings; it does not leave the model or variant unspecified.
+- `requirements={"local": True}` matches host-declared offering properties.
+  Unknown properties cannot satisfy requirements. The host must supply evidence
+  for properties such as privacy/locality; discovery does not invent them.
+
+Resolution performs metadata-only availability/capability preflight. A finite,
+ordered candidate search may reject an unavailable or incompatible offering;
+authentication, rate-limit and malformed-response errors are surfaced rather
+than hidden behind another connection. `ResolutionError` exposes the reference,
+per-offering rejections, failed criteria and safe reasons. A successful selection
+retains rejection notes in its inference receipt. After submission, provider
+failure returns partial output, available evidence and the error: it never
+retries, switches providers, changes models, truncates context, or drops settings.
+Closing an HTTP transport cannot guarantee stopping remote computation or
+reversing charges. Model selection policy, recovery, budgets, research and
+cross-device catalog synchronization remain external/follow-up work.

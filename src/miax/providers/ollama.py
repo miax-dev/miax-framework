@@ -1,8 +1,8 @@
 """Discover installed local models and generate using an explicit selection."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 
 import httpx
@@ -10,6 +10,10 @@ import httpx
 from ..messages import Message, ToolCall, ToolSpec
 from ..models import ModelInfo
 from .errors import ProviderError
+from .inference import (
+    AppliedSetting, Capabilities, ProviderModel, ProviderReceipt, SettingCapability,
+    SettingValue, Usage, optional_text, token_count, validate_text_settings,
+)
 from .wire import ollama_message, tool_call, tool_definitions
 
 
@@ -85,6 +89,74 @@ class OllamaProvider:
         return capabilities if isinstance(capabilities, list) else None
 
     @staticmethod
+    def _capabilities(details: dict) -> Capabilities:
+        reported = details.get('capabilities')
+        return Capabilities(
+            operations={'text.generate': ('supported' if 'completion' in reported else 'unsupported')
+                        if isinstance(reported, list) else 'unknown'},
+            features={'streaming': 'supported', 'tools': ('supported' if 'tools' in reported else 'unsupported')
+                      if isinstance(reported, list) else 'unknown'},
+            settings={name: SettingCapability('configurable') for name in
+                      ('temperature', 'top_p', 'top_k', 'max_output_tokens', 'seed', 'stop')})
+
+    async def capabilities(self, model: str) -> Capabilities:
+        reported = await self._validate_model(model)
+        return self._capabilities({'capabilities': reported})
+
+    async def discover(self) -> Sequence[ProviderModel]:
+        offerings = []
+        for model in await self.list_models():
+            details = await self._request('/api/show', {'model': model.name})
+            if _is_remote(details):
+                continue
+            metadata = details.get('details') or {}
+            if not isinstance(metadata, dict):
+                raise ProviderError('invalid_response', 'Ollama returned invalid model metadata.')
+            # Architecture/family names are not evidence of cross-provider identity.
+            offerings.append(ProviderModel(
+                model.name, self._capabilities(details),
+                variant=optional_text(metadata, 'quantization_level')))
+        return offerings
+
+    @staticmethod
+    def _receipt(body: dict, settings: Mapping[str, SettingValue]) -> ProviderReceipt:
+        input_tokens, output_tokens = token_count(body.get('prompt_eval_count')), token_count(body.get('eval_count'))
+        return ProviderReceipt(
+            model=optional_text(body, 'model'), provider='ollama',
+            settings=tuple(AppliedSetting(name, value, value) for name, value in settings.items()),
+            usage=Usage(input_tokens, output_tokens,
+                        input_tokens + output_tokens if input_tokens is not None and output_tokens is not None else None),
+            finish_reason=optional_text(body, 'done_reason'))
+
+    async def generate(self, messages: Sequence[Message], *, model: str, tools: Sequence[ToolSpec] = (),
+                       settings: Mapping[str, SettingValue], stream: bool = True):
+        reported = await self._validate_model(model)
+        self._capabilities({'capabilities': reported}).check(
+            'text.generate', settings, features=(('tools',) if tools else ()) + (('streaming',) if stream else ()))
+        validate_text_settings(settings)
+        payload = self._payload(messages, model, tools, reported, stream)
+        if settings:
+            payload['options'] = {('num_predict' if name == 'max_output_tokens' else name):
+                                  list(value) if isinstance(value, tuple) else value for name, value in settings.items()}
+        if not stream:
+            body = await self._request('/api/chat', payload)
+            yield self._receipt(body, settings)
+            try:
+                content, calls = self._parse(body['message'], bool(tools), 0)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                raise ProviderError('invalid_response', 'Ollama returned an unexpected response.') from None
+            if content:
+                yield content
+            for call in calls:
+                yield call
+            if body.get('done') is not True or body.get('done_reason', 'stop') != 'stop':
+                raise ProviderError('response_incomplete', 'Ollama did not confirm a complete response.')
+            return
+        async with aclosing(self._stream_events(payload, settings)) as events:
+            async for event in events:
+                yield event
+
+    @staticmethod
     def _payload(messages: Sequence[Message], model: str, tools: Sequence[ToolSpec], capabilities, stream: bool) -> dict:
         payload = {"model": model, "messages": [ollama_message(message) for message in messages], "stream": stream}
         # Offer tools only to models that report tool support; others answer in text.
@@ -125,6 +197,12 @@ class OllamaProvider:
         """Yield text deltas (str) and any requested tool calls (ToolCall)."""
         capabilities = await self._validate_model(model)
         payload = self._payload(messages, model, tools, capabilities, True)
+        async with aclosing(self._stream_events(payload, {})) as events:
+            async for event in events:
+                if not isinstance(event, ProviderReceipt):
+                    yield event
+
+    async def _stream_events(self, payload: dict, settings: Mapping[str, SettingValue]):
         url = self.base_url.rstrip("/") + "/api/chat" if self.base_url else "/api/chat"
         try:
             async with self.client.stream("POST", url, json=payload, timeout=120) as response:
@@ -135,11 +213,18 @@ class OllamaProvider:
                 if response.is_error:
                     raise ProviderError("provider_error", "Ollama could not complete the request.")
                 count = 0
+                receipt = ProviderReceipt(provider='ollama')
                 async for line in response.aiter_lines():
                     if not line.strip():
                         continue
                     try:
                         body = json.loads(line)
+                        if not isinstance(body, dict) or body.get('error'):
+                            raise ValueError()
+                        update = self._receipt(body, settings)
+                        receipt = replace(update, model=update.model or receipt.model,
+                                          usage=update.usage if body.get('done') else receipt.usage)
+                        yield receipt
                         content, calls = self._parse(body["message"], "tools" in payload, count)
                         if type(body.get("done")) is not bool:
                             raise ValueError()
