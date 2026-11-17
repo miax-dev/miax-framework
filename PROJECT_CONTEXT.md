@@ -88,6 +88,17 @@ connection. There is no post-submission retry or fallback; agents own recovery.
 The framework implements inference, not model tradeoff policy, spending policy,
 continuous health monitoring or catalog synchronization.
 
+Inference-assisted model matching is explicit and caller-reviewed.
+`ModelMatcher` uses a caller-selected inference target and supplied dated
+evidence to persist same/different/uncertain proposals, never to change identity
+automatically. Acceptance records a reversible model-only canonical link;
+stable IDs and variant/offering links remain intact. Discovery stays
+inference-free. Candidate snapshots must still match at proposal persistence
+and acceptance. Unknown or ambiguous variants remain unresolved, even for
+approved model matches. The host owns research/tool access, source freshness,
+review policy and spending authorization. Catalog schema 2 adds proposals and
+approved links without discarding schema-1 records.
+
 Ollama, configurable compatible endpoints, OpenRouter and native Gemini expose
 rich discovery/capability/generation contracts. Native Gemini keeps function-call
 signatures with calls for round trips. Compatible endpoint settings/tools require

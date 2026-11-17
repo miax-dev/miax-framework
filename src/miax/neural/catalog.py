@@ -14,6 +14,7 @@ from ..providers.errors import ProviderError
 from ..providers.inference import (
     Capabilities, ProviderModel, SettingCapability, SettingValue, capture_settings,
 )
+from .matching import MatchAssessment, MatchContext, MatchEvidence, ModelMatch
 
 type CatalogKind = Literal['family', 'model', 'variant']
 
@@ -111,7 +112,7 @@ class ModelCatalog:
         self._db.row_factory = sqlite3.Row
         self._db.execute('PRAGMA foreign_keys = ON')
         version = self._db.execute('PRAGMA user_version').fetchone()[0]
-        if version not in {0, 1}:
+        if version not in {0, 1, 2}:
             self._db.close()
             raise ValueError('Unsupported Neural Engine catalog schema version.')
         self._db.executescript('''
@@ -133,7 +134,17 @@ class ModelCatalog:
                 entry_id TEXT NOT NULL REFERENCES entries(id) ON UPDATE CASCADE,
                 PRIMARY KEY(namespace, value)
             );
-            PRAGMA user_version = 1;
+            CREATE TABLE IF NOT EXISTS model_matches (
+                id TEXT PRIMARY KEY,
+                source_model_id TEXT NOT NULL REFERENCES entries(id) ON UPDATE CASCADE,
+                target_model_id TEXT NOT NULL REFERENCES entries(id) ON UPDATE CASCADE,
+                source_snapshot TEXT NOT NULL, target_snapshot TEXT NOT NULL,
+                assessment TEXT NOT NULL, state TEXT NOT NULL,
+                created_at TEXT NOT NULL, reviewed_at TEXT
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS accepted_model_match_source
+                ON model_matches(source_model_id) WHERE state='accepted';
+            PRAGMA user_version = 2;
         ''')
 
     def close(self) -> None:
@@ -220,6 +231,116 @@ class ModelCatalog:
         with self._db:
             self._db.execute('UPDATE offerings SET id=? WHERE id=?', (new_id, identifier))
 
+    def canonical_model(self, identifier: str) -> CatalogEntry:
+        """Follow caller-approved model links without changing any stored ID."""
+        seen = set()
+        while identifier not in seen:
+            seen.add(identifier)
+            entry = self.get(identifier)
+            if entry.kind != 'model':
+                raise ValueError('Model matching requires model IDs, not variants or offerings.')
+            row = self._db.execute(
+                "SELECT target_model_id FROM model_matches WHERE source_model_id=? AND state='accepted'",
+                (identifier,)).fetchone()
+            if row is None:
+                return entry
+            identifier = row['target_model_id']
+        raise ProviderError('catalog_identity_cycle', 'Approved model identity links contain a cycle.')
+
+    def _match_snapshot(self, identifier: str) -> str:
+        root = self.canonical_model(identifier)
+        if root.id != identifier:
+            raise ProviderError('match_conflict', 'Use the current canonical model when proposing a match.')
+        members = [entry for entry in self.entries('model') if self.canonical_model(entry.id).id == identifier]
+        member_ids = {entry.id for entry in members}
+        variants = [entry for entry in self.entries('variant') if entry.parent_id in member_ids]
+        variant_ids = {entry.id for entry in variants}
+        return json.dumps({
+            'models': [{'id': entry.id, 'name': entry.name, 'identity': entry.identity,
+                        'family': self.get(entry.parent_id).name, 'aliases': self.aliases(entry.id)}
+                       for entry in members],
+            'variants': [{'id': entry.id, 'name': entry.name, 'identity': entry.identity,
+                          'model_id': entry.parent_id, 'original': entry.original,
+                          'aliases': self.aliases(entry.id)} for entry in variants],
+            'offerings': [{'id': item.id, 'variant_id': item.variant_id, 'connection_id': item.connection_id,
+                           'provider_model': item.provider_model, 'available': item.available,
+                           'discovery_identity': item.discovery_identity}
+                          for item in self.offerings() if item.variant_id in variant_ids],
+        }, sort_keys=True, allow_nan=False)
+
+    def match_context(self, source_model_id: str, target_model_id: str) -> MatchContext:
+        if source_model_id == target_model_id:
+            raise ValueError('A match needs two distinct models.')
+        return MatchContext(source_model_id, target_model_id,
+                            self._match_snapshot(source_model_id), self._match_snapshot(target_model_id))
+
+    def _check_match_context(self, context: MatchContext) -> None:
+        try:
+            current = self.match_context(context.source_model_id, context.target_model_id)
+        except (KeyError, ValueError, ProviderError) as error:
+            if isinstance(error, ProviderError) and error.code != 'match_conflict':
+                raise
+            raise ProviderError('match_stale', 'The candidate model identities changed; request a new assessment.') from None
+        if context != current:
+            raise ProviderError('match_stale', 'Candidate metadata changed; request a new assessment.')
+
+    def propose_match(self, context: MatchContext, assessment: MatchAssessment) -> ModelMatch:
+        """Persist a judgment only; discovery and inference never accept it."""
+        if not isinstance(context, MatchContext) or not isinstance(assessment, MatchAssessment):
+            raise ValueError('A proposal needs captured model context and a match assessment.')
+        body = {
+            'verdict': assessment.verdict, 'reason': assessment.reason,
+            'evidence': [{'source': item.source, 'excerpt': item.excerpt,
+                          'observed_at': item.observed_at.isoformat()} for item in assessment.evidence],
+            'inference_request_id': assessment.inference_request_id,
+            'connection_id': assessment.connection_id, 'requested_model': assessment.requested_model,
+            'reported_model': assessment.reported_model,
+        }
+        identifier, now = uuid4().hex, datetime.now(UTC).isoformat()
+        with self._db:
+            self._db.execute('BEGIN IMMEDIATE')
+            self._check_match_context(context)
+            self._db.execute('INSERT INTO model_matches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                             (identifier, context.source_model_id, context.target_model_id,
+                              context.source_snapshot, context.target_snapshot, json.dumps(body, allow_nan=False),
+                              'pending', now, None))
+        return self.get_match(identifier)
+
+    def get_match(self, identifier: str) -> ModelMatch:
+        row = self._db.execute('SELECT * FROM model_matches WHERE id=?', (identifier,)).fetchone()
+        if row is None:
+            raise KeyError(identifier)
+        body = json.loads(row['assessment'])
+        evidence = tuple(MatchEvidence(item['source'], item['excerpt'], datetime.fromisoformat(item['observed_at']))
+                         for item in body.pop('evidence'))
+        return ModelMatch(
+            row['id'], MatchContext(row['source_model_id'], row['target_model_id'],
+                                    row['source_snapshot'], row['target_snapshot']),
+            MatchAssessment(evidence=evidence, **body), row['state'], datetime.fromisoformat(row['created_at']),
+            datetime.fromisoformat(row['reviewed_at']) if row['reviewed_at'] is not None else None)
+
+    def matches(self) -> tuple[ModelMatch, ...]:
+        return tuple(self.get_match(row['id']) for row in
+                     self._db.execute('SELECT id FROM model_matches ORDER BY created_at, id'))
+
+    def review_match(self, identifier: str, decision: Literal['accept', 'reject', 'revoke']) -> ModelMatch:
+        """Explicitly accept/reject a proposal or revoke its model-only link."""
+        if decision not in {'accept', 'reject', 'revoke'}:
+            raise ValueError('Unknown match review decision.')
+        with self._db:
+            self._db.execute('BEGIN IMMEDIATE')
+            proposal = self.get_match(identifier)
+            if proposal.state != ('accepted' if decision == 'revoke' else 'pending'):
+                raise ProviderError('match_conflict', 'This proposal cannot transition from its current review state.')
+            if decision == 'accept':
+                if proposal.assessment.verdict != 'same':
+                    raise ProviderError('match_conflict', 'Only an evidence-backed same-model proposal can be accepted.')
+                self._check_match_context(proposal.context)
+            state = {'accept': 'accepted', 'reject': 'rejected', 'revoke': 'revoked'}[decision]
+            self._db.execute('UPDATE model_matches SET state=?, reviewed_at=? WHERE id=?',
+                             (state, datetime.now(UTC).isoformat(), identifier))
+        return self.get_match(identifier)
+
     def put_offering(self, offering: Offering) -> None:
         if self.get(offering.variant_id).kind != 'variant':
             raise ValueError('An offering must belong to a variant.')
@@ -273,10 +394,12 @@ class ModelCatalog:
                     canonical = model.canonical_model
                     matches = self._db.execute("SELECT id FROM entries WHERE kind='model' AND identity=?",
                                                 (canonical,)).fetchall() if canonical else []
-                    if len(matches) > 1:
+                    roots = {self.canonical_model(row['id']).id for row in matches}
+                    if len(roots) > 1:
                         raise ProviderError('catalog_identity_ambiguous', 'Canonical model identity has multiple catalog records; reconcile them explicitly.')
-                    if matches:
-                        model_id = matches[0]['id']
+                    if roots:
+                        # Keep a unique advertised identity's original owner so revocation also covers later discovery.
+                        model_id = matches[0]['id'] if len(matches) == 1 else next(iter(roots))
                     else:
                         family_id, model_id = uuid4().hex, uuid4().hex
                         self._put(CatalogEntry(family_id, 'family', model.family or canonical or model.id))
@@ -309,8 +432,9 @@ class ModelCatalog:
             if entry.kind == 'variant':
                 variants = {entry.id}
             elif entry.kind == 'model':
+                root_id = self.canonical_model(entry.id).id
                 originals = [variant for variant in self.entries('variant')
-                             if variant.parent_id == entry.id and variant.original is True]
+                             if variant.original is True and self.canonical_model(variant.parent_id).id == root_id]
                 if len(originals) != 1:
                     raise ResolutionError(reference, (SelectionRejection(
                         None, None, 'variant', 'The original variant is unknown or ambiguous; select an exact variant.'),))
@@ -346,7 +470,7 @@ class ModelCatalog:
                 rejections.append(SelectionRejection(offering.id, offering.connection_id, criterion, reason))
                 continue
             variant = self.get(offering.variant_id)
-            return ResolvedModel(reference, self.get(variant.parent_id), variant, offering,
+            return ResolvedModel(reference, self.canonical_model(variant.parent_id), variant, offering,
                                  connections[offering.connection_id], tuple(rejections))
         if not rejections:
             rejections.append(SelectionRejection(None, None, 'offering', 'No offering exists for the exact selected variant.'))

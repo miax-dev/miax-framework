@@ -25,6 +25,7 @@ direction: right
 "miax.neural": "miax.neural" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/__init__.py"}
 "miax.neural"."miax.neural.catalog": "miax.neural.catalog" {class: component; tooltip: "catalog.py"; link: "../../../src/miax/neural/catalog.py"}
 "miax.neural"."miax.neural.engine": "miax.neural.engine" {class: component; tooltip: "engine.py"; link: "../../../src/miax/neural/engine.py"}
+"miax.neural"."miax.neural.matching": "miax.neural.matching" {class: component; tooltip: "matching.py"; link: "../../../src/miax/neural/matching.py"}
 "miax.neural"."miax.neural.module": "miax.neural.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/neural/module.py"}
 "miax.neural"."miax.neural.request": "miax.neural.request" {class: component; tooltip: "request.py"; link: "../../../src/miax/neural/request.py"}
 "miax.neural"."miax.neural.text": "miax.neural.text" {class: component; tooltip: "text.py"; link: "../../../src/miax/neural/text.py"}
@@ -108,10 +109,12 @@ direction: right
 "miax.memory" -> "miax.state"."miax.state.records" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.catalog" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.engine" {class: knows}
+"miax.neural" -> "miax.neural"."miax.neural.matching" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.module" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.request" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.text" {class: knows}
 "miax.neural" -> "miax.providers"."miax.providers.inference" {class: knows}
+"miax.neural"."miax.neural.catalog" -> "miax.neural"."miax.neural.matching" {class: knows}
 "miax.neural"."miax.neural.catalog" -> "miax.providers"."miax.providers.base" {class: knows}
 "miax.neural"."miax.neural.catalog" -> "miax.providers"."miax.providers.errors" {class: knows}
 "miax.neural"."miax.neural.catalog" -> "miax.providers"."miax.providers.inference" {class: knows}
@@ -120,6 +123,12 @@ direction: right
 "miax.neural"."miax.neural.engine" -> "miax.providers"."miax.providers.base" {class: knows}
 "miax.neural"."miax.neural.engine" -> "miax.providers"."miax.providers.errors" {class: knows}
 "miax.neural"."miax.neural.engine" -> "miax.providers"."miax.providers.inference" {class: knows}
+"miax.neural"."miax.neural.matching" -> "miax.messages" {class: knows}
+"miax.neural"."miax.neural.matching" -> "miax.neural"."miax.neural.catalog" {class: knows}
+"miax.neural"."miax.neural.matching" -> "miax.neural"."miax.neural.engine" {class: knows}
+"miax.neural"."miax.neural.matching" -> "miax.neural"."miax.neural.text" {class: knows}
+"miax.neural"."miax.neural.matching" -> "miax.providers"."miax.providers.base" {class: knows}
+"miax.neural"."miax.neural.matching" -> "miax.providers"."miax.providers.errors" {class: knows}
 "miax.neural"."miax.neural.module" -> "miax.core"."miax.core.module" {class: knows}
 "miax.neural"."miax.neural.module" -> "miax.neural"."miax.neural.engine" {class: knows}
 "miax.neural"."miax.neural.request" -> "miax.providers"."miax.providers.errors" {class: knows}

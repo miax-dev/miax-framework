@@ -69,6 +69,10 @@ Each diagram has its own legend.
 - [Neural catalog (SQLite)](rendered/data-neural-catalog.svg)
 - [Exact Neural selection](rendered/flow-neural-selection.svg)
 
+Model matching proposals and their caller-approved, reversible model-only
+links are shown in L3 Neural and the catalog data diagram. Inference never
+accepts a proposal or establishes variant equality.
+
 ## Known gaps
 
 | ID | Gap | Where |
@@ -88,7 +92,8 @@ conversation transport callers still own their own tool-offering decisions.
 - Task agents, sub-agents, parallel tasks, persistent agents, progress messages.
 - Daemon and event infrastructure.
 - Provider connection health states; model routing; non-text modalities.
-- Model research, uncertain identity matching, recovery and budget policy.
+- Automated model research, recovery and budget policy. Uncertain identity
+  proposals are implemented; approval remains an explicit caller decision.
 - Proof of actual weights or honored settings when a provider does not attest
   to them; receipt fields remain unknown rather than being inferred.
 
