@@ -375,6 +375,8 @@ Opening a version-1 catalog upgrades it in place to schema 2, preserving its
 entries, offerings and aliases. Older framework versions reject schema 2;
 retain a backup before a manual downgrade.
 
+### Exact resolution
+
 `ModelReference.id` selects an exact offering, variant or model. A model selects
 its uniquely identified original variant; an unknown/ambiguous original or an
 unavailable original fails, without substituting a quantized variant. Select a
@@ -400,5 +402,58 @@ retains rejection notes in its inference receipt. After submission, provider
 failure returns partial output, available evidence and the error: it never
 retries, switches providers, changes models, truncates context, or drops settings.
 Closing an HTTP transport cannot guarantee stopping remote computation or
-reversing charges. Model selection policy, recovery, budgets, research and
-cross-device catalog synchronization remain external/follow-up work.
+reversing charges. Model selection policy, budgets, research and cross-device
+catalog synchronization remain external/follow-up work. An optional caller-owned
+recovery mechanism is separate from the single-execution engine API.
+
+## Explicit text recovery
+
+`miax.agents.TextRecovery` is an opt-in orchestrator, not a change to
+`NeuralEngine.infer()` or any provider adapter. Supply an explicit attempt limit
+and an explicit ordered list of permitted connections:
+
+```python
+from contextlib import aclosing
+from miax.agents import RecoveryCompleted, RecoveryStarted, TextRecovery
+
+reference = ModelReference(exact_variant_id, providers=("primary", "approved-alternative"))
+async with aclosing(TextRecovery(max_attempts=2).run(engine, reference, messages)) as events:
+    async for event in events:
+        if isinstance(event, RecoveryStarted):
+            # Observe this independent request's snapshots/deltas normally.
+            async with aclosing(event.request.events()) as output_events:
+                async for update in output_events:
+                    show(update)
+        elif isinstance(event, RecoveryCompleted):
+            answer, attempts = event.output, event.attempts
+```
+
+Consuming this workflow drives recovery; it is not an independent observation
+subscription. Each `RecoveryStarted` exposes a normal immediately submitted
+request handle. Closing the workflow cancels its current request and prevents
+later attempts. Cancelling an attempt also terminates recovery; merely detaching
+an observer from that attempt retains the request handle's normal semantics.
+
+Only `provider_unavailable`, `provider_timeout` and `provider_busy` failures
+before **any** text (including whitespace) or tool-call output can advance to
+another permitted connection. A connection never starts a second generation
+attempt (metadata preflight may check availability again). The first
+resolved model and variant anchor every subsequent attempt; messages, tool
+declarations, settings and explicit requirements stay fixed. Exact offering
+references never switch offerings. Changed catalog identity, authentication,
+rate limits, malformed responses, cancellation and all partial-output failures
+are terminal. Recovery never changes models/quantization or splices output.
+
+`RecoveryFinished` and `RecoveryCompleted` retain each attempt's request ID,
+original reference, status, output, error and full lifecycle/provider receipt.
+`RecoveryError.attempts` retains completed attempts on failure; `.cause` retains
+the terminal provider/resolution error, including structured selection details.
+An initial preflight failure still raises its normal selection error without
+claiming a generation attempt occurred.
+
+This mechanism does not execute tools, research alternatives, infer that an
+offering is free, enforce budgets/quotas or obtain spending approval. The caller
+must authorize the permitted connections and repeated attempts, which can incur
+charges even when earlier attempts returned no output. Unknown accounting stays
+unknown in every attempt's receipt. `ToolAgent`, `AssistantRuntime` and Roscoe
+do not enable this workflow automatically.

@@ -5,6 +5,7 @@ direction: right
 title: "Neural Engine: inference and exact selection (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 
 caller: "Caller / tool agent" {class: external}
+recovery: "Optional caller-owned TextRecovery\nmiax.agents; not enabled by default" {class: component; tooltip: "Bounded attempts across explicitly allowed connections; transient errors before any output only. Exact model/variant and constraints remain fixed. Separate handles and receipts; no output splicing or budget policy."; link: ./flow-neural-recovery.svg}
 observer: "Independent observers" {class: external}
 engine: "NeuralEngine" {class: component; tooltip: "infer(operation) submits once on the current asyncio loop. Retains active requests only; aclose cancels and waits. No conversation or activity orchestration."; link: ../../../src/miax/neural/engine.py}
 handle: "RequestHandle" {class: component; tooltip: "Owns one execution task, accumulated output and status. result() waiting and observation never start work; explicit cancel()/aclose() control execution."; link: ../../../src/miax/neural/request.py}
@@ -20,6 +21,8 @@ receipts: "Capabilities and provider receipts" {class: component; tooltip: "Supp
 adapters: "Ollama / compatible /\nOpenRouter / native Gemini" {class: component; link: ./L4-providers.svg}
 
 caller -> engine: "infer(captured operation)" {class: calls}
+caller -> recovery: "explicit opt-in, allowlist, attempt bound" {class: calls}
+recovery -> engine: "resolve + one independent infer per attempt" {class: calls}
 engine <-> handle: "retains until execution ends" {class: owns}
 caller -> handle: "result(), cancel(), aclose()" {class: calls}
 handle -> operation: "run(), accumulate()" {class: contract-use}

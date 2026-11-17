@@ -100,8 +100,9 @@ built in, even if only some assistants use it.
   explicitly accepts or rejects proposals; accepted model-only links are
   reversible and preserve IDs. Snapshots reject stale judgments, and no
   variant equivalence is inferred. Discovery never runs matching inference.
-  Catalog synchronization, research, model tradeoff policy and recovery stay
-  external or follow-up work. Provider disclosures do not prove weight identity
+  Catalog synchronization, research and model tradeoff policy stay external or
+  follow-up work. Caller-owned recovery is a separate agent-layer mechanism.
+  Provider disclosures do not prove weight identity
   or that unacknowledged settings were applied.
 - **Tool Engine** (`miax.tools`, `miax.tools/1`) aggregates tool providers
   registered under `miax.tools.provider/1`. Invocation never raises: failures
@@ -110,6 +111,11 @@ built in, even if only some assistants use it.
 - **Agents** (`miax.agents`): `ToolAgent` runs the inference ⇄ tool loop with a
   round limit. Tools are offered only when the provider and model support them,
   so behaviour without tools is unchanged.
+  Optional `TextRecovery` owns separate, bounded attempts across explicitly
+  permitted connections. Only transient failures before any output may advance;
+  exact identity/input/requirements remain fixed and every attempt's handle,
+  output and receipt remain accessible. It does not execute tools, enforce a
+  spending policy or enable itself in the assistant/tool loop.
 - The assistant runtime (`miax.assistant/1`) captures a connection and uses an
   agent with an injected or standalone Neural Engine; an application module
   provides it to its interfaces. Each tool-agent round owns one request and

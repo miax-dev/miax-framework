@@ -5,6 +5,7 @@ direction: right
 
 "miax": "miax" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/__init__.py"}
 "miax.agents": "miax.agents" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/agents/__init__.py"}
+"miax.agents"."miax.agents.recovery": "miax.agents.recovery" {class: component; tooltip: "recovery.py"; link: "../../../src/miax/agents/recovery.py"}
 "miax.agents"."miax.agents.tool_agent": "miax.agents.tool_agent" {class: component; tooltip: "tool_agent.py"; link: "../../../src/miax/agents/tool_agent.py"}
 "miax.assistant": "miax.assistant" {class: component; tooltip: "assistant.py"; link: "../../../src/miax/assistant.py"}
 "miax.audio": "miax.audio" {class: component; tooltip: "audio.py"; link: "../../../src/miax/audio.py"}
@@ -62,7 +63,12 @@ direction: right
 "miax.speech".class: boundary
 "miax.state".class: boundary
 "miax.tools".class: boundary
+"miax.agents" -> "miax.agents"."miax.agents.recovery" {class: knows}
 "miax.agents" -> "miax.agents"."miax.agents.tool_agent" {class: knows}
+"miax.agents"."miax.agents.recovery" -> "miax.messages" {class: knows}
+"miax.agents"."miax.agents.recovery" -> "miax.neural" {class: knows}
+"miax.agents"."miax.agents.recovery" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.agents"."miax.agents.recovery" -> "miax.providers"."miax.providers.inference" {class: knows}
 "miax.agents"."miax.agents.tool_agent" -> "miax.messages" {class: knows}
 "miax.agents"."miax.agents.tool_agent" -> "miax.neural" {class: knows}
 "miax.agents"."miax.agents.tool_agent" -> "miax.neural"."miax.neural.text" {class: knows}

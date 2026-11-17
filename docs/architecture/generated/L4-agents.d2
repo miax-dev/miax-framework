@@ -3,6 +3,56 @@
 ...@../diagrams/_legend-code
 direction: down
 
+"miax.agents.recovery": "miax.agents.recovery" {class: boundary; link: "../../../src/miax/agents/recovery.py"}
+"miax.agents.recovery"."(module)": {
+  shape: class
+  class: module-members
+  label: "recovery (module level)"
+  "-_TRANSIENT_FAILURES": "constant"
+}
+"miax.agents.recovery"."RecoveryAttempt": {
+  shape: class
+  link: "../../../src/miax/agents/recovery.py#L19"
+  "+number": "int"
+  "+request_id": "str"
+  "+reference": "ModelReference"
+  "+status": "RequestStatus"
+  "+output": "Message"
+  "+receipt": "RequestReceipt"
+  "+error": "InferenceFailure | None"
+}
+"miax.agents.recovery"."RecoveryStarted": {
+  shape: class
+  link: "../../../src/miax/agents/recovery.py#L30"
+  "+number": "int"
+  "+reference": "ModelReference"
+  "+request": "RequestHandle[Message, str | ToolCall]"
+}
+"miax.agents.recovery"."RecoveryFinished": {
+  shape: class
+  link: "../../../src/miax/agents/recovery.py#L37"
+  "+attempt": "RecoveryAttempt"
+}
+"miax.agents.recovery"."RecoveryCompleted": {
+  shape: class
+  link: "../../../src/miax/agents/recovery.py#L42"
+  "+output": "Message"
+  "+attempts": "tuple[RecoveryAttempt, ...]"
+}
+"miax.agents.recovery"."RecoveryError": {
+  shape: class
+  link: "../../../src/miax/agents/recovery.py#L50"
+  "+cause": "ProviderError"
+  "+attempts": "Sequence[RecoveryAttempt]"
+  "+__init__(cause, attempts)": " "
+}
+"miax.agents.recovery"."TextRecovery": {
+  shape: class
+  link: "../../../src/miax/agents/recovery.py#L57"
+  "+max_attempts": "int"
+  "+__init__(max_attempts)": " "
+  "+run(neural, reference, messages, tools, settings, stream)": "AsyncIterator[RecoveryEvent]"
+}
 "miax.agents.tool_agent": "miax.agents.tool_agent" {class: boundary; link: "../../../src/miax/agents/tool_agent.py"}
 "miax.agents.tool_agent"."TextDelta": {
   shape: class
@@ -34,3 +84,10 @@ direction: down
   "+__init__(tools, max_rounds)": " "
   "+run(neural, messages, connection, model, stream)": "AsyncIterator[AgentEvent]"
 }
+
+"miax.agents.recovery"."RecoveryError" -> external."ProviderError" {class: inherits}
+"miax.agents.recovery"."RecoveryCompleted" <-> "miax.agents.recovery"."RecoveryAttempt": "attempts" {class: has}
+"miax.agents.recovery"."RecoveryError" <-> "miax.agents.recovery"."RecoveryAttempt": "attempts" {class: has}
+"miax.agents.recovery"."RecoveryFinished" <-> "miax.agents.recovery"."RecoveryAttempt": "attempt" {class: has}
+external: "Defined elsewhere" {class: boundary}
+external."ProviderError": "ProviderError" {class: external}
