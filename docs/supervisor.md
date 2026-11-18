@@ -15,6 +15,21 @@ miax-supervisor --version
 SIGTERM or SIGINT stops the control server, stops the runtime gracefully, and
 records a clean shutdown.
 
+## Library composition
+
+The binary is a minimal CLI over `miax_supervisor::service::run(config_path)`.
+Consumers can instead implement `service::ControllerFactory` and call
+`service::run_with_controller(config_path, &factory)`. Its `create` method receives
+the `Arc<RuntimeManager>` and optional `Arc<PackageService>` and returns an
+`Arc<dyn RuntimeController>`, allowing delegation, wrapping or specialized control.
+`DefaultControllerFactory` preserves the standard runtime/package behavior.
+
+The shared runner retains instance locking, session/incident records, logging,
+signal handling, package recovery, runtime startup/shutdown, socket authorization
+and launcher-aware status. It returns `Exit::Stopped` or `Exit::HandOver`; the
+host maps handover to `HANDOVER_EXIT_CODE` so `miax-launcher` can switch versions.
+This is a composition seam, not a dynamic module-replacement API.
+
 ## Configuration
 
 ```toml
