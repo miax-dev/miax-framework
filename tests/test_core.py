@@ -1,5 +1,6 @@
 """MIAX Core lifecycle, Tool Engine and the reusable tool agent."""
 
+import asyncio
 import json
 import unittest
 
@@ -8,7 +9,7 @@ import httpx
 from miax.agents import Completed, TextDelta, ToolAgent, ToolFinished
 from miax.core import Core, CoreError, FunctionModule
 from miax.messages import Message, ToolCall
-from miax.neural import InferenceTarget
+from miax.neural import NeuralEngine
 from miax.providers.base import ModelConnection
 from miax.providers.ollama import OllamaProvider
 from miax.providers.openai_compatible import OpenAICompatibleProvider
@@ -79,14 +80,36 @@ class ScriptedProvider:
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_agent_includes_snapshot_text_when_execution_starts_eagerly(self):
+        class Provider:
+            async def stream(self, messages, *, model):
+                yield 'Already generated'
+                yield ' and live.'
+
+        neural = NeuralEngine()
+        self.addAsyncCleanup(neural.aclose)
+        loop = asyncio.get_running_loop()
+        previous = loop.get_task_factory()
+        loop.set_task_factory(asyncio.eager_task_factory)
+        try:
+            events = [event async for event in ToolAgent().run(
+                neural, [Message('user', 'Hello')], connection=ModelConnection('x', 'X', 'test', Provider()), model='m')]
+        finally:
+            loop.set_task_factory(previous)
+        self.assertEqual(''.join(event.text for event in events if isinstance(event, TextDelta)),
+                         'Already generated and live.')
+        self.assertEqual(events[-1], Completed('Already generated and live.', 1))
+
     async def test_agent_runs_tools_and_feeds_results_back(self):
         tools = NativeTools('test.tools')
         tools.tool('get_time', 'Time')(lambda: '15:00')
         engine = ToolEngine()
         engine.add_provider(tools)
         provider = ScriptedProvider([['Checking.', ToolCall('c1', 'get_time', {})], ['It is 15:00.']])
-        target = InferenceTarget(ModelConnection('x', 'X', 'test', provider), 'm')
-        events = [event async for event in ToolAgent(engine).run(target, [Message('user', 'Time?')])]
+        neural = NeuralEngine()
+        self.addAsyncCleanup(neural.aclose)
+        events = [event async for event in ToolAgent(engine).run(
+            neural, [Message('user', 'Time?')], connection=ModelConnection('x', 'X', 'test', provider), model='m')]
         text = ''.join(event.text for event in events if isinstance(event, TextDelta))
         self.assertEqual(text, 'Checking.\n\nIt is 15:00.')
         self.assertEqual(next(event for event in events if isinstance(event, ToolFinished)).result.content, '15:00')

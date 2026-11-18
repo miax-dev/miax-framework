@@ -1,0 +1,20 @@
+...@_style
+...@_legend-state
+direction: right
+title: "State: inference request" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+init: {class: terminal}
+submitted: "submitted" {class: state}
+running: "running" {class: state}
+succeeded: "succeeded" {class: state}
+failed: "failed" {class: state-error}
+cancelled: "cancelled" {class: state}
+
+init -> submitted: "infer(operation) returns handle" {class: transition}
+submitted -> running: "scheduled execution starts" {class: transition}
+submitted -> cancelled: "cancel before task starts" {class: transition}
+running -> running: "delta: accumulate output,\nincrement revision, notify observers" {class: transition}
+running -> running: "receipt evidence: publish updated snapshot" {class: transition}
+running -> succeeded: "clean exhaustion and upstream cleanup" {class: transition}
+running -> failed: "execution or cleanup error" {class: transition}
+running -> cancelled: "cancellation and upstream cleanup" {class: transition}
+observation: "Observing or waiting never changes execution state.\nDetach / cancelled waiter ≠ cancel request.\nSlow observer → ObserverLagged, not request failure.\nTerminal snapshots retain output, error, timing and available evidence.\nFailures never start another provider inference." {class: note}

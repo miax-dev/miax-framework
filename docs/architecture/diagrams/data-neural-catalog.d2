@@ -1,0 +1,25 @@
+...@_style
+...@_legend-structure
+direction: right
+title: "Data: local Neural model catalog" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+host: "Host / external synchronizer" {class: external}
+catalog: "ModelCatalog\nexplicit host-selected SQLite path" {class: store; link: ../../../src/miax/neural/catalog.py}
+family: "Family" {class: component}
+model: "Model\noptional canonical identity" {class: component}
+variant: "Variant\noriginal: true / false / unknown" {class: component}
+offering: "Offering\nconnection + provider model ID\ncapabilities, availability, properties\nobserved discovery identity" {class: component}
+aliases: "Namespaced aliases\nnamespace + value → entry ID" {class: component}
+proposals: "Model-match proposals\ncandidate snapshots, dated source evidence\nsame / different / uncertain + provenance\npending / accepted / rejected / revoked" {class: component}
+links: "Accepted model-only links\nsource model → canonical target\nreversible; no ID rewriting" {class: component}
+family -> model: "parent" {class: owns}
+model -> variant: "parent" {class: owns}
+variant -> offering: "served through" {class: owns}
+aliases -> variant: "e.g. provider:connection / model-id" {class: knows}
+host -> catalog: "put, aliases, rekey, offering links" {class: calls}
+catalog -> family: "stable local IDs" {class: owns}
+catalog -> aliases: "editable; foreign keys follow rekey" {class: owns}
+catalog -> proposals: "schema 2; schema 1 upgraded in place" {class: owns}
+host -> proposals: "explicit accept / reject / revoke;\nreject stale candidate snapshots" {class: calls}
+proposals -> links: "accepted same-model claim only" {class: owns}
+links -> model: "stable model IDs; variants stay separate" {class: knows}
+note: "Discovery is explicit, inference-free and transactional per connection.\nMissing offerings become unavailable; failures preserve prior state.\nChanged reported identity retires the old offering ID.\nInferred proposals require caller acceptance; model links never prove variant equality.\nNo credentials, conversations, synchronization or implicit model substitution." {class: note}

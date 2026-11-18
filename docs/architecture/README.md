@@ -37,6 +37,7 @@ Each diagram has its own legend.
    - [L3 Core](rendered/L3-core.svg)
    - [L3 Tool Engine](rendered/L3-tool-engine.svg)
    - [L3 Assistant runtime](rendered/L3-assistant.svg)
+   - [L3 Neural Engine](rendered/L3-neural.svg)
 4. **Code (generated)** — classes and members per package:
    [core](rendered/L4-core.svg), [agents](rendered/L4-agents.svg),
    [neural](rendered/L4-neural.svg), [providers](rendered/L4-providers.svg),
@@ -56,21 +57,36 @@ Each diagram has its own legend.
 - [Reply with tools](rendered/flow-reply-with-tools.svg)
 - [Reply without tool support](rendered/flow-reply-without-tool-support.svg)
 - [Supervisor-managed runtime start](rendered/flow-supervisor-runtime-start.svg)
+- [Explicit text recovery](rendered/flow-neural-recovery.svg)
+- [Embedding and native reranking requests](rendered/flow-neural-vectors.svg)
+- [Independent speech inference requests](rendered/flow-neural-speech.svg)
 
 ## States and data
 
 - [Core](rendered/state-core.svg), [module entry](rendered/state-module.svg),
+  [inference request](rendered/state-inference-request.svg),
   [tool loop](rendered/state-tool-loop.svg),
   [provider connection](rendered/state-provider-connection.svg) (mostly planned),
   [supervised runtime](rendered/state-supervised-runtime.svg)
 - [Assistant state (SQLite)](rendered/data-assistant-state.svg)
+- [Neural catalog (SQLite)](rendered/data-neural-catalog.svg)
+- [Scoped spending ledger (SQLite)](rendered/data-spending-ledger.svg)
+- [Exact Neural selection](rendered/flow-neural-selection.svg)
+
+Model matching proposals and their caller-approved, reversible model-only
+links are shown in L3 Neural and the catalog data diagram. Inference never
+accepts a proposal or establishes variant equality.
 
 ## Known gaps
 
 | ID | Gap | Where |
 | --- | --- | --- |
-| G1 | `AssistantRuntime.prepare()` builds its own `InferenceTarget` from the conversation's connections; `NeuralEngine.target()` is unused, so the Neural Engine module is bypassed for replies. | L2, L3 assistant, reply flow |
-| G2 | The OpenAI-compatible adapter always sends tools; there is no capability check, so an endpoint that rejects tools fails the reply. | L4 providers, reply without tool support |
+| G1 | Framework replies use request handles, but Roscoe does not inject its module-provided engine into `AssistantRuntime(neural=...)`; it still uses a separate standalone engine. | L2, L3 assistant |
+
+The former G2 tool-capability gap is resolved on the Neural Engine/tool-agent
+path. Optional tools are offered only after capability checks; explicitly
+requested unsupported or unknown tools fail before generation. Low-level
+conversation transport callers still own their own tool-offering decisions.
 
 ## Not implemented yet
 
@@ -79,7 +95,17 @@ Each diagram has its own legend.
 - MCP adapter, web search and tools beyond `get_current_time`; tool permissions.
 - Task agents, sub-agents, parallel tasks, persistent agents, progress messages.
 - Daemon and event infrastructure.
-- Provider connection health states; model routing; non-text modalities.
+- Provider connection health states; model-choice routing; image/video operations.
+- Incremental speech and live voice coordination. Complete transcription/synthesis
+  and embedding/native-reranking operations are implemented.
+- Automated model research, model-choice policy and approval UI. Caller-owned
+  scoped grants/reservations are implemented, not a remote billing guarantee.
+  Bounded opt-in exact-variant
+  recovery is implemented separately from the single-execution engine.
+  Uncertain identity
+  proposals are implemented; approval remains an explicit caller decision.
+- Proof of actual weights or honored settings when a provider does not attest
+  to them; receipt fields remain unknown rather than being inferred.
 
 ## Generated diagrams: limits
 

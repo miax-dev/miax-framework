@@ -1,0 +1,21 @@
+...@_style
+...@_legend-structure
+direction: down
+title: "Flow: exact model selection before inference" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+reference: "ModelReference\nexact catalog ID, ordered providers, requirements" {class: contract}
+identity: "Resolve exact offering / variant\nor uniquely known original in an approved model group\nModel links never establish variant equality" {class: component}
+eligible: "Check allowed connections, availability,\noperation, features, settings and required properties" {class: component}
+preflight: "Metadata-only provider preflight\nNo generation, paid retry or model substitution" {class: component}
+selected: "ResolvedModel\ncaptured connection + exact identity + rejection notes" {class: component}
+submit: "infer(operation.from_selection(...))\nText, vectors, reranking or speech\nOne independent request" {class: component; link: ./state-inference-request.svg}
+failure: "ResolutionError\nreference, failed criteria, per-offering safe reasons" {class: component}
+reference -> identity {class: calls}
+identity -> eligible: "identity established" {class: calls}
+identity -> failure: "unknown / ambiguous original" {class: calls}
+eligible -> preflight: "eligible exact offering" {class: calls}
+eligible -> failure: "no permitted offering" {class: calls}
+preflight -> eligible: "unavailable / incompatible:\nreject candidate; examine next permitted provider" {class: calls}
+preflight -> failure: "auth / rate limit / invalid response:\nsurface error, do not hide" {class: calls}
+preflight -> selected: "confirmed capabilities" {class: calls}
+selected -> submit {class: calls}
+note: "One provider = exact constraint; several = permitted provider order.\nNo generic strict flag. Unspecified fields alone are free.\nUnknown is not equivalent. Never relax model/variant or constraints.\nAfter submission, failures preserve partial output/evidence; no automatic retry." {class: note}

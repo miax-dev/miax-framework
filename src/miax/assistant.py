@@ -12,7 +12,8 @@ from .context.continuity import ContextManager
 from .conversation import ConversationRunner
 from .memory import MemoryManager
 from .messages import Message
-from .neural.engine import InferenceTarget
+from .neural import NeuralEngine
+from .providers.base import ModelConnection
 from .providers.errors import ProviderError
 from .recording import Recorder
 from .state.base import StateStore
@@ -38,10 +39,10 @@ class PreparedInteraction:
     """
 
     def __init__(self, runtime: 'AssistantRuntime', identifier: str, history: tuple[Message, ...],
-                 agent, target: InferenceTarget, instructions: str, connection_id: str, model: str,
+                 agent, connection: ModelConnection, instructions: str, connection_id: str, model: str,
                  context: ActiveContext, source: str | None, recording_id: str | None):
         self.runtime, self.id, self.history = runtime, identifier, history
-        self.agent, self.target, self.instructions = agent, target, instructions
+        self.agent, self.connection, self.instructions = agent, connection, instructions
         self.connection_id, self.model = connection_id, model
         self.context, self.source, self.recording_id = context, source, recording_id
         # Tool activity (ToolStarted/ToolFinished events) for hosts that present progress.
@@ -58,7 +59,7 @@ class PreparedInteraction:
 
     def _run(self, stream: bool):
         messages = [Message('system', self.instructions), *self.context.apply(self.history)]
-        return self.agent.run(self.target, messages, stream=stream)
+        return self.agent.run(self.runtime.neural, messages, connection=self.connection, model=self.model, stream=stream)
 
     async def _text(self, stream: bool) -> AsyncIterator[str]:
         async with aclosing(self._run(stream)) as events:
@@ -141,11 +142,13 @@ class AssistantRuntime:
 
     def __init__(self, identity: AssistantIdentity, conversation: ConversationRunner, store: StateStore,
                  *, contexts: ContextManager | None = None, memories: MemoryManager | None = None,
-                 context_builder: ContextBuilder | None = None, tools: ToolEngine | None = None, agent=None):
+                 context_builder: ContextBuilder | None = None, tools: ToolEngine | None = None, agent=None,
+                 neural: NeuralEngine | None = None):
         self.identity, self.conversation, self.store = identity, conversation, store
         # Tools may be attached later, for example when a Tool Engine becomes active.
         self.tools = tools
-        # Any object with ToolAgent's ``run(target, messages, stream=)`` signature.
+        self.neural = neural if neural is not None else NeuralEngine()
+        # Custom agents use ToolAgent's run(neural, messages, connection=, model=, stream=) contract.
         self.agent = agent
         self.contexts = contexts or ContextManager(store)
         self.memories = memories or MemoryManager(store)
@@ -194,7 +197,7 @@ class AssistantRuntime:
                 source = validate_text(source, 256, "Source reference")
             context = self.context_builder.build(self.identity.id, captured)
             agent = self.agent if self.agent is not None else ToolAgent(self.tools)
-            prepared = PreparedInteraction(self, identifier, captured, agent, InferenceTarget(connection, model),
+            prepared = PreparedInteraction(self, identifier, captured, agent, connection,
                                            self.conversation.instructions, connection_id, model, context, source, recording_id)
             self._active.add(identifier)
             return prepared

@@ -44,7 +44,7 @@ optional `http` extra. Provider HTTP clients are owned by the application and
 closed through its lifecycle.
 
 The current implementation includes text conversation. Configured OpenAI-compatible
-HTTP endpoints are supported alongside local-only Ollama. No routers, implicit paid calls,
+HTTP endpoints, OpenRouter and native Gemini are supported alongside local-only Ollama. No routers, implicit paid calls,
 workflow engines, or multi-assistant host is required.
 Add repositories or abstractions when a concrete need establishes their boundary.
 Do not add nested submodules.
@@ -53,6 +53,111 @@ Run `python -m unittest discover -s tests -v` in an environment with this packag
 and its `http` extra installed. Test the actual consuming application after
 changes to the shared API or packaging. A controlled provider is not evidence
 of real-model inference.
+
+## Neural Engine request lifecycle
+
+`NeuralEngine.infer(operation)` immediately submits a captured invocation and
+returns a handle. The generic operation contract owns initial output, execution
+and accumulation; text generation is its first implementation, not a modality
+branch in the core. Result waiting, independent snapshot-then-live observers,
+and explicit cancellation share that single execution. Detaching an observer
+or cancelling a result waiter never cancels inference. Bounded observer queues
+fail explicitly on lag and allow resubscription; no replay log or durable jobs
+are implied. Engine shutdown cancels active work before host transports close.
+Terminal snapshots preserve partial output, safe errors, lifecycle timing and
+provider-reported identity/settings/usage/cost evidence. Unknown stays unknown;
+sent parameters are not proof they were honored. Catalog selection IDs are
+not actual-weight attestation.
+See README.md for the API and resource-lifetime contract.
+
+`TextEmbedding` (`text.embed`) and native `Reranking` (`text.rerank`) are
+additional operations on the same handles. Embeddings preserve input indexes
+and finite consistent dimensions; reranking preserves original document indexes
+and real provider scores without chat/similarity fallbacks. Ollama and native
+Gemini support batch embeddings; configured compatible endpoints can explicitly
+declare `/embeddings` and native `/rerank` support. OpenRouter embedding discovery
+is opt-in through `embedding_models`, retaining provider constraints/accounting.
+Metadata discovery is independent of chat generation, so a non-chat provider
+need not implement fake chat methods. No new named hosted provider, memory/tool
+engine, automatic model choice or non-text budget/recovery workflow is implied.
+
+`SpeechTranscription` (`speech.transcribe`) and `SpeechSynthesis` (`speech.speak`)
+adapt the existing independent speech contracts to those same handles.
+`LocalTranscriptionProvider` and `LocalSynthesisProvider` expose explicit
+host-configured workers/profiles through metadata-only discovery. Transcription
+takes captured `PreparedAudio`; synthesis returns an `AudioClip`. Complete
+immutable results, fixed language/profile settings, safe failures, cancellation
+cleanup and evidence are implemented. They do not claim streaming, infer
+weight identity, store audio in the catalog or take over resource installation,
+device access, playback or live voice coordination. The host stops the engine
+before closing shared speech resources; standalone speech APIs remain usable.
+
+The host can supply a `ModelCatalog` at an explicit SQLite path. Families,
+models, variants and offerings have stable locally generated, externally
+editable IDs and namespaced aliases. Discovery is explicit, metadata-only,
+per-connection and transactional; failures do not erase prior catalog state.
+Canonical model evidence can join models; names and quantization labels alone
+cannot join variants. Original-variant resolution fails on uncertainty or
+unavailability instead of selecting another variant.
+
+Selection has no strict/non-strict mode. An ordered allowed-provider list
+expresses exact selection (one provider) or permitted selection-time fallback
+(several), always preserving model, variant and every explicit requirement.
+Unspecified provider means any configured eligible offering. Unknown capability,
+setting or required property is not evidence of compatibility. Authentication,
+rate-limit and malformed-response errors surface without trying another
+connection. There is no post-submission retry or fallback; agents own recovery.
+The engine implements inference, not model tradeoff policy, spending policy,
+continuous health monitoring or catalog synchronization.
+
+The separate caller-owned `miax.agents.TextRecovery` now implements explicit
+opt-in, bounded recovery across an ordered allowlist of connections. Only
+transient unavailable/timeout/busy failures before any text/tool-call output
+can advance; every attempt preserves the captured model/variant, input and
+requirements. An exact offering cannot switch offerings. No connection starts
+generation twice; cancellation, partial output, identity changes, authentication,
+rate limits and malformed responses are terminal. Each attempt retains its
+normal request handle and receipt. The caller owns the workflow, authorization
+and budget policy; this does not add retries to `infer`, providers, ToolAgent,
+AssistantRuntime or Roscoe.
+
+Caller-owned spending mechanisms live in `miax.agents.spending`, not the
+engine or model catalog. `SpendingLedger` stores explicit bounded task/session
+grants per exact offering, sourced expiring per-operation quotes, atomic cost
+reservations and declared request-count quotas in a separate private host-selected
+SQLite file. Known-zero bounds need no paid grant; unknown price/unit is not
+free. `BudgetedText` guards one quoted operation without changing request-handle
+semantics; TextRecovery can opt in per attempt through its `authorize` callback.
+Unknown accounting holds the bound, known actual cost reconciles it, and quote
+violations retain actual evidence and block further scoped calls pending review.
+The host collects approval, supplies credible bounds/quota metadata and owns
+model-choice policy. No global paid-service permission, remote billing guarantee,
+automatic free-model substitution or Roscoe product integration is implied.
+
+Inference-assisted model matching is explicit and caller-reviewed.
+`ModelMatcher` uses a caller-selected inference target and supplied dated
+evidence to persist same/different/uncertain proposals, never to change identity
+automatically. Acceptance records a reversible model-only canonical link;
+stable IDs and variant/offering links remain intact. Discovery stays
+inference-free. Candidate snapshots must still match at proposal persistence
+and acceptance. Unknown or ambiguous variants remain unresolved, even for
+approved model matches. The host owns research/tool access, source freshness,
+review policy and spending authorization. Catalog schema 2 adds proposals and
+approved links without discarding schema-1 records.
+
+Ollama, configurable compatible endpoints, OpenRouter and native Gemini expose
+rich discovery/capability/generation contracts. Native Gemini keeps function-call
+signatures with calls for round trips. Compatible endpoint settings/tools require
+explicit per-model capability configuration when not reported; Gemini tool
+capability likewise remains unknown unless configured. OpenRouter disables its
+implicit provider retry chain and requests parameter support; host configuration
+can pin its upstream provider, quantization and data policy.
+
+The old `InferenceTarget` API is replaced, not wrapped for compatibility.
+The framework tool agent uses request handles; assistant runtime can accept an
+injected engine. Roscoe's module-level injection and wider product integration
+are separate work. Conversation, memory, agent coordination and synchronization
+remain outside the Neural Engine.
 
 ## Approved speech and audio architecture
 
@@ -66,7 +171,8 @@ and live conversation remains a later feature. `miax.audio` now provides portabl
 audio preparation; `miax.speech` provides transcription with an owned local
 Whisper worker. Independent synthesis uses `Synthesizer`/`VoiceProfile` and a cancellable local
 Piper adapter returning portable WAV audio. Hosts install resources explicitly;
-interfaces own playback. Live voice remains planned. Discuss and agree proposed boundary or terminology changes
+interfaces own playback. Optional Neural operations adapt these contracts without
+moving their ownership into the inference engine. Live voice remains planned. Discuss and agree proposed boundary or terminology changes
 before replacing them; update the architecture record with an agreed replacement.
 
 
