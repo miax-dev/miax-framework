@@ -9,7 +9,7 @@ from miax.neural.providers.contracts import ModelConnection
 from miax.neural.errors import ProviderError
 from miax.neural.providers.capabilities import InferenceReceipt, ProviderReceipt, SettingValue, capture_settings
 from miax.neural.speech.contracts import (
-    checked_audio, checked_transcript, speech_settings, supports_synthesis, supports_transcription,
+    checked_audio, checked_transcript, supports_synthesis, supports_transcription,
 )
 from miax.neural.speech.transcription import Transcript
 from miax.neural.catalog.catalog import ResolvedModel
@@ -36,7 +36,10 @@ class SpeechTranscription:
             raise ValueError('Audio processing evidence must contain nonempty strings.')
         object.__setattr__(self, 'audio', PreparedAudio(audio.pcm, audio.sample_rate, processing))
         object.__setattr__(self, 'settings', capture_settings(self.settings))
-        speech_settings(self.settings, 'speech.transcribe')
+        if 'language' in self.settings:
+            language = self.settings['language']
+            if not isinstance(language, str) or not language.strip():
+                raise ProviderError('invalid_setting', "Setting 'language' has an invalid value.")
 
     @classmethod
     def from_selection(cls, selected: ResolvedModel, audio: PreparedAudio, *,
@@ -88,7 +91,6 @@ class SpeechSynthesis:
         if not isinstance(self.text, str) or not self.text.strip():
             raise ValueError('Speech synthesis requires nonempty text.')
         object.__setattr__(self, 'settings', capture_settings(self.settings))
-        speech_settings(self.settings, 'speech.speak')
 
     @classmethod
     def from_selection(cls, selected: ResolvedModel, text: str, *,

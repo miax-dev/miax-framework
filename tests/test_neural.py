@@ -9,8 +9,9 @@ from miax.core import Core
 from miax.neural.text.messages import Message, ToolCall, ToolSpec
 from miax.neural import (
     Capabilities, InferenceCancelled, InferenceDelta, InferenceSnapshot, NeuralEngine,
-    NeuralEngineModule, ObserverLagged, TextGeneration,
+    ObserverLagged, TextGeneration,
 )
+from miax.neural.module import NeuralEngineModule
 from miax.neural.providers.contracts import ModelConnection
 from miax.neural.errors import ProviderError
 

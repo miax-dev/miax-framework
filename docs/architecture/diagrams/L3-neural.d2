@@ -26,7 +26,8 @@ adapters: "Ollama / compatible /\nOpenRouter / native Gemini / local speech" {cl
 caller -> engine: "infer(captured operation)" {class: calls}
 caller -> recovery: "explicit opt-in, allowlist, attempt bound" {class: calls}
 recovery -> engine: "resolve + one independent infer per attempt" {class: calls}
-recovery -> budget: "optional authorize(captured operation)" {class: calls}
+caller -> recovery: "optional authorize callback for each captured attempt" {class: calls}
+caller -> budget: "optional authorization implementation" {class: calls}
 caller -> budget: "approval, quote evidence, private ledger" {class: calls}
 budget -> text: "guarded exact operation;\nsettle provider evidence even on failure/cancel" {class: calls}
 engine <-> handle: "retains until execution ends" {class: owns}

@@ -6,10 +6,11 @@ import unittest
 import httpx
 
 from miax.neural import (
-    Capabilities, EmbeddingVector, ModelCatalog, ModelReference, NeuralEngine,
-    ProviderModel, ProviderReceipt, RankedDocument, Reranking, SettingCapability,
-    TextEmbedding, TextGeneration,
+    Capabilities, ModelCatalog, ModelReference, NeuralEngine, ProviderModel,
+    ProviderReceipt, SettingCapability, TextGeneration,
 )
+from miax.neural.vectors.contracts import EmbeddingVector, RankedDocument
+from miax.neural.vectors.operations import Reranking, TextEmbedding
 from miax.neural.providers.contracts import ModelConnection
 from miax.neural.errors import ProviderError
 from miax.neural.providers.gemini import GeminiProvider
@@ -29,6 +30,38 @@ class VectorTests(unittest.IsolatedAsyncioTestCase):
 
     def connection(self, provider):
         return ModelConnection('c', 'Fixture', 'test', provider)
+
+    async def test_vector_operations_accept_declared_provider_settings_only(self):
+        received = []
+        vector, rank = EmbeddingVector(0, (1.0,)), RankedDocument(0, 0.9)
+
+        class Provider:
+            async def discover(self):
+                return ()
+
+            async def capabilities(self, model):
+                return Capabilities({'text.embed': 'supported', 'text.rerank': 'supported'},
+                                    {'task': SettingCapability('configurable')})
+
+            async def embed(self, inputs, *, model, settings):
+                received.append(settings)
+                yield vector
+
+            async def rerank(self, query, documents, *, model, settings):
+                received.append(settings)
+                yield rank
+
+        connection = self.connection(Provider())
+        for operation, inputs, expected in (
+            (TextEmbedding, (('text',),), vector),
+            (Reranking, ('query', ('text',)), rank),
+        ):
+            request = self.engine.infer(operation(connection, 'm', *inputs, settings={'task': 'search'}))
+            self.assertEqual(await request.result(), (expected,))
+            with self.assertRaises(ProviderError) as caught:
+                await self.engine.infer(operation(connection, 'm', *inputs, settings={'undeclared': True})).result()
+            self.assertEqual(caught.exception.code, 'setting_unknown')
+        self.assertEqual(received, [{'task': 'search'}] * 2)
 
     async def test_ollama_embedding_only_discovery_capture_and_local_guard(self):
         posts = []

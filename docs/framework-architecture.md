@@ -186,7 +186,9 @@ or speculative extension infrastructure merely to reorganize consumer code.
   permitted connections. Only transient failures before any output may advance;
   exact identity/input/requirements remain fixed and every attempt's handle,
   output and receipt remain accessible. It does not execute tools, enforce a
-  spending policy by default or enable itself automatically.
+  spending policy by default or enable itself automatically. Its optional
+  authorization hook accepts a caller-supplied guard for the captured operation;
+  recovery does not depend on spending.
   Caller-owned `SpendingLedger` and `BudgetedText` add explicit scoped paid
   grants, sourced quote/declared-quota checks and atomic reservations in a
   separate private SQLite store. Unknown accounting retains the bound; actual

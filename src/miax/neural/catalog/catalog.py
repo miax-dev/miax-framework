@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 import json
 from pathlib import Path
-import sqlite3
 from typing import Literal
 from uuid import uuid4
 
@@ -14,7 +13,7 @@ from miax.neural.errors import ProviderError
 from miax.neural.providers.capabilities import (
     Capabilities, ProviderModel, SettingCapability, SettingValue, capture_settings,
 )
-from miax.neural.catalog.matching import MatchAssessment, MatchContext, MatchEvidence, ModelMatch
+from miax.neural.catalog.match_records import MatchAssessment, MatchContext, MatchEvidence, ModelMatch
 
 type CatalogKind = Literal['family', 'model', 'variant']
 
@@ -107,6 +106,8 @@ class ModelCatalog:
     """One explicit SQLite file (or :memory:), no background discovery or sync."""
 
     def __init__(self, path: str | Path):
+        import sqlite3
+
         self.path = str(path)
         self._db = sqlite3.connect(self.path)
         self._db.row_factory = sqlite3.Row

@@ -8,9 +8,11 @@ import tempfile
 import unittest
 
 from miax.neural import (
-    Capabilities, CatalogEntry, MatchAssessment, MatchEvidence, ModelCatalog,
-    ModelMatcher, ModelReference, NeuralEngine, Offering, ProviderModel, ResolutionError,
+    Capabilities, CatalogEntry, ModelCatalog, ModelReference, NeuralEngine,
+    Offering, ProviderModel, ResolutionError,
 )
+from miax.neural.catalog.matching import ModelMatcher
+from miax.neural.catalog.match_records import MatchAssessment, MatchEvidence
 from miax.neural.providers.contracts import ModelConnection
 from miax.neural.errors import ProviderError
 from miax.neural.providers.capabilities import ProviderReceipt

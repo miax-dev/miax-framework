@@ -13,9 +13,10 @@ from typing import Literal
 from uuid import uuid4
 
 from miax.neural.text.messages import Message, ToolCall
-from miax.neural import InferenceReceipt, ReceiptUpdate, TextGeneration
 from miax.neural.errors import ProviderError
-from miax.neural.providers.capabilities import Cost, Usage
+from miax.neural.providers.capabilities import Cost, InferenceReceipt, Usage
+from miax.neural.request import ReceiptUpdate
+from miax.neural.text.generation import TextGeneration
 
 
 def _time(value: datetime) -> str:
@@ -311,6 +312,10 @@ class BudgetedText:
     ledger: SpendingLedger
     scope_id: str
     quote: SpendingQuote
+
+    @property
+    def operation(self) -> TextGeneration:
+        return self.quote.operation
 
     def initial_output(self) -> Message:
         return self.quote.operation.initial_output()

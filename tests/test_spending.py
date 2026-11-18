@@ -215,7 +215,7 @@ class SpendingTests(unittest.IsolatedAsyncioTestCase):
             )) as events:
                 async for _ in events:
                     pass
-        self.assertEqual(changed.exception.code, 'spending_target_mismatch')
+        self.assertEqual(changed.exception.code, 'authorization_target_mismatch')
         self.assertEqual(self.calls, [])
 
     async def test_cancellation_keeps_unknown_charges_reserved_instead_of_assuming_a_refund(self):
