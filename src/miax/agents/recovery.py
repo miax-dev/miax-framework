@@ -1,6 +1,6 @@
 """Caller-owned text recovery; individual Neural requests still execute once."""
 
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 
@@ -11,6 +11,7 @@ from ..neural import (
 )
 from ..providers.errors import ProviderError
 from ..providers.inference import SettingValue, capture_settings
+from .spending import BudgetedText
 
 _TRANSIENT_FAILURES = frozenset({'provider_unavailable', 'provider_timeout', 'provider_busy'})
 
@@ -64,7 +65,8 @@ class TextRecovery:
 
     def run(self, neural: NeuralEngine, reference: ModelReference, messages: Sequence[Message], *,
             tools: Sequence[ToolSpec] = (), settings: Mapping[str, SettingValue] | None = None,
-            stream: bool = True) -> AsyncIterator[RecoveryEvent]:
+            stream: bool = True,
+            authorize: Callable[[TextGeneration], BudgetedText] | None = None) -> AsyncIterator[RecoveryEvent]:
         if not reference.providers:
             raise ValueError('Recovery requires an explicit ordered list of allowed provider connections.')
         captured_messages, captured_tools = deepcopy(tuple(messages)), deepcopy(tuple(tools))
@@ -84,8 +86,15 @@ class TextRecovery:
                         anchor_model, anchor_variant = selected.model, selected.variant
                     elif selected.variant != anchor_variant or selected.model != anchor_model:
                         raise ProviderError('identity_changed', 'The selected model or variant changed during recovery.')
-                    request = neural.infer(TextGeneration.from_selection(
-                        selected, captured_messages, tools=captured_tools, settings=captured_settings, stream=stream))
+                    operation = TextGeneration.from_selection(
+                        selected, captured_messages, tools=captured_tools, settings=captured_settings, stream=stream)
+                    if authorize is None:
+                        request = neural.infer(operation)
+                    else:
+                        budgeted = authorize(operation)
+                        if budgeted.quote.operation != operation:
+                            raise ProviderError('spending_target_mismatch', 'Authorization changed the captured inference operation.')
+                        request = neural.infer(budgeted)
                 except ProviderError as error:
                     if attempts:
                         raise RecoveryError(error, attempts) from None

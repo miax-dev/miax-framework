@@ -68,6 +68,7 @@ Each diagram has its own legend.
   [supervised runtime](rendered/state-supervised-runtime.svg)
 - [Assistant state (SQLite)](rendered/data-assistant-state.svg)
 - [Neural catalog (SQLite)](rendered/data-neural-catalog.svg)
+- [Scoped spending ledger (SQLite)](rendered/data-spending-ledger.svg)
 - [Exact Neural selection](rendered/flow-neural-selection.svg)
 
 Model matching proposals and their caller-approved, reversible model-only
@@ -93,7 +94,9 @@ conversation transport callers still own their own tool-offering decisions.
 - Task agents, sub-agents, parallel tasks, persistent agents, progress messages.
 - Daemon and event infrastructure.
 - Provider connection health states; model-choice routing; non-text modalities.
-- Automated model research and budget policy. Bounded opt-in exact-variant
+- Automated model research, model-choice policy and approval UI. Caller-owned
+  scoped grants/reservations are implemented, not a remote billing guarantee.
+  Bounded opt-in exact-variant
   recovery is implemented separately from the single-execution engine.
   Uncertain identity
   proposals are implemented; approval remains an explicit caller decision.
