@@ -17,6 +17,15 @@ foundation section.
 Keep assistant-specific instructions, environment configuration, runtime assembly,
 and interface applications in the consuming repository.
 
+Core and the supervisor must remain usable with defaults and customizable
+through language-appropriate extension mechanisms. See the architecture's
+[extension direction](docs/framework-architecture.md#extension-direction).
+Startup ordering is not runtime replacement: rebinding, handover, and specialized
+management remain separate design work. Product importance must not be used by
+itself to infer reload safety or lifecycle policy. The architecture preserves
+those open questions without requiring their implementation during a structural
+refactor.
+
 Python components require Python 3.12+. MIAX may use different languages for
 independently composed components when they meet through language-neutral
 contracts; the optional Rust supervisor protocol defines a JSON wire contract.
