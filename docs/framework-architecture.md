@@ -86,7 +86,11 @@ third controller alongside Core and the supervisor.
 
 The current Core has a public Python class and fixed module composition. The
 Rust supervisor provides a library, composable controller traits, and a default
-binary. These facts do not imply that every desired customization point or
+binary. `service::run` uses the default controller composition;
+`service::run_with_controller(path, &factory)` accepts a host's `ControllerFactory`.
+The factory receives the running `RuntimeManager` and optional `PackageService`
+and returns an `Arc<dyn RuntimeController>`. Shared service mechanisms and
+launcher decoration remain in the runner. These hooks do not imply every desired customization point or
 dynamic lifecycle is already implemented.
 
 ### Deferred dynamic-operation considerations

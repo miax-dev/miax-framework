@@ -36,6 +36,9 @@ request IDs. The `miax-supervisor` binary under `supervisor/supervisor` runs an
 application-configured runtime with readiness checks, graceful stop, crash
 recovery, rotating logs and incident bundles; see
 [the supervisor service](docs/supervisor.md).
+The same service assembly is available as `miax_supervisor::service::run`;
+hosts can supply a `ControllerFactory` to `run_with_controller` without copying
+the service lifecycle or replacing the framework's default executable.
 `supervisor/packages` provides signed package catalogs, verified
 HTTPS downloads, staged installation with atomic activation, rollback and crash
 recovery, an installed-package inventory, and dependency/update planning; its

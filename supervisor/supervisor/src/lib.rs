@@ -13,5 +13,6 @@ mod package_operations;
 pub mod packages;
 pub mod readiness;
 pub mod runtime;
+pub mod service;
 pub mod state;
 pub mod time;

@@ -20,6 +20,12 @@ and interface applications in the consuming repository.
 Core and the supervisor must remain usable with defaults and customizable
 through language-appropriate extension mechanisms. See the architecture's
 [extension direction](docs/framework-architecture.md#extension-direction).
+The Rust library exposes `service::run` for default service assembly and
+`service::run_with_controller` plus `ControllerFactory` for host composition.
+The host supplies an `Arc<dyn RuntimeController>` backed by the supplied runtime
+and optional package service; launcher status decoration, authorization and
+service cleanup remain in the common runner. The default binary uses the same
+runner with `DefaultControllerFactory`.
 Startup ordering is not runtime replacement: rebinding, handover, and specialized
 management remain separate design work. Product importance must not be used by
 itself to infer reload safety or lifecycle policy. The architecture preserves
