@@ -277,6 +277,35 @@ direction: down
   "-_task_finished(task)": "None"
   "-async _run(operation)": "None"
 }
+"miax.neural.speech": "miax.neural.speech" {class: boundary; link: "../../../src/miax/neural/speech.py"}
+"miax.neural.speech"."SpeechTranscription": {
+  shape: class
+  link: "../../../src/miax/neural/speech.py#L21"
+  "+connection": "ModelConnection"
+  "+model": "str"
+  "+audio": "PreparedAudio"
+  "+settings": "Mapping[str, SettingValue]"
+  "+selection": "InferenceReceipt | None"
+  "+__post_init__()": " "
+  "+from_selection(selected, audio, settings)": "'SpeechTranscription'"
+  "+initial_output()": "Transcript | None"
+  "+accumulate(output, delta)": "Transcript"
+  "+async run()": "AsyncGenerator[Transcript | ReceiptUpdate, None]"
+}
+"miax.neural.speech"."SpeechSynthesis": {
+  shape: class
+  link: "../../../src/miax/neural/speech.py#L80"
+  "+connection": "ModelConnection"
+  "+model": "str"
+  "+text": "str"
+  "+settings": "Mapping[str, SettingValue]"
+  "+selection": "InferenceReceipt | None"
+  "+__post_init__()": " "
+  "+from_selection(selected, text, settings)": "'SpeechSynthesis'"
+  "+initial_output()": "AudioClip | None"
+  "+accumulate(output, delta)": "AudioClip"
+  "+async run()": "AsyncGenerator[AudioClip | ReceiptUpdate, None]"
+}
 "miax.neural.text": "miax.neural.text" {class: boundary; link: "../../../src/miax/neural/text.py"}
 "miax.neural.text"."(module)": {
   shape: class

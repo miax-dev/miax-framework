@@ -81,6 +81,17 @@ Metadata discovery is independent of chat generation, so a non-chat provider
 need not implement fake chat methods. No new named hosted provider, memory/tool
 engine, automatic model choice or non-text budget/recovery workflow is implied.
 
+`SpeechTranscription` (`speech.transcribe`) and `SpeechSynthesis` (`speech.speak`)
+adapt the existing independent speech contracts to those same handles.
+`LocalTranscriptionProvider` and `LocalSynthesisProvider` expose explicit
+host-configured workers/profiles through metadata-only discovery. Transcription
+takes captured `PreparedAudio`; synthesis returns an `AudioClip`. Complete
+immutable results, fixed language/profile settings, safe failures, cancellation
+cleanup and evidence are implemented. They do not claim streaming, infer
+weight identity, store audio in the catalog or take over resource installation,
+device access, playback or live voice coordination. The host stops the engine
+before closing shared speech resources; standalone speech APIs remain usable.
+
 The host can supply a `ModelCatalog` at an explicit SQLite path. Families,
 models, variants and offerings have stable locally generated, externally
 editable IDs and namespaced aliases. Discovery is explicit, metadata-only,
@@ -160,7 +171,8 @@ and live conversation remains a later feature. `miax.audio` now provides portabl
 audio preparation; `miax.speech` provides transcription with an owned local
 Whisper worker. Independent synthesis uses `Synthesizer`/`VoiceProfile` and a cancellable local
 Piper adapter returning portable WAV audio. Hosts install resources explicitly;
-interfaces own playback. Live voice remains planned. Discuss and agree proposed boundary or terminology changes
+interfaces own playback. Optional Neural operations adapt these contracts without
+moving their ownership into the inference engine. Live voice remains planned. Discuss and agree proposed boundary or terminology changes
 before replacing them; update the architecture record with an agreed replacement.
 
 

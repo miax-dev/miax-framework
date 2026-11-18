@@ -102,6 +102,73 @@ installs resources and handles transport; interfaces own playback. No browser,
 chat model, paid service or automatic downloads are required. Model loading is
 per utterance; live coordination remains future work.
 
+### Neural Engine speech operations
+
+`SpeechTranscription` (`speech.transcribe`) and `SpeechSynthesis` (`speech.speak`)
+use the same request handles, exact selection, observers and cancellation as
+text and vector operations. They adapt, rather than replace, the independent
+speech contracts above. Given host-configured `transcriber`, `synthesizer`,
+`profile` and `prepared_audio`:
+
+```python
+from miax.neural import NeuralEngine, SpeechTranscription, SpeechSynthesis
+from miax.providers import ModelConnection
+from miax.providers.speech import LocalTranscriptionProvider, LocalSynthesisProvider
+
+dictation = ModelConnection("dictation", "Local dictation", "local-speech",
+    LocalTranscriptionProvider({"installed-recognizer": transcriber}))
+read_aloud = ModelConnection("read-aloud", "Local read-aloud", "local-speech",
+    LocalSynthesisProvider(synthesizer, {"selected-voice-model": profile}))
+engine = NeuralEngine({dictation.id: dictation, read_aloud.id: read_aloud})
+try:
+    transcript = await engine.infer(SpeechTranscription(
+        dictation, "installed-recognizer", prepared_audio,
+        settings={"language": "en"},
+    )).result()
+    clip = await engine.infer(SpeechSynthesis(
+        read_aloud, "selected-voice-model", "Text selected for read-aloud",
+        settings={"voice": profile.id},
+    )).result()
+finally:
+    await engine.aclose()
+    await transcriber.close()
+    await synthesizer.close()
+```
+
+Transcription captures nonempty prepared mono PCM16 audio and its processing
+evidence, not a microphone or encoded recording. Synthesis captures text and
+returns an `AudioClip`; it neither plays audio nor invokes an assistant.
+Outputs are `None` until a complete immutable `Transcript` or `AudioClip` arrives.
+An empty transcript is valid for silence; missing, duplicate, malformed or
+wrong-language final results fail explicitly. A terminal failure/cancellation
+can retain an already produced result; check status rather than assuming output
+alone implies success.
+
+The local providers snapshot their model-resource/profile mappings. Discovery
+only inspects configured availability, never loads/downloads models or starts a
+worker. Their provider-model IDs identify explicit host configurations, not
+attested weights; resource paths are not catalog or receipt fields. Use an exact
+discovered offering with `engine.resolve(..., operation="speech.transcribe")`
+or `"speech.speak"` and the corresponding operation's `from_selection()` when
+using a catalog. The host must not reconfigure a shared worker in flight.
+
+Local transcription has a fixed configured language (English by default,
+matching the current Whisper adapter). Local synthesis fixes `voice`,
+`speaker_id` and `length_scale` to each selected `VoiceProfile`; a conflicting
+request fails instead of changing profile or silently ignoring controls.
+Multiple profiles can share one synthesizer. Receipts retain fixed settings and
+the transcriber's reported model; synthesis model attestation, token accounting
+and monetary cost stay unknown when not reported, not invented as zero.
+
+These backends return complete results and explicitly report streaming
+unsupported: request events do not imply incremental transcription or chunked
+speech. Cancellation reaches the existing owned-worker/process cleanup;
+finishing one request does not close shared speech resources. The host shuts
+down the engine before closing its transcribers/synthesizers. No hosted speech
+service, capture/playback layer, live Voice Interaction Engine, Tool Engine,
+automatic retry or product wiring is added. Text-specific spending/recovery
+wrappers are not silently generalized to speech.
+
 ## Standalone development
 
 Requires Python 3.12+. From this repository:

@@ -17,6 +17,8 @@ from .request import (
 )
 from .text import TextGeneration
 from .vectors import TextEmbedding, Reranking
+from .speech import SpeechTranscription, SpeechSynthesis
+from ..providers.speech import TranscriptionProvider, SynthesisProvider
 from ..providers.vectors import EmbeddingVector, RankedDocument, EmbeddingProvider, RerankingProvider
 from .matching import (
     MatchAssessment, MatchContext, MatchEvidence, MatchState, MatchVerdict, ModelMatch, ModelMatcher,
@@ -35,4 +37,5 @@ __all__ = [
     'ModelMatch', 'ModelMatcher',
     'TextEmbedding', 'Reranking', 'EmbeddingVector', 'RankedDocument', 'EmbeddingProvider', 'RerankingProvider',
     'DiscoveryProvider',
+    'SpeechTranscription', 'SpeechSynthesis', 'TranscriptionProvider', 'SynthesisProvider',
 ]

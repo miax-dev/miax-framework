@@ -279,6 +279,51 @@ direction: down
   "-_vector_payload(model, settings, operation)": "dict"
   "-_receipt(body, previous)": "ProviderReceipt"
 }
+"miax.providers.speech": "miax.providers.speech" {class: boundary; link: "../../../src/miax/providers/speech.py"}
+"miax.providers.speech"."(module)": {
+  shape: class
+  class: module-members
+  label: "speech (module level)"
+  "+supports_transcription(provider)": "TypeGuard[TranscriptionProvider]"
+  "+supports_synthesis(provider)": "TypeGuard[SynthesisProvider]"
+  "+speech_settings(settings, operation)": "None"
+  "+checked_transcript(value, language)": "Transcript"
+  "+checked_audio(value)": "AudioClip"
+  "-_fixed_receipt(capabilities, model)": "ProviderReceipt"
+  "-_resources(resources)": "Mapping[str, Resource]"
+}
+"miax.providers.speech"."TranscriptionProvider": {
+  shape: class
+  link: "../../../src/miax/providers/speech.py#L21"
+  "+transcribe(audio, model, settings)": "AsyncIterator[Transcript | ProviderReceipt]"
+}
+"miax.providers.speech"."SynthesisProvider": {
+  shape: class
+  link: "../../../src/miax/providers/speech.py#L26"
+  "+synthesize(text, model, settings)": "AsyncIterator[AudioClip | ProviderReceipt]"
+}
+"miax.providers.speech"."LocalTranscriptionProvider": {
+  shape: class
+  link: "../../../src/miax/providers/speech.py#L82"
+  "+transcribers": "Mapping[str, Transcriber]"
+  "+language": "str"
+  "+__post_init__()": " "
+  "+async list_models()": "Sequence[ModelInfo]"
+  "+async discover()": "Sequence[ProviderModel]"
+  "+async capabilities(model)": "Capabilities"
+  "+async transcribe(audio, model, settings)": "AsyncIterator[Transcript | ProviderReceipt]"
+}
+"miax.providers.speech"."LocalSynthesisProvider": {
+  shape: class
+  link: "../../../src/miax/providers/speech.py#L121"
+  "+synthesizer": "Synthesizer"
+  "+profiles": "Mapping[str, VoiceProfile]"
+  "+__post_init__()": " "
+  "+async list_models()": "Sequence[ModelInfo]"
+  "+async discover()": "Sequence[ProviderModel]"
+  "+async capabilities(model)": "Capabilities"
+  "+async synthesize(text, model, settings)": "AsyncIterator[AudioClip | ProviderReceipt]"
+}
 "miax.providers.vectors": "miax.providers.vectors" {class: boundary; link: "../../../src/miax/providers/vectors.py"}
 "miax.providers.vectors"."(module)": {
   shape: class
@@ -345,8 +390,12 @@ direction: down
 "miax.providers.vectors"."RerankingProvider" -> external."Protocol" {class: inherits}
 "miax.providers.base"."StreamingProvider" -> "miax.providers.base"."ModelProvider" {class: inherits}
 "miax.providers.base"."StreamingProvider" -> external."Protocol" {class: inherits}
+"miax.providers.speech"."SynthesisProvider" -> "miax.providers.inference"."DiscoveryProvider" {class: inherits}
+"miax.providers.speech"."SynthesisProvider" -> external."Protocol" {class: inherits}
 "miax.providers.base"."ToolCallingProvider" -> "miax.providers.base"."ModelProvider" {class: inherits}
 "miax.providers.base"."ToolCallingProvider" -> external."Protocol" {class: inherits}
+"miax.providers.speech"."TranscriptionProvider" -> "miax.providers.inference"."DiscoveryProvider" {class: inherits}
+"miax.providers.speech"."TranscriptionProvider" -> external."Protocol" {class: inherits}
 "miax.providers.inference"."Capabilities" <-> "miax.providers.inference"."SettingCapability": "settings" {class: has}
 "miax.providers.gemini"."GeminiProvider" <-> "miax.providers.inference"."Capabilities": "model_capabilities" {class: has}
 "miax.providers.inference"."InferenceReceipt" <-> "miax.providers.inference"."ProviderReceipt": "provider" {class: has}

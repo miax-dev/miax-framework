@@ -7,7 +7,7 @@ identity: "Resolve exact offering / variant\nor uniquely known original in an ap
 eligible: "Check allowed connections, availability,\noperation, features, settings and required properties" {class: component}
 preflight: "Metadata-only provider preflight\nNo generation, paid retry or model substitution" {class: component}
 selected: "ResolvedModel\ncaptured connection + exact identity + rejection notes" {class: component}
-submit: "infer(operation.from_selection(...))\nText, embeddings or native reranking\nOne independent request" {class: component; link: ./state-inference-request.svg}
+submit: "infer(operation.from_selection(...))\nText, vectors, reranking or speech\nOne independent request" {class: component; link: ./state-inference-request.svg}
 failure: "ResolutionError\nreference, failed criteria, per-offering safe reasons" {class: component}
 reference -> identity {class: calls}
 identity -> eligible: "identity established" {class: calls}

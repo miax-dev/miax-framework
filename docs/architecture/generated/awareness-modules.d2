@@ -31,6 +31,7 @@ direction: right
 "miax.neural"."miax.neural.module": "miax.neural.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/neural/module.py"}
 "miax.neural"."miax.neural.operation": "miax.neural.operation" {class: component; tooltip: "operation.py"; link: "../../../src/miax/neural/operation.py"}
 "miax.neural"."miax.neural.request": "miax.neural.request" {class: component; tooltip: "request.py"; link: "../../../src/miax/neural/request.py"}
+"miax.neural"."miax.neural.speech": "miax.neural.speech" {class: component; tooltip: "speech.py"; link: "../../../src/miax/neural/speech.py"}
 "miax.neural"."miax.neural.text": "miax.neural.text" {class: component; tooltip: "text.py"; link: "../../../src/miax/neural/text.py"}
 "miax.neural"."miax.neural.vectors": "miax.neural.vectors" {class: component; tooltip: "vectors.py"; link: "../../../src/miax/neural/vectors.py"}
 "miax.providers": "miax.providers" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/providers/__init__.py"}
@@ -42,6 +43,7 @@ direction: right
 "miax.providers"."miax.providers.ollama": "miax.providers.ollama" {class: component; tooltip: "ollama.py"; link: "../../../src/miax/providers/ollama.py"}
 "miax.providers"."miax.providers.openai_compatible": "miax.providers.openai_compatible" {class: component; tooltip: "openai_compatible.py"; link: "../../../src/miax/providers/openai_compatible.py"}
 "miax.providers"."miax.providers.openrouter": "miax.providers.openrouter" {class: component; tooltip: "openrouter.py"; link: "../../../src/miax/providers/openrouter.py"}
+"miax.providers"."miax.providers.speech": "miax.providers.speech" {class: component; tooltip: "speech.py"; link: "../../../src/miax/providers/speech.py"}
 "miax.providers"."miax.providers.vectors": "miax.providers.vectors" {class: component; tooltip: "vectors.py"; link: "../../../src/miax/providers/vectors.py"}
 "miax.providers"."miax.providers.wire": "miax.providers.wire" {class: component; tooltip: "wire.py"; link: "../../../src/miax/providers/wire.py"}
 "miax.recording": "miax.recording" {class: component; tooltip: "recording.py"; link: "../../../src/miax/recording.py"}
@@ -128,9 +130,11 @@ direction: right
 "miax.neural" -> "miax.neural"."miax.neural.matching" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.module" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.request" {class: knows}
+"miax.neural" -> "miax.neural"."miax.neural.speech" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.text" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.vectors" {class: knows}
 "miax.neural" -> "miax.providers"."miax.providers.inference" {class: knows}
+"miax.neural" -> "miax.providers"."miax.providers.speech" {class: knows}
 "miax.neural" -> "miax.providers"."miax.providers.vectors" {class: knows}
 "miax.neural"."miax.neural.catalog" -> "miax.neural"."miax.neural.matching" {class: knows}
 "miax.neural"."miax.neural.catalog" -> "miax.providers"."miax.providers.base" {class: knows}
@@ -154,6 +158,15 @@ direction: right
 "miax.neural"."miax.neural.operation" -> "miax.providers"."miax.providers.inference" {class: knows}
 "miax.neural"."miax.neural.request" -> "miax.providers"."miax.providers.errors" {class: knows}
 "miax.neural"."miax.neural.request" -> "miax.providers"."miax.providers.inference" {class: knows}
+"miax.neural"."miax.neural.speech" -> "miax.audio" {class: knows}
+"miax.neural"."miax.neural.speech" -> "miax.neural"."miax.neural.catalog" {class: knows}
+"miax.neural"."miax.neural.speech" -> "miax.neural"."miax.neural.operation" {class: knows}
+"miax.neural"."miax.neural.speech" -> "miax.neural"."miax.neural.request" {class: knows}
+"miax.neural"."miax.neural.speech" -> "miax.providers"."miax.providers.base" {class: knows}
+"miax.neural"."miax.neural.speech" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.neural"."miax.neural.speech" -> "miax.providers"."miax.providers.inference" {class: knows}
+"miax.neural"."miax.neural.speech" -> "miax.providers"."miax.providers.speech" {class: knows}
+"miax.neural"."miax.neural.speech" -> "miax.speech"."miax.speech.transcription" {class: knows}
 "miax.neural"."miax.neural.text" -> "miax.messages" {class: knows}
 "miax.neural"."miax.neural.text" -> "miax.neural"."miax.neural.catalog" {class: knows}
 "miax.neural"."miax.neural.text" -> "miax.neural"."miax.neural.operation" {class: knows}
@@ -200,6 +213,13 @@ direction: right
 "miax.providers"."miax.providers.openrouter" -> "miax.providers"."miax.providers.errors" {class: knows}
 "miax.providers"."miax.providers.openrouter" -> "miax.providers"."miax.providers.inference" {class: knows}
 "miax.providers"."miax.providers.openrouter" -> "miax.providers"."miax.providers.openai_compatible" {class: knows}
+"miax.providers"."miax.providers.speech" -> "miax.audio" {class: knows}
+"miax.providers"."miax.providers.speech" -> "miax.models" {class: knows}
+"miax.providers"."miax.providers.speech" -> "miax.providers"."miax.providers.base" {class: knows}
+"miax.providers"."miax.providers.speech" -> "miax.providers"."miax.providers.errors" {class: knows}
+"miax.providers"."miax.providers.speech" -> "miax.providers"."miax.providers.inference" {class: knows}
+"miax.providers"."miax.providers.speech" -> "miax.speech"."miax.speech.synthesis" {class: knows}
+"miax.providers"."miax.providers.speech" -> "miax.speech"."miax.speech.transcription" {class: knows}
 "miax.providers"."miax.providers.vectors" -> "miax.providers"."miax.providers.base" {class: knows}
 "miax.providers"."miax.providers.vectors" -> "miax.providers"."miax.providers.errors" {class: knows}
 "miax.providers"."miax.providers.vectors" -> "miax.providers"."miax.providers.inference" {class: knows}
