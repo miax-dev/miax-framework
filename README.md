@@ -451,9 +451,84 @@ the terminal provider/resolution error, including structured selection details.
 An initial preflight failure still raises its normal selection error without
 claiming a generation attempt occurred.
 
-This mechanism does not execute tools, research alternatives, infer that an
-offering is free, enforce budgets/quotas or obtain spending approval. The caller
-must authorize the permitted connections and repeated attempts, which can incur
+By itself this mechanism does not execute tools, research alternatives, infer
+that an offering is free, enforce budgets/quotas or obtain spending approval.
+Its optional `authorize(operation)` callback can wrap every captured attempt
+in `BudgetedText`; changing the captured operation is rejected. The caller must
+authorize the permitted connections and repeated attempts, which can incur
 charges even when earlier attempts returned no output. Unknown accounting stays
 unknown in every attempt's receipt. `ToolAgent`, `AssistantRuntime` and Roscoe
 do not enable this workflow automatically.
+
+## Scoped spending authorization
+
+`miax.agents.SpendingLedger` provides opt-in policy mechanisms in a separate,
+explicit SQLite file in a host-owned private directory. It does not collect
+user approval or choose models. The host calls `approve(scope_id, offering_id,
+amount=..., currency=..., expires_at=...)` only after approval for that exact
+model/connection offering within a bounded task/session. Reapproving a cap never
+resets existing charges or reservations; revocation blocks new paid reservations
+without pretending outstanding remote work was refunded.
+
+```python
+from miax.agents import BudgetedText, SpendingLedger, SpendingQuote
+
+with SpendingLedger(data_directory / "spending.sqlite") as ledger:
+    # The application has collected this scoped approval.
+    ledger.approve(scope_id, selected.offering.id, amount=approved_amount,
+                   currency=approved_currency, expires_at=approval_expires_at)
+    operation = TextGeneration.from_selection(selected, messages, settings=settings)
+    quote = SpendingQuote(operation, verified_upper_bound, price_source, price_basis,
+                          observed_at, quote_expires_at)
+    decision = ledger.evaluate(scope_id, quote)  # preview, not a reservation
+    request = engine.infer(BudgetedText(ledger, scope_id, quote))
+    try:
+        answer = await request.result()
+    finally:
+        await request.aclose()  # close all active requests before closing ledger
+    accounting = ledger.get(quote.id)
+```
+
+`verified_upper_bound` is a `Cost` covering **all** potential charges for the
+captured operation, including its input, output limits and requested features.
+The host supplies sourced, dated, expiring pricing evidence and its basis; this
+library does not invent token prices or derive a bound from incomplete facts.
+If a credible bound or currency/unit is unknown, `evaluate` explains the denial
+and guarded inference fails before contacting the provider. A verified zero
+upper bound requires no paid grant. A model name such as `:free` is not evidence
+of zero price. Hosts can evaluate dynamically discovered offerings; no ordered
+model ranking/list or different-model fallback is built into this mechanism.
+
+Reservations and quota debits commit together under a SQLite write lock, so
+concurrent requests/processes sharing this file cannot reserve beyond the
+approved cap. Monetary comparisons are exact, without binary floats or Decimal
+context rounding. Each quote authorizes at most one attempt. `BudgetedText`
+preserves normal independent request handles, output, cancellation and receipts.
+Use recovery's `authorize` callback to quote/guard each retry separately; a
+denied paid target cannot reach generation.
+
+Known same-unit actual cost replaces the held upper bound. Unknown accounting,
+including on failure/cancellation, remains unknown and keeps the reservation
+until `settle()` receives known accounting; it is never treated as zero/refund.
+`reservations(scope_id)` and `get()` expose obligations after reopening.
+Actual cost above the quote or a currency discrepancy is recorded, makes the
+request fail explicitly and blocks further scoped attempts. `review_overrun()`
+acknowledges a known same-unit discrepancy without refunding charges or enlarging
+approval. Unknown currency conversion is never guessed. Remote providers may
+violate a quote: this is an admission/accounting mechanism, not a guarantee of
+an external bill or a way to undo already incurred charges.
+
+For known request-count quotas, `set_quota()` requires a sourced current
+remaining allowance and expiry. Quotes declare applicable `quota_ids`, which
+may be shared across offerings/connections. Missing/expired/exhausted declared
+quotas deny submission. Active-window refreshes can tighten but never refund
+locally admitted requests; a new window needs a new observation. No provider
+limits are hard-coded, no token quota is inferred from request counts, and
+undeclared limits or activity outside this ledger cannot be enforced. Hosts
+own accurate quota metadata and source refresh.
+
+Calling `infer(TextGeneration(...))` directly does not activate this policy.
+The host must use the guard for workflows governed by its grants; engine,
+provider, assistant and Roscoe defaults are unchanged. Model research,
+shortlisting and the choice of which permitted model best fits a task remain
+separate work.

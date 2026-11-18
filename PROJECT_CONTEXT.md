@@ -85,7 +85,7 @@ Unspecified provider means any configured eligible offering. Unknown capability,
 setting or required property is not evidence of compatibility. Authentication,
 rate-limit and malformed-response errors surface without trying another
 connection. There is no post-submission retry or fallback; agents own recovery.
-The framework implements inference, not model tradeoff policy, spending policy,
+The engine implements inference, not model tradeoff policy, spending policy,
 continuous health monitoring or catalog synchronization.
 
 The separate caller-owned `miax.agents.TextRecovery` now implements explicit
@@ -98,6 +98,19 @@ rate limits and malformed responses are terminal. Each attempt retains its
 normal request handle and receipt. The caller owns the workflow, authorization
 and budget policy; this does not add retries to `infer`, providers, ToolAgent,
 AssistantRuntime or Roscoe.
+
+Caller-owned spending mechanisms live in `miax.agents.spending`, not the
+engine or model catalog. `SpendingLedger` stores explicit bounded task/session
+grants per exact offering, sourced expiring per-operation quotes, atomic cost
+reservations and declared request-count quotas in a separate private host-selected
+SQLite file. Known-zero bounds need no paid grant; unknown price/unit is not
+free. `BudgetedText` guards one quoted operation without changing request-handle
+semantics; TextRecovery can opt in per attempt through its `authorize` callback.
+Unknown accounting holds the bound, known actual cost reconciles it, and quote
+violations retain actual evidence and block further scoped calls pending review.
+The host collects approval, supplies credible bounds/quota metadata and owns
+model-choice policy. No global paid-service permission, remote billing guarantee,
+automatic free-model substitution or Roscoe product integration is implied.
 
 Inference-assisted model matching is explicit and caller-reviewed.
 `ModelMatcher` uses a caller-selected inference target and supplied dated

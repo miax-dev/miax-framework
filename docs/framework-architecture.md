@@ -115,7 +115,13 @@ built in, even if only some assistants use it.
   permitted connections. Only transient failures before any output may advance;
   exact identity/input/requirements remain fixed and every attempt's handle,
   output and receipt remain accessible. It does not execute tools, enforce a
-  spending policy or enable itself in the assistant/tool loop.
+  spending policy by default or enable itself in the assistant/tool loop.
+  Caller-owned `SpendingLedger` and `BudgetedText` add explicit scoped paid
+  grants, sourced quote/declared-quota checks and atomic reservations in a
+  separate private SQLite store. Unknown accounting retains the bound; actual
+  overruns are recorded and block further admission. Recovery can opt in per
+  attempt. The host collects approval and supplies pricing/quota facts; these
+  mechanisms neither choose substitute models nor guarantee a provider's bill.
 - The assistant runtime (`miax.assistant/1`) captures a connection and uses an
   agent with an injected or standalone Neural Engine; an application module
   provides it to its interfaces. Each tool-agent round owns one request and
