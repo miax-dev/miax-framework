@@ -8,7 +8,7 @@ from types import MappingProxyType
 from typing import Literal, Protocol, TypeGuard
 
 from ..messages import Message, ToolCall, ToolSpec
-from .base import ChatProvider
+from .base import ModelProvider
 from .errors import ProviderError
 
 type Support = Literal['supported', 'unsupported', 'unknown']
@@ -138,15 +138,22 @@ class InferenceReceipt:
 type GenerationEvent = str | ToolCall | ProviderReceipt
 
 
-class InferenceProvider(ChatProvider, Protocol):
+class DiscoveryProvider(ModelProvider, Protocol):
     async def discover(self) -> Sequence[ProviderModel]: ...
     async def capabilities(self, model: str) -> Capabilities: ...
+
+
+class InferenceProvider(DiscoveryProvider, Protocol):
     def generate(self, messages: Sequence[Message], *, model: str, tools: Sequence[ToolSpec] = (),
                  settings: Mapping[str, SettingValue], stream: bool = True) -> AsyncIterator[GenerationEvent]: ...
 
 
-def supports_inference(provider: ChatProvider) -> TypeGuard[InferenceProvider]:
-    return all(callable(getattr(provider, name, None)) for name in ('discover', 'capabilities', 'generate'))
+def supports_discovery(provider: ModelProvider) -> TypeGuard[DiscoveryProvider]:
+    return all(callable(getattr(provider, name, None)) for name in ('discover', 'capabilities'))
+
+
+def supports_inference(provider: ModelProvider) -> TypeGuard[InferenceProvider]:
+    return supports_discovery(provider) and callable(getattr(provider, 'generate', None))
 
 
 def token_count(value) -> int | None:

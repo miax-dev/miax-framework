@@ -7,16 +7,17 @@ from dataclasses import dataclass, field, replace
 from typing import TypeGuard
 
 from ..messages import Message, ToolCall, ToolSpec
-from ..providers.base import ChatProvider, ModelConnection, ToolCallingProvider
+from ..providers.base import ModelConnection, ModelProvider, ToolCallingProvider, supports_completion, supports_streaming
 from ..providers.errors import ProviderError
 from ..providers.inference import (
     AppliedSetting, InferenceReceipt, ProviderReceipt, SettingValue, capture_settings, supports_inference,
 )
 from .request import ReceiptUpdate
 from .catalog import ResolvedModel
+from .operation import selection_receipt
 
 
-def supports_tool_calls(provider: ChatProvider) -> TypeGuard[ToolCallingProvider]:
+def supports_tool_calls(provider: ModelProvider) -> TypeGuard[ToolCallingProvider]:
     """Adapter support only; the adapter must check model-level capabilities."""
     return callable(getattr(provider, 'complete_turn', None)) and callable(getattr(provider, 'stream_turn', None))
 
@@ -44,13 +45,7 @@ class TextGeneration:
                        tools: Sequence[ToolSpec] = (), stream: bool = True,
                        settings: Mapping[str, SettingValue] | None = None) -> 'TextGeneration':
         return cls(selected.connection, selected.offering.provider_model, messages, tools, stream, settings or {},
-                   InferenceReceipt(
-                       selected.connection.id, selected.connection.kind, selected.offering.provider_model,
-                       selected.offering.id, selected.model.id, selected.variant.id,
-                       requested_reference=selected.reference.id, allowed_providers=selected.reference.providers,
-                       selection_notes=tuple(f'{item.connection_id}: {item.criterion}: {item.reason}'
-                                             for item in selected.rejections),
-                       requirements=tuple(selected.reference.requirements.items())))
+                   selection_receipt(selected))
 
     def accumulate(self, output: Message, delta: str | ToolCall) -> Message:
         if isinstance(delta, ToolCall):
@@ -103,6 +98,8 @@ class TextGeneration:
             if self.tools and supports_tool_calls(provider):
                 reply = await provider.complete_turn(self.messages, model=self.model, tools=self.tools)
             else:
+                if not supports_completion(provider):
+                    raise ProviderError('capability_unsupported', 'This connection does not support complete text generation.')
                 reply = Message('assistant', await provider.complete(self.messages, model=self.model))
             if not isinstance(reply, Message) or reply.role != 'assistant' or not isinstance(reply.content, str):
                 raise ProviderError('invalid_response', 'The provider returned an unexpected response.')
@@ -115,9 +112,12 @@ class TextGeneration:
                     raise ProviderError('invalid_response', 'The provider returned an unexpected response.')
                 yield call
             return
-        source = (provider.stream_turn(self.messages, model=self.model, tools=self.tools)
-                  if self.tools and supports_tool_calls(provider)
-                  else provider.stream(self.messages, model=self.model))
+        if self.tools and supports_tool_calls(provider):
+            source = provider.stream_turn(self.messages, model=self.model, tools=self.tools)
+        else:
+            if not supports_streaming(provider):
+                raise ProviderError('capability_unsupported', 'This connection does not support streamed text generation.')
+            source = provider.stream(self.messages, model=self.model)
         received = False
         async with aclosing(source) as items:
             async for item in items:

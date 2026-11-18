@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 
 from ..providers.base import ModelConnection
 from ..providers.errors import ProviderError
-from ..providers.inference import SettingValue, supports_inference
+from ..providers.inference import SettingValue, supports_discovery
 from .catalog import ModelCatalog, ModelReference, Offering, ResolvedModel, ResolutionError, SelectionRejection
 from .request import InferenceFailure, InferenceOperation, RequestHandle
 
@@ -51,7 +51,7 @@ class NeuralEngine:
             connection = captured.get(identifier)
             if connection is None:
                 return DiscoveryResult(identifier, error=InferenceFailure('connection_not_available', 'Connection is not configured.'))
-            if not supports_inference(connection.provider):
+            if not supports_discovery(connection.provider):
                 return DiscoveryResult(identifier, error=InferenceFailure('discovery_unsupported', 'This adapter does not report inference capabilities.'))
             try:
                 models = await connection.provider.discover()
@@ -77,7 +77,7 @@ class NeuralEngine:
                                             settings=settings, features=features, excluded=excluded)
             provider = selected.connection.provider
             try:
-                if not supports_inference(provider):
+                if not supports_discovery(provider):
                     raise ProviderError('capability_unknown', 'This adapter cannot verify inference capabilities.')
                 if selected.offering.discovery_identity is not None:
                     advertised = next((model for model in await provider.discover()

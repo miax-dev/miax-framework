@@ -2,19 +2,39 @@
 
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, TypeGuard
 
 from ..messages import Message, ToolCall, ToolSpec
 from ..models import ModelInfo
 
 
-class ChatProvider(Protocol):
+class ModelProvider(Protocol):
+    """Legacy chat listings; non-chat providers return an empty listing."""
+
     async def list_models(self) -> Sequence[ModelInfo]: ...
+
+
+class CompletionProvider(ModelProvider, Protocol):
     async def complete(self, messages: Sequence[Message], *, model: str) -> str: ...
+
+
+class StreamingProvider(ModelProvider, Protocol):
     def stream(self, messages: Sequence[Message], *, model: str) -> AsyncIterator[str]: ...
 
 
-class ToolCallingProvider(ChatProvider, Protocol):
+class ChatProvider(CompletionProvider, StreamingProvider, Protocol):
+    pass
+
+
+def supports_completion(provider: ModelProvider) -> TypeGuard[CompletionProvider]:
+    return callable(getattr(provider, 'complete', None))
+
+
+def supports_streaming(provider: ModelProvider) -> TypeGuard[StreamingProvider]:
+    return callable(getattr(provider, 'stream', None))
+
+
+class ToolCallingProvider(ModelProvider, Protocol):
     """Optional extension: a turn may request tools instead of, or after, text."""
 
     async def complete_turn(self, messages: Sequence[Message], *, model: str,
@@ -28,4 +48,4 @@ class ModelConnection:
     id: str
     name: str
     kind: str
-    provider: ChatProvider
+    provider: ModelProvider

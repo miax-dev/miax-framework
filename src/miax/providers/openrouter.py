@@ -25,8 +25,11 @@ class OpenRouterProvider(OpenAICompatibleProvider):
     data_collection: str | None = None
     zero_data_retention: bool | None = None
     max_price: Mapping[str, str] = field(default_factory=dict)
+    embedding_models: tuple[str, ...] = ()
 
     def __post_init__(self):
+        object.__setattr__(self, 'embedding_models', tuple(self.embedding_models))
+        object.__setattr__(self, 'models', tuple(dict.fromkeys((*self.models, *self.embedding_models))))
         super().__post_init__()
         object.__setattr__(self, 'max_price', MappingProxyType(dict(self.max_price)))
         if self.data_collection not in {None, 'allow', 'deny'}:
@@ -71,9 +74,23 @@ class OpenRouterProvider(OpenAICompatibleProvider):
                 {'hugging_face_id': None if entry.get('hugging_face_id') == '' else entry.get('hugging_face_id')},
                 'hugging_face_id')
             found[entry['id']] = ProviderModel(
-                entry['id'], capabilities, canonical_model=f'hf:{identity}' if identity else None,
+                entry['id'], self.model_capabilities.get(entry['id'], capabilities), canonical_model=f'hf:{identity}' if identity else None,
                 variant=self.quantization, original=None,
                 aliases=tuple(value for value in (optional_text(entry, 'canonical_slug'),) if value))
+        if self.embedding_models:
+            body = await self._request('/embeddings/models')
+            entries = body.get('data')
+            if not isinstance(entries, list):
+                raise ProviderError('invalid_response', 'OpenRouter returned an unexpected embedding model list.')
+            for entry in entries:
+                if not isinstance(entry, dict) or not isinstance(entry.get('id'), str) or not entry['id']:
+                    raise ProviderError('invalid_response', 'OpenRouter returned invalid embedding model metadata.')
+                name = entry['id']
+                if name in self.embedding_models and name not in found:
+                    found[name] = ProviderModel(name, self.model_capabilities.get(name, Capabilities(
+                        operations={'text.embed': 'supported', 'text.generate': 'unsupported'},
+                        settings={'dimensions': SettingCapability('configurable')},
+                        features={'streaming': 'unsupported'})))
         return [found[name] for name in self.models if name in found]
 
     def _routing(self) -> dict[str, SettingValue | dict[str, str]]:
@@ -96,6 +113,9 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         payload = super()._payload(messages, model, tools, stream, settings)
         payload['provider'] = self._routing()
         return payload
+
+    def _vector_payload(self, model: str, settings: Mapping[str, SettingValue], operation: str) -> dict:
+        return {**super()._vector_payload(model, settings, operation), 'provider': self._routing()}
 
     def _receipt(self, body: dict, previous: ProviderReceipt) -> ProviderReceipt:
         receipt = super()._receipt(body, previous)

@@ -191,6 +191,16 @@ direction: down
   "+async start(context)": "None"
   "+async stop()": "None"
 }
+"miax.neural.operation": "miax.neural.operation" {class: boundary; link: "../../../src/miax/neural/operation.py"}
+"miax.neural.operation"."(module)": {
+  shape: class
+  class: module-members
+  label: "operation (module level)"
+  "+selection_receipt(selected)": "InferenceReceipt"
+  "+initial_receipt(connection, model, selection, settings)": "InferenceReceipt"
+  "+checked_settings(capabilities, operation, settings, receipt)": "tuple[dict[str, SettingValue], InferenceReceipt]"
+  "+reported_receipt(receipt, provider)": "InferenceReceipt"
+}
 "miax.neural.request": "miax.neural.request" {class: boundary; link: "../../../src/miax/neural/request.py"}
 "miax.neural.request"."InferenceOperation": {
   shape: class
@@ -276,7 +286,7 @@ direction: down
 }
 "miax.neural.text"."TextGeneration": {
   shape: class
-  link: "../../../src/miax/neural/text.py#L25"
+  link: "../../../src/miax/neural/text.py#L26"
   "+connection": "ModelConnection"
   "+model": "str"
   "+messages": "Sequence[Message]"
@@ -289,6 +299,42 @@ direction: down
   "+from_selection(selected, messages, tools, stream, settings)": "'TextGeneration'"
   "+accumulate(output, delta)": "Message"
   "+async run()": "AsyncGenerator[str | ToolCall | ReceiptUpdate..."
+}
+"miax.neural.vectors": "miax.neural.vectors" {class: boundary; link: "../../../src/miax/neural/vectors.py"}
+"miax.neural.vectors"."(module)": {
+  shape: class
+  class: module-members
+  label: "vectors (module level)"
+  "-_texts(inputs)": "tuple[str, ...]"
+}
+"miax.neural.vectors"."TextEmbedding": {
+  shape: class
+  link: "../../../src/miax/neural/vectors.py#L28"
+  "+connection": "ModelConnection"
+  "+model": "str"
+  "+inputs": "Sequence[str]"
+  "+settings": "Mapping[str, SettingValue]"
+  "+selection": "InferenceReceipt | None"
+  "+__post_init__()": " "
+  "+from_selection(selected, inputs, settings)": "'TextEmbedding'"
+  "+initial_output()": "tuple[EmbeddingVector, ...]"
+  "+accumulate(output, delta)": "tuple[EmbeddingVector, ...]"
+  "+async run()": "AsyncGenerator[EmbeddingVector | ReceiptUpdat..."
+}
+"miax.neural.vectors"."Reranking": {
+  shape: class
+  link: "../../../src/miax/neural/vectors.py#L80"
+  "+connection": "ModelConnection"
+  "+model": "str"
+  "+query": "str"
+  "+documents": "Sequence[str]"
+  "+settings": "Mapping[str, SettingValue]"
+  "+selection": "InferenceReceipt | None"
+  "+__post_init__()": " "
+  "+from_selection(selected, query, documents, settings)": "'Reranking'"
+  "+initial_output()": "tuple[RankedDocument, ...]"
+  "+accumulate(output, delta)": "tuple[RankedDocument, ...]"
+  "+async run()": "AsyncGenerator[RankedDocument | ReceiptUpdate..."
 }
 
 "miax.neural.request"."InferenceCancelled" -> external."ProviderError" {class: inherits}

@@ -70,6 +70,17 @@ sent parameters are not proof they were honored. Catalog selection IDs are
 not actual-weight attestation.
 See README.md for the API and resource-lifetime contract.
 
+`TextEmbedding` (`text.embed`) and native `Reranking` (`text.rerank`) are
+additional operations on the same handles. Embeddings preserve input indexes
+and finite consistent dimensions; reranking preserves original document indexes
+and real provider scores without chat/similarity fallbacks. Ollama and native
+Gemini support batch embeddings; configured compatible endpoints can explicitly
+declare `/embeddings` and native `/rerank` support. OpenRouter embedding discovery
+is opt-in through `embedding_models`, retaining provider constraints/accounting.
+Metadata discovery is independent of chat generation, so a non-chat provider
+need not implement fake chat methods. No new named hosted provider, memory/tool
+engine, automatic model choice or non-text budget/recovery workflow is implied.
+
 The host can supply a `ModelCatalog` at an explicit SQLite path. Families,
 models, variants and offerings have stable locally generated, externally
 editable IDs and namespaced aliases. Discovery is explicit, metadata-only,

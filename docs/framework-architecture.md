@@ -104,6 +104,15 @@ built in, even if only some assistants use it.
   follow-up work. Caller-owned recovery is a separate agent-layer mechanism.
   Provider disclosures do not prove weight identity
   or that unacknowledged settings were applied.
+- **Embedding and reranking operations** (`miax.neural.vectors`) reuse the
+  generic request lifecycle and exact catalog selection. Typed immutable vector
+  and relevance-score events preserve input indexes and provider evidence.
+  Rich discovery no longer requires chat-generation methods. Ollama, native
+  Gemini, compatible endpoints and opt-in OpenRouter support embeddings;
+  configured compatible native `/rerank` endpoints supply real ranking scores.
+  Unknown capability, invalid dimensions/indexes and incomplete output fail
+  explicitly. No research tools, memory engine or new hosted-provider rollout
+  is required.
 - **Tool Engine** (`miax.tools`, `miax.tools/1`) aggregates tool providers
   registered under `miax.tools.provider/1`. Invocation never raises: failures
   become error results returned to the model. `NativeTools` hosts in-process
