@@ -26,7 +26,8 @@ Pass configured executable and model paths; discovery neither starts a worker
 nor installs a model. Whisper uses the optional `network` extra.
 
 ```python
-from miax.neural import NeuralEngine, SpeechTranscription, SpeechSynthesis
+from miax.neural import NeuralEngine
+from miax.neural.speech.operations import SpeechSynthesis, SpeechTranscription
 from miax.neural.providers.contracts import ModelConnection
 from miax.neural.speech.local.piper import PiperProvider
 from miax.neural.speech.local.whisper_cpp import WhisperCppProvider
@@ -187,7 +188,8 @@ They capture nonempty text inputs and immutable settings at construction.
 They do not require a Memory Engine, Tool Engine, research workflow or assistant.
 
 ```python
-from miax.neural import ModelReference, TextEmbedding, Reranking
+from miax.neural import ModelReference
+from miax.neural.vectors.operations import Reranking, TextEmbedding
 
 selected = await engine.resolve(ModelReference(embedding_offering_id),
                                 operation="text.embed")
@@ -289,7 +291,8 @@ automatic model-selection policy remain separate.
 inference connection/model and caller-supplied, dated source excerpts:
 
 ```python
-from miax.neural import MatchEvidence, ModelMatcher
+from miax.neural.catalog.matching import ModelMatcher
+from miax.neural.catalog.match_records import MatchEvidence
 
 proposal = await ModelMatcher(engine, research_connection, research_model).propose(
     catalog, source_model_id, target_model_id,
@@ -406,8 +409,11 @@ claiming a generation attempt occurred.
 
 By itself this mechanism does not execute tools, research alternatives, infer
 that an offering is free, enforce budgets/quotas or obtain spending approval.
-Its optional `authorize(operation)` callback can wrap every captured attempt
-in `BudgetedText`; changing the captured operation is rejected. The caller must
+Its optional `authorize(operation)` callback returns an `AuthorizedTextAttempt`:
+an inference operation that exposes the captured text operation through
+`.operation` and runs it unchanged. Recovery rejects a different operation
+before submission. `BudgetedText` is one implementation; callers can supply
+other guards without a spending ledger. The caller must
 authorize the permitted connections and repeated attempts, which can incur
 charges even when earlier attempts returned no output. Unknown accounting stays
 unknown in every attempt's receipt. Hosts opt in explicitly.

@@ -11,8 +11,9 @@ from unittest.mock import patch
 from miax.audio import AudioClip, PreparedAudio
 from miax.neural import (
     Capabilities, ModelCatalog, ModelReference, NeuralEngine, ProviderReceipt,
-    SettingCapability, SpeechSynthesis, SpeechTranscription,
+    SettingCapability,
 )
+from miax.neural.speech.operations import SpeechSynthesis, SpeechTranscription
 from miax.neural.providers.contracts import ModelConnection
 from miax.neural.errors import ProviderError
 from miax.neural.speech.local.piper import PiperProvider
@@ -28,6 +29,38 @@ class NeuralSpeechTests(unittest.IsolatedAsyncioTestCase):
 
     def connection(self, provider):
         return ModelConnection('speech', 'Local speech', 'local-speech', provider)
+
+    async def test_speech_accepts_provider_settings_and_rejects_undeclared_settings(self):
+        received = []
+        transcript, clip = Transcript('text', 'en', 'm'), AudioClip(b'RIFF', 'audio/wav')
+
+        class Provider:
+            async def discover(self):
+                return ()
+
+            async def capabilities(self, model):
+                return Capabilities({'speech.transcribe': 'supported', 'speech.speak': 'supported'},
+                                    {'quality': SettingCapability('configurable')})
+
+            async def transcribe(self, audio, *, model, settings):
+                received.append(settings)
+                yield transcript
+
+            async def synthesize(self, text, *, model, settings):
+                received.append(settings)
+                yield clip
+
+        connection = self.connection(Provider())
+        for operation, payload, expected in (
+            (SpeechTranscription, PreparedAudio(b'\x01\x00'), transcript),
+            (SpeechSynthesis, 'text', clip),
+        ):
+            request = self.engine.infer(operation(connection, 'm', payload, {'quality': 'high'}))
+            self.assertEqual(await request.result(), expected)
+            with self.assertRaises(ProviderError) as caught:
+                await self.engine.infer(operation(connection, 'm', payload, {'undeclared': True})).result()
+            self.assertEqual(caught.exception.code, 'setting_unknown')
+        self.assertEqual(received, [{'quality': 'high'}] * 2)
 
     async def test_metadata_selection_capture_fixed_settings_and_unknown_accounting(self):
         received = []

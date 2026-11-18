@@ -8,11 +8,18 @@ from miax.neural.providers.contracts import ModelConnection
 from miax.neural.errors import ProviderError
 from miax.neural.providers.capabilities import InferenceReceipt, ProviderReceipt, SettingValue, capture_settings
 from miax.neural.vectors.contracts import (
-    EmbeddingVector, RankedDocument, supports_embeddings, supports_reranking, vector_settings,
+    EmbeddingVector, RankedDocument, supports_embeddings, supports_reranking,
 )
 from miax.neural.catalog.catalog import ResolvedModel
 from miax.neural.operation import checked_settings, initial_receipt, reported_receipt, selection_receipt
 from miax.neural.request import ReceiptUpdate
+
+
+def _positive_integer_setting(settings: Mapping[str, SettingValue], name: str) -> None:
+    if name in settings:
+        value = settings[name]
+        if type(value) is not int or value < 1:
+            raise ProviderError('invalid_setting', f'Setting {name!r} must be a positive integer.')
 
 
 def _texts(inputs: Sequence[str]) -> tuple[str, ...]:
@@ -35,7 +42,7 @@ class TextEmbedding:
     def __post_init__(self):
         object.__setattr__(self, 'inputs', _texts(self.inputs))
         object.__setattr__(self, 'settings', capture_settings(self.settings))
-        vector_settings(self.settings, 'text.embed')
+        _positive_integer_setting(self.settings, 'dimensions')
 
     @classmethod
     def from_selection(cls, selected: ResolvedModel, inputs: Sequence[str], *,
@@ -90,7 +97,7 @@ class Reranking:
             raise ValueError('A reranking query must be nonempty text.')
         object.__setattr__(self, 'documents', _texts(self.documents))
         object.__setattr__(self, 'settings', capture_settings(self.settings))
-        vector_settings(self.settings, 'text.rerank')
+        _positive_integer_setting(self.settings, 'top_n')
 
     @classmethod
     def from_selection(cls, selected: ResolvedModel, query: str, documents: Sequence[str], *,
@@ -114,8 +121,7 @@ class Reranking:
         yield ReceiptUpdate(receipt)
         seen, previous = set(), None
         limit = self.settings.get('top_n', len(self.documents))
-        if not isinstance(limit, int):
-            raise ProviderError('invalid_setting', 'top_n must be an integer.')
+        assert isinstance(limit, int)
         async with aclosing(provider.rerank(self.query, self.documents, model=self.model, settings=sent)) as events:
             async for event in events:
                 if isinstance(event, ProviderReceipt):

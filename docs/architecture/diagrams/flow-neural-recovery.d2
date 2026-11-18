@@ -5,19 +5,19 @@ title: "Flow: explicit caller-owned text recovery" {near: top-center; shape: tex
 caller: "Caller consumes TextRecovery.run()\nexplicit max_attempts + ordered allowed connections" {class: external}
 resolve: "Metadata preflight\nfirst model/variant anchors later attempts\nsame messages, tools, settings and requirements" {class: component}
 request: "Independent RequestHandle\nRecoveryStarted exposes events/result/cancel\none single-execution infer" {class: component; link: ./state-inference-request.svg}
-budget: "Optional caller authorization\nBudgetedText reserves exact-operation quote\nunchanged operation or explicit failure" {class: component; link: ./data-spending-ledger.svg}
+guard: "Optional caller authorization\nGuard exposes the unchanged captured operation\nBudgetedText is one implementation" {class: component; link: ./data-spending-ledger.svg}
 receipt: "RecoveryFinished\nper-attempt output, error and full receipt\nunknown usage/cost remains unknown" {class: component}
 retry: "Transient unavailable / timeout / busy\nno text or tool-call output\nunused permitted connection + attempt budget" {class: component}
 completed: "RecoveryCompleted\nsuccessful output + all attempt records" {class: component}
 terminal: "RecoveryError + attempt records\npartial output, cancellation, auth/rate limit,\ninvalid response, changed identity or exhausted options" {class: component}
 caller -> resolve {class: calls}
 resolve -> request: "exact eligible target" {class: calls}
-resolve -> budget: "when caller supplies authorize hook" {class: calls}
-budget -> request: "reservation checked before provider generation" {class: calls}
+resolve -> guard: "when caller supplies authorize hook" {class: calls}
+guard -> request: "reject changed operation before submission" {class: calls}
 resolve -> terminal: "no permitted exact selection" {class: calls}
 request -> receipt: "await terminal state; close owned request" {class: calls}
 receipt -> completed: "success" {class: calls}
 receipt -> retry: "failure" {class: calls}
 retry -> resolve: "only if every retry condition holds" {class: calls}
 retry -> terminal: "otherwise; exact offering never switches" {class: calls}
-note: "Caller closing the workflow cancels current work and prevents later attempts.\nObservers can independently watch each attempt's ordinary handle.\nNo model substitution, output splicing, tool execution, quota assumptions or implicit paid fallback.\nThe caller authorizes attempts and charges; ToolAgent, AssistantRuntime and Roscoe remain unchanged." {class: note}
+note: "Caller closing the workflow cancels current work and prevents later attempts.\nObservers can independently watch each attempt's ordinary handle.\nNo model substitution, output splicing, tool execution, quota assumptions or implicit paid fallback.\nThe caller authorizes attempts and charges." {class: note}
