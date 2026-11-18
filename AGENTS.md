@@ -16,4 +16,9 @@ repository.
   pinned reference. Never stage framework source as ordinary parent files.
 - Keep reusable functionality independent of Roscoe's identity/configuration.
   Run relevant framework tests; API changes also need consuming-app validation.
+- Keep `docs/architecture/` current. Any change to components, boundaries,
+  contracts, module composition, communication/flows, states, data or
+  implemented status must update the affected `diagrams/*.d2` sources, run
+  `scripts/render-diagrams.sh`, and commit the rendered output in the same
+  change; `scripts/render-diagrams.sh --check` must pass.
 - Do not install global Git tools/hooks or change machine-wide Git settings.

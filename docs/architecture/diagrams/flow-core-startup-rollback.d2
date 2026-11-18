@@ -1,0 +1,25 @@
+# Flow 2: a module fails during Core.start(); Core rolls back.
+...@_style
+title: "Flow: Core startup failure and rollback" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+flow: "" {
+  shape: sequence_diagram
+  host: "Composition root" {class: external}
+  core: "Core" {class: component; link: ./L3-core.svg}
+  registry: "ContractRegistry" {class: component}
+  failed: "Module N\n(fails)" {class: external}
+  earlier: "Modules 1…N-1\n(already active)" {class: external}
+
+  host -> core: "start()" {class: calls}
+  core -> earlier: "start(context) … each became active" {class: calls}
+  core -> failed: "start(context)" {class: calls}
+  failed -> core: "raises, or a provides contract was not registered\n(contract_not_provided), or a requirement is missing" {class: returns}
+  core -> core: "entry N = failed, error recorded" {class: calls}
+  core -> registry: "_release(N): unsubscribe() and withdraw() what N registered" {class: calls}
+  core -> core: "stop()" {class: calls}
+  "reverse order over _started": {
+    core -> registry: "_release(id)" {class: calls}
+    core -> earlier: "stop()" {class: calls}
+    earlier -> core: "an error marks that entry failed; others still stop" {class: returns}
+  }
+  core -> host: "state = stopped; the original start error is re-raised\n(cleanup errors are only logged)" {class: returns}
+}

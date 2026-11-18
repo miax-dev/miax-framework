@@ -1,0 +1,45 @@
+# miax-supervisor: runtime.state and supervisor.lifecycle.
+...@_style
+...@_legend-state
+title: "State: supervised runtime" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+runtime: "runtime.state (the process)" {
+  class: boundary
+  init: {class: terminal}
+  stopped: "stopped" {class: state}
+  starting: "starting\n(polling readiness URL)" {class: state; link: ./flow-supervisor-runtime-start.svg}
+  running: "running" {class: state}
+  stopping: "stopping" {class: state}
+  failed: "failed" {class: state-error}
+  init -> stopped {class: transition}
+  stopped -> starting: "start / restart / repair" {class: transition}
+  starting -> running: "HTTP 200 before timeout" {class: transition}
+  starting -> failed: "exit or timeout" {class: transition}
+  running -> failed: "unexpected exit" {class: transition}
+  running -> stopping: "stop / disable / restart" {class: transition}
+  stopping -> stopped: "exited" {class: transition}
+}
+lifecycle: "supervisor.lifecycle (the policy; supervisor/src/runtime.rs)" {
+  class: boundary
+  boot: {class: terminal}
+  running: "running\n(should run; starting or running)" {class: state}
+  paused: "paused\n(stopped by a client; not persisted)" {class: state}
+  stopped: "stopped\n(autostart off, or supervisor shutdown)" {class: state}
+  disabled: "disabled\n(persisted; start rejected)" {class: state}
+  recovering: "recovering\n(back-off before restart)" {class: state}
+  needs_repair: "needs_repair\n(failures > max_attempts)" {class: state-error}
+  boot -> disabled: "disabled flag set" {class: transition}
+  boot -> needs_repair: "persisted failures > max" {class: transition}
+  boot -> running: "autostart" {class: transition}
+  boot -> stopped: "no autostart" {class: transition}
+  running -> recovering: "runtime failed" {class: transition}
+  recovering -> running: "attempt started" {class: transition}
+  recovering -> needs_repair: "failures > max_attempts" {class: transition}
+  needs_repair -> running: "repair or start\n(resets failures)" {class: transition}
+  running -> paused: "stop" {class: transition}
+  paused -> running: "start / restart" {class: transition}
+  stopped -> running: "start / restart" {class: transition}
+  running -> disabled: "disable" {class: transition}
+  disabled -> running: "enable (autostart)" {class: transition}
+  disabled -> stopped: "enable (no autostart)" {class: transition}
+  running -> stopped: "supervisor shutdown" {class: transition}
+}

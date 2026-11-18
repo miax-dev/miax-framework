@@ -1,0 +1,42 @@
+# Flow 3: one assistant reply where the model uses tools.
+...@_style
+title: "Flow: reply with tools" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+flow: "" {
+  shape: sequence_diagram
+  host: "Application interface" {class: external}
+  runtime: "AssistantRuntime" {class: component; link: ./L3-assistant.svg}
+  prepared: "PreparedInteraction" {class: component; link: ./L3-assistant.svg}
+  agent: "ToolAgent" {class: component; link: ./L4-agents.svg}
+  target: "InferenceTarget" {class: partial; link: ./L4-neural.svg}
+  provider: "Provider adapter\n(Ollama / compatible)" {class: partial; link: ./L4-providers.svg}
+  tools: "ToolEngine" {class: component; link: ./L3-tool-engine.svg}
+  tool: "ToolProvider\n(e.g. system tools)" {class: component}
+  store: "StateStore" {class: store; link: ./data-assistant-state.svg}
+
+  host -> runtime: "prepare(history, connection_id, model)" {class: calls}
+  runtime -> runtime: "validate limits; connection = conversation.connections[id];\ncontext_builder.build(); ToolAgent(tools)" {class: calls}
+  runtime -> target: "InferenceTarget(connection, model): G1, Neural Engine bypassed" {class: gap-edge}
+  runtime -> host: "PreparedInteraction" {class: returns}
+  host -> prepared: "stream()  (reply() is the same without streaming)" {class: calls}
+  prepared -> agent: "run(target, [system, context + history])" {class: calls}
+  "each round, at most 8": {
+    agent -> tools: "specs()  (only if target.supports_tools)" {class: calls}
+    agent -> target: "stream(transcript, tools)" {class: calls}
+    target -> provider: "stream_turn(messages, model, tools)" {class: calls}
+    provider -> agent: "text deltas and ToolCall items" {class: returns}
+    agent -> prepared: "TextDelta → yielded to host as chunks" {class: returns}
+    "if the round produced tool calls": {
+      agent -> prepared: "ToolStarted (kept in activity, not shown to host)" {class: returns}
+      agent -> tools: "invoke(call)" {class: calls}
+      tools -> tool: "invoke(name, arguments), 30 s timeout" {class: calls}
+      tool -> tools: "value or exception" {class: returns}
+      tools -> agent: "ToolResult (errors are results, max 16000 characters)" {class: returns}
+      agent -> prepared: "ToolFinished" {class: returns}
+      agent -> agent: "append assistant message + tool messages; next round" {class: calls}
+    }
+  }
+  agent -> prepared: "Completed(text, rounds) when a round has no tool calls" {class: returns}
+  host -> prepared: "commit()" {class: calls}
+  prepared -> store: "commit_interaction(note, recorded turn, limits)" {class: calls}
+}
+errors: "empty_response, tool_rounds_exceeded, response_too_long or\ncancellation → abort(); nothing is committed" {class: note; near: bottom-center}

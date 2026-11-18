@@ -1,0 +1,3 @@
+#!/bin/sh
+# Block commits whose architecture diagrams are stale. See docs/architecture/README.md.
+exec "$(git rev-parse --show-toplevel)/scripts/render-diagrams.sh" --check
