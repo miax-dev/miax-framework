@@ -12,7 +12,7 @@ direction: down
 }
 "miax.assistant"."InteractionResult": {
   shape: class
-  link: "../../../src/miax/assistant.py#L27"
+  link: "../../../src/miax/assistant.py#L26"
   "+id": "str"
   "+message": "Message"
   "+context": "ActiveContext"
@@ -20,7 +20,7 @@ direction: down
 }
 "miax.assistant"."PreparedInteraction": {
   shape: class
-  link: "../../../src/miax/assistant.py#L34"
+  link: "../../../src/miax/assistant.py#L33"
   "+runtime": "'AssistantRuntime'"
   "+id": "str"
   "+history": "tuple[Message, ...]"
@@ -48,12 +48,12 @@ direction: down
 }
 "miax.assistant"."AssistantRuntime": {
   shape: class
-  link: "../../../src/miax/assistant.py#L140"
+  link: "../../../src/miax/assistant.py#L139"
   "+identity": "AssistantIdentity"
-  "+conversation": "ConversationRunner"
+  "+neural": "NeuralEngine"
   "+store": "StateStore"
+  "+instructions": "str"
   "+tools": "ToolEngine | None"
-  "+neural": "NeuralEngine | None"
   "+agent": " "
   "+contexts": "ContextManager | None"
   "+memories": "MemoryManager | None"
@@ -62,7 +62,7 @@ direction: down
   "-_active": "set[str]"
   "-_lock": " "
   "-_open": " "
-  "+__init__(identity, conversation, store, contexts, memories, context_builder, tools, agent, neural)": " "
+  "+__init__(identity, neural, store, instructions, contexts, memories, context_builder, tools, agent)": " "
   "+open()": " "
   "+close()": " "
   "+prepare(history, connection_id, model, interaction_id, source, recording_id)": "PreparedInteraction"
@@ -114,7 +114,7 @@ direction: down
 "miax.conversation"."ConversationRunner": {
   shape: class
   link: "../../../src/miax/conversation.py#L13"
-  "+connections": "dict[str, ModelConnection]"
+  "+neural": "NeuralEngine"
   "+instructions": "str"
   "+async reply(history, connection_id, model)": "Message"
   "+stream_reply(history, connection_id, model)": "AsyncIterator[str]"
@@ -124,7 +124,7 @@ direction: down
   shape: class
   class: module-members
   label: "http_api (module level)"
-  "+create_chat_app(assistant, assistant_name, lifespan, reply_handler)": "FastAPI"
+  "+create_chat_app(neural, assistant_name, lifespan, reply_handler)": "FastAPI"
 }
 "miax.http_api"."ChatMessage": {
   shape: class
@@ -235,7 +235,6 @@ direction: down
 "miax.http_api"."ChatRequest" -> external."BaseModel" {class: inherits}
 "miax.http_api"."ChatResponse" -> external."BaseModel" {class: inherits}
 "miax.supervisor"."SupervisorError" -> external."Exception" {class: inherits}
-"miax.assistant"."AssistantRuntime" <-> "miax.conversation"."ConversationRunner": "conversation" {class: has}
 "miax.assistant"."AssistantRuntime" <-> "miax.memory"."MemoryManager": "memories" {class: has}
 "miax.http_api"."ChatRequest" <-> "miax.http_api"."ChatMessage": "messages" {class: has}
 "miax.http_api"."ChatResponse" <-> "miax.http_api"."ChatMessage": "message" {class: has}

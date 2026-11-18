@@ -9,7 +9,6 @@ from uuid import uuid4
 from .agents.tool_agent import Completed, TextDelta, ToolAgent
 from .context.builder import ActiveContext, ContextBuilder
 from .context.continuity import ContextManager
-from .conversation import ConversationRunner
 from .memory import MemoryManager
 from .messages import Message
 from .neural import NeuralEngine
@@ -140,14 +139,13 @@ class PreparedInteraction:
 class AssistantRuntime:
     """One assistant's stateful capabilities; model invocations stay short-lived."""
 
-    def __init__(self, identity: AssistantIdentity, conversation: ConversationRunner, store: StateStore,
-                 *, contexts: ContextManager | None = None, memories: MemoryManager | None = None,
-                 context_builder: ContextBuilder | None = None, tools: ToolEngine | None = None, agent=None,
-                 neural: NeuralEngine | None = None):
-        self.identity, self.conversation, self.store = identity, conversation, store
+    def __init__(self, identity: AssistantIdentity, neural: NeuralEngine, store: StateStore,
+                 *, instructions: str, contexts: ContextManager | None = None, memories: MemoryManager | None = None,
+                 context_builder: ContextBuilder | None = None, tools: ToolEngine | None = None, agent=None):
+        self.identity, self.neural, self.store = identity, neural, store
+        self.instructions = instructions
         # Tools may be attached later, for example when a Tool Engine becomes active.
         self.tools = tools
-        self.neural = neural if neural is not None else NeuralEngine()
         # Custom agents use ToolAgent's run(neural, messages, connection=, model=, stream=) contract.
         self.agent = agent
         self.contexts = contexts or ContextManager(store)
@@ -190,7 +188,7 @@ class AssistantRuntime:
                 raise StateError('interaction_exists', 'This interaction has already been started or completed.')
             if recording_id is not None:
                 self.store.recording(self.identity.id, recording_id)
-            connection = self.conversation.connections.get(connection_id)
+            connection = self.neural.connections.get(connection_id)
             if connection is None:
                 raise ProviderError('connection_not_available', 'The selected connection is no longer available.')
             if source is not None:
@@ -198,7 +196,7 @@ class AssistantRuntime:
             context = self.context_builder.build(self.identity.id, captured)
             agent = self.agent if self.agent is not None else ToolAgent(self.tools)
             prepared = PreparedInteraction(self, identifier, captured, agent, connection,
-                                           self.conversation.instructions, connection_id, model, context, source, recording_id)
+                                           self.instructions, connection_id, model, context, source, recording_id)
             self._active.add(identifier)
             return prepared
 

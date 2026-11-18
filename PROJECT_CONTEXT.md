@@ -21,11 +21,12 @@ Core and the supervisor must remain usable with defaults and customizable
 through language-appropriate extension mechanisms. See the architecture's
 [extension direction](docs/framework-architecture.md#extension-direction).
 The Rust library exposes `service::run` for default service assembly and
-`service::run_with_controller` plus `ControllerFactory` for host composition.
-The host supplies an `Arc<dyn RuntimeController>` backed by the supplied runtime
-and optional package service; launcher status decoration, authorization and
-service cleanup remain in the common runner. The default binary uses the same
-runner with `DefaultControllerFactory`.
+`service::run_with` plus the `Supervisor` trait for host composition.
+Default methods start a `RuntimeManager` and compose its control interface with
+the optional package service. Hosts can override runtime creation or control
+composition. Both control and package activation use `ManagedRuntime`, not a
+concrete process manager. Launcher decoration, authorization and service cleanup
+remain in the common runner; the default binary uses `DefaultSupervisor`.
 Startup ordering is not runtime replacement: rebinding, handover, and specialized
 management remain separate design work. Product importance must not be used by
 itself to infer reload safety or lifecycle policy. The architecture preserves
@@ -54,9 +55,14 @@ The service manager starts `miax-launcher` (supervisor/launcher), which runs the
 current supervisor version and performs health-checked hand-over with rollback
 for supervisor self-update (exit code 75 + `supervisor-switch.json`); keep the
 launcher minimal and independent of the runtime (docs/supervisor.md).
-`miax.conversation` stays independent of FastAPI; the HTTP adapter is an
-optional `http` extra. Provider HTTP clients are owned by the application and
-closed through its lifecycle.
+`miax.conversation` and `AssistantRuntime` use an explicitly supplied Neural
+Engine; neither creates a hidden inference engine or calls providers directly.
+Stateless conversation and stateful assistant interactions remain separate
+optional capabilities. The HTTP adapter requires an explicit engine and reply
+handler; it does not select assistant composition.
+Core and in-process inference need no third-party Python dependencies.
+The `http` extra supplies FastAPI; `network` supplies HTTPX for network providers
+and the Whisper worker adapter. Provider clients belong to the host lifecycle.
 
 The current implementation includes text conversation. Configured OpenAI-compatible
 HTTP endpoints, OpenRouter and native Gemini are supported alongside local-only Ollama. No routers, implicit paid calls,
@@ -169,10 +175,11 @@ implicit provider retry chain and requests parameter support; host configuration
 can pin its upstream provider, quantization and data policy.
 
 The old `InferenceTarget` API is replaced, not wrapped for compatibility.
-The framework tool agent uses request handles; assistant runtime can accept an
-injected engine. Roscoe's module-level injection and wider product integration
-are separate work. Conversation, memory, agent coordination and synchronization
-remain outside the Neural Engine.
+The framework tool agent and stateless conversations use request handles;
+assistant runtime requires a supplied engine. Roscoe supplies its registered
+module's engine, so Core shutdown also owns assistant inference shutdown.
+Wider product catalog integration remains separate work. Conversation, memory,
+agent coordination and synchronization remain outside the Neural Engine.
 
 ## Approved speech and audio architecture
 

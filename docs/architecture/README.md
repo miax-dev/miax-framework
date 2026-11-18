@@ -79,14 +79,13 @@ accepts a proposal or establishes variant equality.
 
 ## Known gaps
 
-| ID | Gap | Where |
-| --- | --- | --- |
-| G1 | Framework replies use request handles, but Roscoe does not inject its module-provided engine into `AssistantRuntime(neural=...)`; it still uses a separate standalone engine. | L2, L3 assistant |
+The former G1 engine-ownership gap is resolved: assistant and conversation
+interfaces require a caller-owned Neural Engine, and Roscoe supplies its
+registered module's engine.
 
 The former G2 tool-capability gap is resolved on the Neural Engine/tool-agent
 path. Optional tools are offered only after capability checks; explicitly
-requested unsupported or unknown tools fail before generation. Low-level
-conversation transport callers still own their own tool-offering decisions.
+requested unsupported or unknown tools fail before generation.
 
 ## Not implemented yet
 

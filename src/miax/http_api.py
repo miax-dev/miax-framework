@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from starlette.types import Lifespan
 
-from .conversation import ConversationRunner
+from .neural import NeuralEngine
 from .messages import Message
 from .providers.errors import ProviderError
 from .http_status import error_status
@@ -47,19 +47,18 @@ class ChatResponse(BaseModel):
 
 
 def create_chat_app(
-    assistant: ConversationRunner,
+    neural: NeuralEngine,
     *,
     assistant_name: str,
     lifespan: Lifespan[FastAPI] | None = None,
-    reply_handler: Callable[..., Awaitable[Message]] | None = None,
+    reply_handler: Callable[..., Awaitable[Message]],
 ) -> FastAPI:
     """Expose shared chat handling for an application-owned assistant.
 
-    The host supplies provider resource lifetime through FastAPI's lifespan.
-    Identity, instructions, model configuration, and deployment remain with it.
+    The host supplies inference, reply behavior and resource lifetime.
+    The adapter never constructs an assistant or chooses an execution path.
     """
     app = FastAPI(title=assistant_name, lifespan=lifespan)
-    execute_reply = reply_handler if reply_handler is not None else assistant.reply
 
     @app.exception_handler(ProviderError)
     async def model_error(_request: Request, error: ProviderError):
@@ -91,12 +90,12 @@ def create_chat_app(
             except ProviderError as error:
                 return {**summary, "status": "error", "error": {"code": error.code, "message": str(error)}}, []
 
-        results = await asyncio.gather(*(discover(connection) for connection in list(assistant.connections.values())))
+        results = await asyncio.gather(*(discover(connection) for connection in list(neural.connections.values())))
         return {"connections": [summary for summary, _ in results], "models": [model for _, found in results for model in found]}
 
     @app.post("/chat", response_model=ChatResponse)
     async def chat(body: ChatRequest):
-        reply = await execute_reply(
+        reply = await reply_handler(
             [Message(message.role, message.content) for message in body.messages], connection_id=body.connection_id, model=body.model
         )
         return {"message": {"role": reply.role, "content": reply.content}, "connection_id": body.connection_id, "model": body.model}

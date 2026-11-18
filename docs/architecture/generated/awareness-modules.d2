@@ -91,7 +91,6 @@ direction: right
 "miax.assistant" -> "miax.agents"."miax.agents.tool_agent" {class: knows}
 "miax.assistant" -> "miax.context"."miax.context.builder" {class: knows}
 "miax.assistant" -> "miax.context"."miax.context.continuity" {class: knows}
-"miax.assistant" -> "miax.conversation" {class: knows}
 "miax.assistant" -> "miax.memory" {class: knows}
 "miax.assistant" -> "miax.messages" {class: knows}
 "miax.assistant" -> "miax.neural" {class: knows}
@@ -109,7 +108,7 @@ direction: right
 "miax.context"."miax.context.continuity" -> "miax.state"."miax.state.base" {class: knows}
 "miax.context"."miax.context.continuity" -> "miax.state"."miax.state.records" {class: knows}
 "miax.conversation" -> "miax.messages" {class: knows}
-"miax.conversation" -> "miax.providers"."miax.providers.base" {class: knows}
+"miax.conversation" -> "miax.neural" {class: knows}
 "miax.conversation" -> "miax.providers"."miax.providers.errors" {class: knows}
 "miax.core" -> "miax.core"."miax.core.kernel" {class: knows}
 "miax.core" -> "miax.core"."miax.core.module" {class: knows}
@@ -117,9 +116,9 @@ direction: right
 "miax.core"."miax.core.kernel" -> "miax.core"."miax.core.module" {class: knows}
 "miax.core"."miax.core.kernel" -> "miax.core"."miax.core.registry" {class: knows}
 "miax.core"."miax.core.module" -> "miax.core"."miax.core.registry" {class: knows}
-"miax.http_api" -> "miax.conversation" {class: knows}
 "miax.http_api" -> "miax.http_status" {class: knows}
 "miax.http_api" -> "miax.messages" {class: knows}
+"miax.http_api" -> "miax.neural" {class: knows}
 "miax.http_api" -> "miax.providers"."miax.providers.errors" {class: knows}
 "miax.http_status" -> "miax.providers"."miax.providers.errors" {class: knows}
 "miax.memory" -> "miax.context"."miax.context.relevance" {class: knows}

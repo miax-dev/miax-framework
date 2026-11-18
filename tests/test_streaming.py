@@ -8,6 +8,7 @@ import httpx
 from miax.providers.openai_compatible import OpenAICompatibleProvider
 from miax.conversation import ConversationRunner
 from miax.messages import Message
+from miax.neural import NeuralEngine
 from miax.providers.base import ModelConnection
 from miax.providers.errors import ProviderError
 from miax.providers.ollama import OllamaProvider
@@ -37,6 +38,11 @@ def sse(content=None, reason=None):
 
 
 class StreamingTests(unittest.IsolatedAsyncioTestCase):
+    def conversation(self, connections, instructions):
+        neural = NeuralEngine(connections)
+        self.addAsyncCleanup(neural.aclose)
+        return ConversationRunner(neural, instructions)
+
     def provider(self, kind, wire, requests, status=200):
         def handle(request):
             requests.append(request)
@@ -44,6 +50,8 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, json={"models": [{"name": "test", "size": 1}]})
             if request.url.path == "/api/show":
                 return httpx.Response(200, json={"capabilities": ["completion"]})
+            if request.url.path == "/v1/models":
+                return httpx.Response(200, json={"data": [{"id": "test"}]})
             return httpx.Response(status, stream=wire)
         client = httpx.AsyncClient(base_url="http://fixture", transport=httpx.MockTransport(handle))
         provider = OllamaProvider(client) if kind == "ollama" else OpenAICompatibleProvider(client, "http://fixture/v1", ("test",), "synthetic-secret")
@@ -56,7 +64,7 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
                 wire = WireStream([ollama("First") if kind == "ollama" else sse("First"), b"unused"], gate)
                 client, provider = self.provider(kind, wire, requests)
                 async with client:
-                    assistant = ConversationRunner({"local": ModelConnection("local", "Fixture", kind, provider)}, "Instructions")
+                    assistant = self.conversation({"local": ModelConnection("local", "Fixture", kind, provider)}, "Instructions")
                     async with aclosing(assistant.stream_reply([Message("user", "Hello")], connection_id="local", model="test")) as stream:
                         self.assertEqual(await anext(stream), "First")
                         self.assertFalse(wire.closed)
@@ -123,7 +131,7 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
                         pass
                 self.assertEqual(requests, [])
         with self.assertRaises(ProviderError):
-            async for _ in ConversationRunner({}, "Instructions").stream_reply([], connection_id="missing", model="test"):
+            async for _ in self.conversation({}, "Instructions").stream_reply([], connection_id="missing", model="test"):
                 pass
 
     async def test_closing_assistant_iterator_closes_provider(self):
@@ -135,7 +143,7 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.Event().wait()
                 finally:
                     closed.set()
-        assistant = ConversationRunner({"local": ModelConnection("local", "Local", "test", Provider())}, "Instructions")
+        assistant = self.conversation({"local": ModelConnection("local", "Local", "test", Provider())}, "Instructions")
         stream = assistant.stream_reply([], connection_id="local", model="test")
         self.assertEqual(await anext(stream), "First")
         await stream.aclose()
@@ -145,11 +153,11 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
         class Provider:
             async def stream(self, messages, *, model):
                 yield model
-        assistant = ConversationRunner({"local": ModelConnection("local", "Local", "test", Provider())}, "Instructions")
+        assistant = self.conversation({"local": ModelConnection("local", "Local", "test", Provider())}, "Instructions")
         stream = assistant.stream_reply([], connection_id="local", model="original")
-        assistant.connections = {}
+        assistant.neural.replace({})
         self.assertEqual([part async for part in stream], ["original"])
-        assistant.connections = {"local": ModelConnection("local", "Local", "test", Provider())}
+        assistant.neural.replace({"local": ModelConnection("local", "Local", "test", Provider())})
         with self.assertRaises(ProviderError) as error:
             async for _ in assistant.stream_reply([], connection_id="local", model=" "):
                 pass

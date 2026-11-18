@@ -5,11 +5,10 @@ import unittest
 
 import httpx
 
-from miax.conversation import ConversationRunner
 from miax.neural import (
     Capabilities, EmbeddingVector, ModelCatalog, ModelReference, NeuralEngine,
     ProviderModel, ProviderReceipt, RankedDocument, Reranking, SettingCapability,
-    TextEmbedding,
+    TextEmbedding, TextGeneration,
 )
 from miax.providers.base import ModelConnection
 from miax.providers.errors import ProviderError
@@ -215,7 +214,7 @@ class VectorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(request.snapshot.receipt.inference.offering_id, offered.id)
             self.assertEqual(request.snapshot.receipt.inference.provider.request_id, 'vector-request')
             with self.assertRaises(ProviderError) as caught:
-                await ConversationRunner({'c': connection}, '').reply((), connection_id='c', model='m')
+                await self.engine.infer(TextGeneration(connection, 'm', (), stream=False)).result()
             self.assertEqual(caught.exception.code, 'capability_unsupported')
 
     async def test_requested_dimensions_are_not_silently_ignored(self):

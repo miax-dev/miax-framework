@@ -3,6 +3,7 @@ import unittest
 from fastapi.testclient import TestClient
 
 from miax.conversation import ConversationRunner
+from miax.neural import NeuralEngine
 from miax.providers.base import ModelConnection
 from miax.providers.errors import ProviderError
 from miax.models import ModelInfo
@@ -26,11 +27,13 @@ class HttpTests(unittest.TestCase):
     def setUp(self):
         self.local = RecordingProvider()
         self.api = RecordingProvider("API")
-        self.assistant = ConversationRunner({
+        self.assistant = ConversationRunner(NeuralEngine({
             "local": ModelConnection("local", "My laptop", "ollama", self.local),
             "api": ModelConnection("api", "My provider", "compatible-api", self.api),
-        }, "Test instructions")
-        self.client = self.enterContext(TestClient(create_chat_app(self.assistant, assistant_name="Test")))
+        }), "Test instructions")
+        self.client = self.enterContext(TestClient(create_chat_app(
+            self.assistant.neural, assistant_name="Test", reply_handler=self.assistant.reply
+        )))
 
     def test_same_model_name_is_resolved_by_connection_without_shared_selection(self):
         catalog = self.client.get("/models").json()
@@ -65,14 +68,14 @@ class HttpTests(unittest.TestCase):
             async def list_models(self):
                 raise ProviderError("provider_unavailable", "Unavailable")
 
-        self.assistant.connections = {**self.assistant.connections, "offline": ModelConnection("offline", "Offline", "ollama", Unavailable())}
+        self.assistant.neural.replace({**self.assistant.neural.connections, "offline": ModelConnection("offline", "Offline", "ollama", Unavailable())})
         response = self.client.get("/models")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()["models"]), 4)
         self.assertEqual(response.json()["connections"][-1]["status"], "error")
 
     def test_removing_connection_never_falls_back(self):
-        self.assistant.connections = {"api": self.assistant.connections["api"]}
+        self.assistant.neural.replace({"api": self.assistant.neural.connections["api"]})
         response = self.client.post("/chat", json={"connection_id": "local", "model": "small", "messages": [{"role": "user", "content": "Hello"}]})
         self.assertEqual(response.status_code, 409)
         self.assertEqual(self.api.calls, [])
