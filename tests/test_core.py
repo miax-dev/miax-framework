@@ -6,11 +6,11 @@ import unittest
 import httpx
 
 from miax.core import Core, CoreError, FunctionModule
-from miax.neural.text.messages import Message, ToolCall
+from miax.neural.text.messages import Message, ToolCall, ToolSpec
 from miax.neural.providers.capabilities import ProviderReceipt
 from miax.neural.providers.ollama import OllamaProvider
 from miax.neural.providers.openai_compatible import OpenAICompatibleProvider
-from miax.tools import NativeTools, ToolEngine, ToolEngineModule, ToolProviderModule
+from miax.tools import NativeTools, ToolDefinition, ToolEngine, ToolEngineModule, ToolProviderModule
 
 
 class CoreTests(unittest.IsolatedAsyncioTestCase):
@@ -43,16 +43,19 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_tool_engine_discovers_providers_registered_in_any_order(self):
         tools = NativeTools('test.tools')
-        tools.tool('echo', 'Echo', {'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text']})(lambda text: text)
+        definition = ToolDefinition('echo', 'Echo', {
+            'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text'],
+        })
+        tools.add(definition, lambda text: text)
         engine = ToolEngine()
         core = Core()
         core.add(ToolProviderModule(tools))
         core.add(ToolEngineModule(engine))
         await core.start()
-        self.assertEqual([spec.name for spec in engine.specs()], ['echo'])
-        self.assertEqual((await engine.invoke(ToolCall('1', 'echo', {'text': 'hi'}))).content, 'hi')
-        self.assertTrue((await engine.invoke(ToolCall('2', 'echo', {}))).is_error)
-        self.assertTrue((await engine.invoke(ToolCall('3', 'missing', {}))).is_error)
+        self.assertEqual(engine.specs(), (definition,))
+        self.assertEqual((await engine.invoke('echo', {'text': 'hi'})).content, 'hi')
+        self.assertTrue((await engine.invoke('echo', {})).is_error)
+        self.assertTrue((await engine.invoke('missing', {})).is_error)
         await core.stop()
         self.assertEqual(engine.specs(), ())
 
@@ -70,11 +73,10 @@ class ProviderToolTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json={'done': True, 'message': {'role': 'assistant', 'content': '', 'tool_calls': [
                 {'function': {'name': 'get_time', 'arguments': {}}}]}})
 
-        tools = NativeTools('t')
-        tools.tool('get_time', 'Time')(lambda: '')
+        tools = (ToolSpec('get_time', 'Time'),)
         async with httpx.AsyncClient(base_url='http://localhost', transport=httpx.MockTransport(handler)) as client:
             calls = [event async for event in OllamaProvider(client).generate(
-                [Message('user', 'hi')], model='m', tools=tools.tools(), settings={}, stream=False)
+                [Message('user', 'hi')], model='m', tools=tools, settings={}, stream=False)
                 if isinstance(event, ToolCall)]
         self.assertEqual(bodies[0]['tools'][0]['function']['name'], 'get_time')
         self.assertEqual(calls[0].name, 'get_time')
@@ -87,10 +89,9 @@ class ProviderToolTests(unittest.IsolatedAsyncioTestCase):
         ]
         content = ''.join(f'data: {json.dumps(event)}\n\n' for event in events) + 'data: [DONE]\n\n'
         transport = httpx.MockTransport(lambda request: httpx.Response(200, text=content))
-        tools = NativeTools('t')
-        tools.tool('get_time', 'Time')(lambda timezone: '')
+        tools = (ToolSpec('get_time', 'Time'),)
         async with httpx.AsyncClient(transport=transport) as client:
             provider = OpenAICompatibleProvider(client, 'http://api', ('m',))
-            items = [item async for item in provider.generate([Message('user', 'hi')], model='m', tools=tools.tools(), settings={})
+            items = [item async for item in provider.generate([Message('user', 'hi')], model='m', tools=tools, settings={})
                      if not isinstance(item, ProviderReceipt)]
         self.assertEqual(items, [ToolCall('c1', 'get_time', {'timezone': 'UTC'})])

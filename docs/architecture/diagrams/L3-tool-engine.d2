@@ -20,10 +20,10 @@ tools: "miax.tools" {
     link: ../../../src/miax/tools/engine.py
   }
   catalog: "Catalog\n_catalog()" {class: component; tooltip: "Rebuilt on every specs() and invoke(): asks each provider for tools(). Invalid names are skipped; a name already taken is shadowed (first provider wins). A provider that fails to list is skipped."}
-  invoke: "Invocation\ninvoke(call)" {class: component; tooltip: "Unknown tool, missing required arguments, TypeError, timeout (30 s) and exceptions all become ToolResult(is_error=True). Results longer than 16000 characters are truncated."}
+  invoke: "Invocation\ninvoke(name, arguments)" {class: component; tooltip: "Unknown tool, missing required arguments, TypeError, timeout (30 s) and exceptions all become ToolResult(is_error=True). Results longer than 16000 characters are truncated."}
   provider: "Tool provider protocol\nToolProvider: id, tools(), invoke()" {class: contract}
   pmodule: "Tool provider module\nToolProviderModule" {class: component; tooltip: "Provides one ToolProvider under miax.tools.provider/1."}
-  native: "Native tools\nNativeTools" {class: component; tooltip: "In-process Python functions. tool() decorator or add(spec, function); sync or async."}
+  native: "Native tools\nNativeTools" {class: component; tooltip: "In-process Python functions. tool() decorator or add(definition, function); sync or async."}
   system: "System tools\nsystem_tools(): get_current_time" {class: component; link: ../../../src/miax/tools/system.py}
 
   module <-> engine: "add_provider() / remove_provider()" {class: owns}
@@ -40,7 +40,7 @@ mcp: "MCP tool provider" {class: planned}
 permissions: "Permissions and\nconfirmation for tools" {class: planned}
 identity: "Tool identity and\nrelationships" {class: planned}
 
-host -> tools.engine: "specs(), invoke(ToolCall) → ToolResult" {class: calls}
+host -> tools.engine: "specs() → ToolDefinition records\ninvoke(name, arguments) → ToolResult" {class: calls}
 tools.module -> core: "subscribe(miax.tools.provider/1),\nprovide(miax.tools/1)" {class: contract-use}
 tools.pmodule -> core: "provide(miax.tools.provider/1)" {class: contract-use}
 mcp -> tools.provider: "would implement" {class: planned-edge}

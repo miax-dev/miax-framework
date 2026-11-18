@@ -5,14 +5,12 @@ The engine handles tool mechanics only. Agents decide when to call tools.
 
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import inspect
 import json
 import logging
 import re
 from typing import Any, Protocol
-
-from miax.neural.text.messages import ToolCall, ToolSpec
 
 log = logging.getLogger(__name__)
 
@@ -21,6 +19,15 @@ TOOL_PROVIDER = 'miax.tools.provider/1'
 
 _NAME = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 MAX_RESULT = 16000
+
+
+@dataclass(frozen=True)
+class ToolDefinition:
+    """Metadata for a registered executable tool."""
+
+    name: str
+    description: str
+    parameters: Mapping[str, Any] = field(default_factory=lambda: {'type': 'object', 'properties': {}})
 
 
 @dataclass(frozen=True)
@@ -34,7 +41,7 @@ class ToolProvider(Protocol):
 
     id: str
 
-    def tools(self) -> Sequence[ToolSpec]: ...
+    def tools(self) -> Sequence[ToolDefinition]: ...
     async def invoke(self, name: str, arguments: Mapping[str, Any]) -> ToolResult | str | Any: ...
 
 
@@ -43,22 +50,24 @@ class NativeTools:
 
     def __init__(self, id: str):
         self.id = id
-        self._tools: dict[str, tuple[ToolSpec, Callable[..., Any | Awaitable[Any]]]] = {}
+        self._tools: dict[str, tuple[ToolDefinition, Callable[..., Any | Awaitable[Any]]]] = {}
 
-    def add(self, spec: ToolSpec, function: Callable[..., Any | Awaitable[Any]]):
-        if not _NAME.match(spec.name):
-            raise ValueError(f'Invalid tool name: {spec.name!r}')
-        self._tools[spec.name] = (spec, function)
+    def add(self, definition: ToolDefinition, function: Callable[..., Any | Awaitable[Any]]):
+        if not _NAME.match(definition.name):
+            raise ValueError(f'Invalid tool name: {definition.name!r}')
+        self._tools[definition.name] = (definition, function)
 
     def tool(self, name: str, description: str, parameters: Mapping[str, Any] | None = None):
         """Decorator form of :meth:`add`."""
         def register(function):
-            self.add(ToolSpec(name, description, parameters or {'type': 'object', 'properties': {}}), function)
+            definition = (ToolDefinition(name, description) if parameters is None
+                          else ToolDefinition(name, description, parameters))
+            self.add(definition, function)
             return function
         return register
 
-    def tools(self) -> Sequence[ToolSpec]:
-        return tuple(spec for spec, _ in self._tools.values())
+    def tools(self) -> Sequence[ToolDefinition]:
+        return tuple(definition for definition, _ in self._tools.values())
 
     async def invoke(self, name: str, arguments: Mapping[str, Any]):
         _, function = self._tools[name]
@@ -66,7 +75,7 @@ class NativeTools:
         return await result if inspect.isawaitable(result) else result
 
 
-def _missing(spec: ToolSpec, arguments: Mapping[str, Any]) -> list[str]:
+def _missing(spec: ToolDefinition, arguments: Mapping[str, Any]) -> list[str]:
     required = spec.parameters.get('required', ()) if isinstance(spec.parameters, Mapping) else ()
     return [name for name in required if name not in arguments]
 
@@ -96,8 +105,8 @@ class ToolEngine:
     def providers(self) -> tuple[ToolProvider, ...]:
         return tuple(self._providers)
 
-    def _catalog(self) -> dict[str, tuple[ToolSpec, ToolProvider]]:
-        catalog: dict[str, tuple[ToolSpec, ToolProvider]] = {}
+    def _catalog(self) -> dict[str, tuple[ToolDefinition, ToolProvider]]:
+        catalog: dict[str, tuple[ToolDefinition, ToolProvider]] = {}
         for provider in self._providers:
             try:
                 specs = provider.tools()
@@ -113,29 +122,29 @@ class ToolEngine:
                     catalog[spec.name] = (spec, provider)
         return catalog
 
-    def specs(self) -> tuple[ToolSpec, ...]:
+    def specs(self) -> tuple[ToolDefinition, ...]:
         return tuple(spec for spec, _ in self._catalog().values())
 
-    async def invoke(self, call: ToolCall) -> ToolResult:
-        """Failures become error results so a model can recover or explain them."""
-        found = self._catalog().get(call.name)
+    async def invoke(self, name: str, arguments: Mapping[str, Any]) -> ToolResult:
+        """Execute one named tool and report ordinary failures as results."""
+        found = self._catalog().get(name)
         if found is None:
-            return ToolResult(f'Unknown tool: {call.name}.', True)
+            return ToolResult(f'Unknown tool: {name}.', True)
         spec, provider = found
-        arguments = dict(call.arguments)
+        arguments = dict(arguments)
         missing = _missing(spec, arguments)
         if missing:
             return ToolResult('Missing required arguments: ' + ', '.join(missing) + '.', True)
         try:
             async with asyncio.timeout(self.timeout):
-                value = await provider.invoke(call.name, arguments)
+                value = await provider.invoke(name, arguments)
         except TimeoutError:
-            return ToolResult(f'The tool {call.name} did not finish in time.', True)
+            return ToolResult(f'The tool {name} did not finish in time.', True)
         except TypeError as error:
-            return ToolResult(f'Invalid arguments for {call.name}: {error}', True)
-        except Exception as error:  # noqa: BLE001 - reported to the model, not raised
-            log.exception('Tool %s failed', call.name)
-            return ToolResult(f'The tool {call.name} failed: {error}', True)
+            return ToolResult(f'Invalid arguments for {name}: {error}', True)
+        except Exception as error:  # noqa: BLE001 - reported to the caller, not raised
+            log.exception('Tool %s failed', name)
+            return ToolResult(f'The tool {name} failed: {error}', True)
         content = _text(value)
         if len(content) > MAX_RESULT:
             content = content[:MAX_RESULT] + '\n[Result truncated.]'

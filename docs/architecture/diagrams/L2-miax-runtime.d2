@@ -75,4 +75,4 @@ capabilities.mcp -> registration.contracts.provider: "would provide" {class: pla
 capabilities.tools -> capabilities.native: "invoke(name, arguments)" {class: calls}
 capabilities.neural -> capabilities.providers: "capabilities() / operation-specific inference" {class: calls}
 host -> capabilities.neural: "submit inference" {class: calls}
-host -> capabilities.tools: "decide when to invoke a tool" {class: calls}
+host -> capabilities.tools: "list definitions; invoke by name and arguments" {class: calls}

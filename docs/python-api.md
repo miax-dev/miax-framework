@@ -9,11 +9,13 @@ Implemented Python contracts, examples and resource-lifetime rules. See the
 The framework does not provide a conversation runner, agent loop or chat server.
 A host provides the message history and tool definitions to `TextGeneration`,
 and gets text and structured tool calls back. `Message`, `ToolSpec` and
-`ToolCall` live in `miax.neural.text.messages`. `ToolEngine.specs()` lists
-registered tools; `ToolEngine.invoke(call)` executes one explicit call. The
-host decides if and when to execute a call, how to present intermediate output,
-and whether to send results back for another inference. Inference never invokes
-tools on its own.
+`ToolCall` live in `miax.neural.text.messages`. Separately, `ToolEngine.specs()`
+lists registered `ToolDefinition` records. The host can select definitions and
+turn them into model-facing `ToolSpec` values. If the host approves a model's
+request, it calls `await tool_engine.invoke(call.name, call.arguments)`; the
+call ID and provider metadata stay on the inference side of the boundary.
+The host decides whether to feed the result back to the model. Neither engine
+needs the other, and inference never invokes tools on its own.
 
 ## Speech and audio
 
