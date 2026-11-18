@@ -1,1 +1,1 @@
-"""Reusable assistant components. HTTP support is an optional adapter."""
+"""Reusable components for building assistants and other AI applications."""

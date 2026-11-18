@@ -3,10 +3,14 @@ import unittest
 
 import httpx
 
-from miax.providers.openai_compatible import OpenAICompatibleProvider
-from miax.messages import Message
-from miax.providers.errors import ProviderError
-from miax.models import ModelInfo
+from miax.neural.providers.openai_compatible import OpenAICompatibleProvider
+from miax.neural.text.messages import Message
+from miax.neural.errors import ProviderError
+
+
+async def complete(provider, messages, *, model):
+    return ''.join([event async for event in provider.generate(messages, model=model, settings={}, stream=False)
+                    if isinstance(event, str)])
 
 
 class OpenAICompatibleProviderTests(unittest.IsolatedAsyncioTestCase):
@@ -19,13 +23,13 @@ class OpenAICompatibleProviderTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, json={"data": [{"id": "chat"}, {"id": "embedding"}]})
             body = json.loads(request.content)
             self.assertEqual(body, {"model": "chat", "messages": [{"role": "system", "content": "Instructions"}, {"role": "user", "content": "Hello"}], "stream": False})
-            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "API fixture reply"}}]})
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "API fixture reply"}}]})
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             provider = OpenAICompatibleProvider(client, "https://provider.example/v1", ("chat",), "synthetic-test-key")
-            self.assertEqual(await provider.list_models(), [ModelInfo("chat")])
-            self.assertEqual(await provider.complete([Message("system", "Instructions"), Message("user", "Hello")], model="chat"), "API fixture reply")
+            self.assertEqual([model.id for model in await provider.discover()], ["chat"])
+            self.assertEqual(await complete(provider, [Message("system", "Instructions"), Message("user", "Hello")], model="chat"), "API fixture reply")
             with self.assertRaises(ProviderError):
-                await provider.complete([], model="embedding")
+                await complete(provider, [], model="embedding")
             self.assertNotIn("synthetic-test-key", repr(provider))
         self.assertEqual(len(calls), 2)
 
@@ -34,7 +38,7 @@ class OpenAICompatibleProviderTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(status=status):
                 async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(status, text="secret diagnostic"))) as client:
                     with self.assertRaises(ProviderError) as caught:
-                        await OpenAICompatibleProvider(client, "https://provider.example/v1", ("chat",)).list_models()
+                        await OpenAICompatibleProvider(client, "https://provider.example/v1", ("chat",)).discover()
                     self.assertEqual(caught.exception.code, code)
                     self.assertNotIn("secret diagnostic", str(caught.exception))
 
@@ -42,8 +46,8 @@ class OpenAICompatibleProviderTests(unittest.IsolatedAsyncioTestCase):
         for body in [{}, {"data": [None]}, {"data": [{"id": None}]}]:
             async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=body))) as client:
                 with self.assertRaises(ProviderError):
-                    await OpenAICompatibleProvider(client, "https://provider.example/v1", ("chat",)).list_models()
+                    await OpenAICompatibleProvider(client, "https://provider.example/v1", ("chat",)).discover()
         for body in [{"choices": []}, {"choices": [{"message": []}]}, {"choices": [{"message": {"role": "assistant", "content": None}}]}]:
             async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=body))) as client:
                 with self.assertRaises(ProviderError):
-                    await OpenAICompatibleProvider(client, "https://provider.example/v1", ("chat",)).complete([], model="chat")
+                    await complete(OpenAICompatibleProvider(client, "https://provider.example/v1", ("chat",)), [], model="chat")

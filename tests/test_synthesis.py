@@ -9,8 +9,9 @@ import unittest
 from unittest.mock import patch
 import wave
 
-from miax.speech.piper import PiperSynthesizer
-from miax.speech.synthesis import VoiceProfile, SynthesisError
+from miax.neural.speech.local.piper import PiperProvider
+from miax.neural.speech.synthesis import VoiceProfile
+from miax.neural.errors import ProviderError
 
 
 class SynthesisTests(unittest.IsolatedAsyncioTestCase):
@@ -32,17 +33,17 @@ else:
   audio.writeframes(b"\\x01\\x10" * 2205)
 ''')
             profile = VoiceProfile("test", model)
-            synth = PiperSynthesizer(Path(sys.executable))
-            clip = await synth.synthesize("hello", profile=profile)
+            synth = PiperProvider(Path(sys.executable), {"test": profile})
+            clip = await synth.synthesize_clip("hello", profile=profile)
             self.assertEqual(clip.media_type, "audio/wav")
             with wave.open(io.BytesIO(clip.content)) as audio:
                 self.assertEqual(audio.getnframes(), 2205)
             for text, code in [("invalid", "synthesis_failed"), ("x" * 8001, "invalid_speech_text")]:
-                with self.assertRaises(SynthesisError) as error:
-                    await synth.synthesize(text, profile=profile)
+                with self.assertRaises(ProviderError) as error:
+                    await synth.synthesize_clip(text, profile=profile)
                 self.assertEqual(error.exception.code, code)
             receipt.unlink()
-            task = asyncio.create_task(synth.synthesize("hang", profile=profile))
+            task = asyncio.create_task(synth.synthesize_clip("hang", profile=profile))
             try:
                 async with asyncio.timeout(5):
                     while not receipt.exists():
@@ -54,10 +55,10 @@ else:
                     await task
             self.assertIsNotNone(process.returncode)
             self.assertIsNone(synth._process)
-            self.assertEqual((await synth.synthesize("again", profile=profile)).media_type, "audio/wav")
+            self.assertEqual((await synth.synthesize_clip("again", profile=profile)).media_type, "audio/wav")
             synth.timeout = .05
-            with self.assertRaises(SynthesisError) as error:
-                await synth.synthesize("hang", profile=profile)
+            with self.assertRaises(ProviderError) as error:
+                await synth.synthesize_clip("hang", profile=profile)
             self.assertEqual(error.exception.code, "synthesis_timeout")
             await synth.close()
             self.assertFalse(synth.available(profile))
@@ -76,6 +77,6 @@ with wave.open(sys.argv[sys.argv.index("--output-file")+1],"wb") as audio:
  audio.writeframes(b"\\x01\\x10" * 2205)
 ''')
             executable.chmod(0o755)
-            synth = PiperSynthesizer(executable, module=False)
-            self.assertEqual((await synth.synthesize("hello", profile=VoiceProfile("test", model))).media_type, "audio/wav")
+            synth = PiperProvider(executable, {}, module=False)
+            self.assertEqual((await synth.synthesize_clip("hello", profile=VoiceProfile("test", model))).media_type, "audio/wav")
             await synth.close()

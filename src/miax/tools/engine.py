@@ -12,7 +12,7 @@ import logging
 import re
 from typing import Any, Protocol
 
-from ..messages import ToolCall, ToolSpec
+from miax.neural.text.messages import ToolCall, ToolSpec
 
 log = logging.getLogger(__name__)
 

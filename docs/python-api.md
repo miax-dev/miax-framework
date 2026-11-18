@@ -4,162 +4,65 @@ Implemented Python contracts, examples and resource-lifetime rules. See the
 [root README](../README.md) for setup and the
 [framework architecture](framework-architecture.md) for ownership and design.
 
-## Conversation and HTTP contract
+## Composing inference and tools
 
-For stateless text, construct `ConversationRunner(neural, instructions)` with
-a caller-owned `NeuralEngine(connections)`, where each
-`ModelConnection(id, name, kind, provider)` has stable application-owned identity. A provider
-implements discovery and its supported inference operations. Every
-`assistant.reply(history, connection_id=..., model=...)` supplies its selection explicitly; no
-process-wide mutable model setting, router, or automatic fallback is introduced.
+The framework does not provide a conversation runner, agent loop or chat server.
+A host provides the message history and tool definitions to `TextGeneration`,
+and gets text and structured tool calls back. `Message`, `ToolSpec` and
+`ToolCall` live in `miax.neural.text.messages`. `ToolEngine.specs()` lists
+registered tools; `ToolEngine.invoke(call)` executes one explicit call. The
+host decides if and when to execute a call, how to present intermediate output,
+and whether to send results back for another inference. Inference never invokes
+tools on its own.
 
-- `GET /health`: application identity, not model readiness.
-- `GET /models`: `{connections: [...], models: [...]}`. Connection summaries
-  include ready/empty/error status and safe errors. Models include `name`,
-  nullable `size_bytes`, `connection_id`, `connection_name`, and provider kind.
-  Discovery runs concurrently and isolates connection failures.
-- `POST /chat`: `{ "connection_id": "local", "model": "installed-name", "messages": [...] }`;
-  response contains the assistant message and the connection/model selection.
+## Speech and audio
 
-The same model name can exist on several connections; it is never a global key.
-The application may call `neural.replace(connections)` after saving settings. Each
-reply captures its provider before awaiting generation, so an in-flight turn
-keeps its original target. Removed connections fail without fallback. Configuration
-storage, credential entry, and enabled-model decisions belong to the host.
-
-For stateful interactions, construct
-`AssistantRuntime(identity, neural, store, instructions=...)` instead.
-Neither interface creates another engine. The caller closes active interactions
-and calls `neural.aclose()` before closing shared provider resources.
-`create_chat_app(neural, assistant_name=..., reply_handler=...)` requires explicit
-reply behavior; it never chooses between stateless and stateful execution.
-
-The Ollama adapter checks `/api/tags` before each generation and inspects the
-selected `/api/show` metadata to reject cloud aliases. It never pulls a missing
-model. Catalog and inspection calls time out after 3 seconds; generation after
-120 seconds. Missing, stale, cloud, or non-generation models fail clearly rather
-than changing the model. Browser preferences and UI belong to the consumer.
-
-The compatible API adapter expects `GET /models` with `data[].id` and
-`POST /chat/completions` with `choices[0].message.content`. It exposes only
-caller-enabled IDs present in the catalog; catalog capabilities are not guessed.
-The caller supplies an API base URL and optional key plus a shared HTTP client.
-Catalog requests time out after 5 seconds; generation after 120 seconds. It does
-not perform automatic retries or paid fallback. Native Gemini and OpenRouter
-have separate adapters described below.
-
-## Speech transcription
-
-`miax.audio` supplies `AudioClip`, `PreparedAudio`, and `FFmpegAudioProcessor` for
-bounded decoding, PCM conversion and optional light denoising independent of a
-browser. `miax.speech.transcription` supplies `Transcriber` and `Transcript`;
-`miax.speech.whisper_cpp.WhisperCppTranscriber` uses an application-configured
-whisper.cpp executable and model, kept warm over a loopback worker with a private request namespace.
-The host owns setup/resource locations and calls `close()` on shutdown. Cancelling
-transcription terminates the owned worker; later requests explicitly restart it.
-No downloads or assistant interactions occur here. Read the
-[approved speech architecture](speech-and-audio.md) before extending it.
-`miax.speech.synthesis` defines `Synthesizer` and `VoiceProfile` (model,
-speaker and supported timing settings). `miax.speech.piper.PiperSynthesizer`
-uses a host-installed Piper Python environment (`-m piper`) or, with
-`module=False`, a standalone Piper executable to produce bounded mono PCM16 WAV
-`AudioClip`s. Each explicit utterance owns a subprocess; cancellation, timeout
-and shutdown terminate it and remove temporary audio. The host selects profiles,
-installs resources and handles transport; interfaces own playback. No browser,
-chat model, paid service or automatic downloads are required. Model loading is
-per utterance; live coordination remains future work.
-
-### Neural Engine speech operations
-
-`SpeechTranscription` (`speech.transcribe`) and `SpeechSynthesis` (`speech.speak`)
-use the same request handles, exact selection, observers and cancellation as
-text and vector operations. They adapt, rather than replace, the independent
-speech contracts above. Given host-configured `transcriber`, `synthesizer`,
-`profile` and `prepared_audio`:
+`miax.audio` provides `AudioClip`, `PreparedAudio` and `FFmpegAudioProcessor`.
+Audio preparation is separate from transcription, synthesis, capture and playback.
+Piper and whisper.cpp implement the Neural speech provider contracts directly.
+Pass configured executable and model paths; discovery neither starts a worker
+nor installs a model. Whisper uses the optional `network` extra.
 
 ```python
 from miax.neural import NeuralEngine, SpeechTranscription, SpeechSynthesis
-from miax.providers import ModelConnection
-from miax.providers.speech import LocalTranscriptionProvider, LocalSynthesisProvider
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.speech.local.piper import PiperProvider
+from miax.neural.speech.local.whisper_cpp import WhisperCppProvider
 
-dictation = ModelConnection("dictation", "Local dictation", "local-speech",
-    LocalTranscriptionProvider({"installed-recognizer": transcriber}))
-read_aloud = ModelConnection("read-aloud", "Local read-aloud", "local-speech",
-    LocalSynthesisProvider(synthesizer, {"selected-voice-model": profile}))
-engine = NeuralEngine({dictation.id: dictation, read_aloud.id: read_aloud})
+whisper = WhisperCppProvider(whisper_binary, whisper_weights, model_name="recognizer")
+piper = PiperProvider(piper_binary, {"voice": voice_profile})
+recognition = ModelConnection("stt", "Local transcription", "whisper", whisper)
+speech = ModelConnection("tts", "Local synthesis", "piper", piper)
+engine = NeuralEngine({"stt": recognition, "tts": speech})
 try:
-    transcript = await engine.infer(SpeechTranscription(
-        dictation, "installed-recognizer", prepared_audio,
-        settings={"language": "en"},
-    )).result()
-    clip = await engine.infer(SpeechSynthesis(
-        read_aloud, "selected-voice-model", "Text selected for read-aloud",
-        settings={"voice": profile.id},
-    )).result()
+    transcript = await engine.infer(SpeechTranscription(recognition, "recognizer", prepared_audio)).result()
+    clip = await engine.infer(SpeechSynthesis(speech, "voice", transcript.text)).result()
 finally:
     await engine.aclose()
-    await transcriber.close()
-    await synthesizer.close()
+    await whisper.close()
+    await piper.close()
 ```
 
-Transcription captures nonempty prepared mono PCM16 audio and its processing
-evidence, not a microphone or encoded recording. Synthesis captures text and
-returns an `AudioClip`; it neither plays audio nor invokes an assistant.
-Outputs are `None` until a complete immutable `Transcript` or `AudioClip` arrives.
-An empty transcript is valid for silence; missing, duplicate, malformed or
-wrong-language final results fail explicitly. A terminal failure/cancellation
-can retain an already produced result; check status rather than assuming output
-alone implies success.
+A request returns one complete `Transcript` or `AudioClip`. Streaming speech is
+unsupported; observing a request does not make speech incremental. Explicit
+cancellation reaches owned subprocess cleanup. To use the adapters without a
+Neural Engine, call `transcribe_clip` or `synthesize_clip` directly. See
+[Speech and audio](speech-and-audio.md) for capability and ownership details.
 
-The local providers snapshot their model-resource/profile mappings. Discovery
-only inspects configured availability, never loads/downloads models or starts a
-worker. Their provider-model IDs identify explicit host configurations, not
-attested weights; resource paths are not catalog or receipt fields. Use an exact
-discovered offering with `engine.resolve(..., operation="speech.transcribe")`
-or `"speech.speak"` and the corresponding operation's `from_selection()` when
-using a catalog. The host must not reconfigure a shared worker in flight.
+## Text streaming
 
-Local transcription has a fixed configured language (English by default,
-matching the current Whisper adapter). Local synthesis fixes `voice`,
-`speaker_id` and `length_scale` to each selected `VoiceProfile`; a conflicting
-request fails instead of changing profile or silently ignoring controls.
-Multiple profiles can share one synthesizer. Receipts retain fixed settings and
-the transcriber's reported model; synthesis model attestation, token accounting
-and monetary cost stay unknown when not reported, not invented as zero.
-
-These backends return complete results and explicitly report streaming
-unsupported: request events do not imply incremental transcription or chunked
-speech. Cancellation reaches the existing owned-worker/process cleanup;
-finishing one request does not close shared speech resources. The host shuts
-down the engine before closing its transcribers/synthesizers. No hosted speech
-service, capture/playback layer, live Voice Interaction Engine, Tool Engine,
-automatic retry or product wiring is added. Text-specific spending/recovery
-wrappers are not silently generalized to speech.
-
-## Streaming contract
-
-`provider.stream(messages, model=...)` and
-`assistant.stream_reply(history, connection_id=..., model=...)` yield text deltas.
-Clean exhaustion means completion; errors (including missing completion markers
-or length stops) raise safe `ProviderError`s. Hosts must use `contextlib.aclosing`
-and cancel/close the iterator on Stop, timeout, or early exit. Cancellation closes
-the caller-owned HTTP response; it does not close the shared client. Selection is
-captured when `stream_reply` is called, before background task scheduling.
-
-Ollama streams NDJSON with its existing installed-local-model guards. Compatible
-APIs stream SSE text deltas and require a `stop` finish followed by `[DONE]`.
-Neither protocol supplies acknowledged cancellation; socket closure cannot
-guarantee immediate remote compute termination or reversal of charges. Persistence,
-observer reconnection, deadlines, output limits, and partial-turn context policy
-belong to the host. Existing `complete`, `reply`, and HTTP `/chat` remain available.
-No automatic retry or non-streaming fallback is performed.
+`TextGeneration` uses the provider's capability-aware `generate()` operation.
+Ollama streams NDJSON; compatible APIs stream SSE. Missing completion markers
+or length stops surface as `ProviderError`s, not successful partial replies.
+No automatic retry or non-streaming fallback is performed. Closing a transport
+cannot guarantee that a remote provider stopped computing or reversed charges.
 
 ## Neural Engine request lifecycle
 
 `miax.neural` submits inference independently of its consumers:
 
 ```python
-from miax.messages import Message
+from miax.neural.text.messages import Message
 from miax.neural import NeuralEngine, TextGeneration
 
 engine = NeuralEngine()
@@ -234,27 +137,16 @@ answer = await request.result()
   permanently rejects new submissions, cancels active work and awaits cleanup.
   `NeuralEngineModule` does this before closing host-owned shared resources.
 
-The old `InferenceTarget.complete/stream` API is removed, with no compatibility
-shim. The framework tool agent now owns one handle per round and explicitly
-cancels it when its own iterator closes. `AssistantRuntime` and
-`ConversationRunner` require a caller-owned engine; stateless conversations
-also use request handles rather than calling providers directly. Roscoe supplies
-its module-provided engine. The HTTP adapter takes an explicit reply handler
-and does not introduce another inference path.
-
 ## Neural capabilities, settings and provider evidence
 
-Rich discovery requires `discover()` and `capabilities(model)`, independently
+Discovery requires `discover()` and `capabilities(model)`, independently
 of optional operation methods such as `generate`, `embed` and `rerank`.
-Non-chat providers need not implement fake chat generation; their legacy chat
-model listing is empty. `TextGeneration` checks the operation, requested features and
-settings before generation. Capabilities report `supported`, `unsupported` or
+Providers only implement the operations they support. `TextGeneration` checks
+the operation, requested features and settings before generation. Capabilities
+report `supported`, `unsupported` or
 `unknown`; settings report `configurable`, `fixed`, `unsupported` or `unknown`.
 Explicit tools or settings with unknown/unsupported capabilities fail clearly,
-without omitting them. The tool agent instead chooses whether to offer its
-optional tools after checking model-level support. Minimal custom chat providers
-can still implement the basic completion/streaming contracts, but cannot accept
-unverifiable settings through the Neural Engine.
+without omitting them. The caller decides which tools to offer.
 
 Common text settings use `temperature`, `top_p`, `top_k`,
 `max_output_tokens`, `seed`, `stop` (a tuple of strings), `frequency_penalty` and
@@ -315,8 +207,7 @@ not assumed to be probabilities or comparable across models. No chat-prompt,
 cosine-similarity or fabricated-score fallback is used. Malformed/truncated
 results fail explicitly, retaining available output and receipts.
 
-- **Ollama:** `/api/embed`, with embedding-only models included in rich
-  discovery and still excluded from legacy chat lists when reported as such.
+- **Ollama:** `/api/embed`, with embedding-only models included in discovery.
   Installed-local checks also apply to embeddings; cloud aliases and missing
   weights fail, never pull. Requests set `truncate=False`.
 - **Native Gemini:** `batchEmbedContents` with ordered text parts and optional
@@ -468,13 +359,13 @@ recovery mechanism is separate from the single-execution engine API.
 
 ## Explicit text recovery
 
-`miax.agents.TextRecovery` is an opt-in orchestrator, not a change to
+`miax.neural.recovery.TextRecovery` is an opt-in orchestrator, not a change to
 `NeuralEngine.infer()` or any provider adapter. Supply an explicit attempt limit
 and an explicit ordered list of permitted connections:
 
 ```python
 from contextlib import aclosing
-from miax.agents import RecoveryCompleted, RecoveryStarted, TextRecovery
+from miax.neural.recovery import RecoveryCompleted, RecoveryStarted, TextRecovery
 
 reference = ModelReference(exact_variant_id, providers=("primary", "approved-alternative"))
 async with aclosing(TextRecovery(max_attempts=2).run(engine, reference, messages)) as events:
@@ -517,12 +408,11 @@ Its optional `authorize(operation)` callback can wrap every captured attempt
 in `BudgetedText`; changing the captured operation is rejected. The caller must
 authorize the permitted connections and repeated attempts, which can incur
 charges even when earlier attempts returned no output. Unknown accounting stays
-unknown in every attempt's receipt. `ToolAgent`, `AssistantRuntime` and Roscoe
-do not enable this workflow automatically.
+unknown in every attempt's receipt. Hosts opt in explicitly.
 
 ## Scoped spending authorization
 
-`miax.agents.SpendingLedger` provides opt-in policy mechanisms in a separate,
+`miax.neural.budget.spending.SpendingLedger` provides opt-in policy mechanisms in a separate,
 explicit SQLite file in a host-owned private directory. It does not collect
 user approval or choose models. The host calls `approve(scope_id, offering_id,
 amount=..., currency=..., expires_at=...)` only after approval for that exact
@@ -531,7 +421,7 @@ resets existing charges or reservations; revocation blocks new paid reservations
 without pretending outstanding remote work was refunded.
 
 ```python
-from miax.agents import BudgetedText, SpendingLedger, SpendingQuote
+from miax.neural.budget.spending import BudgetedText, SpendingLedger, SpendingQuote
 
 with SpendingLedger(data_directory / "spending.sqlite") as ledger:
     # The application has collected this scoped approval.

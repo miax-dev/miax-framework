@@ -1,11 +1,11 @@
 """MIAX Neural Engine."""
 
-from .catalog import (
+from miax.neural.catalog.catalog import (
     CatalogEntry, ModelCatalog, ModelReference, Offering, ResolvedModel,
     ResolutionError, SelectionRejection,
 )
 from .engine import NEURAL_ENGINE, DiscoveryResult, NeuralEngine
-from ..providers.inference import (
+from miax.neural.providers.capabilities import (
     AppliedSetting, Capabilities, Cost, DiscoveryProvider, InferenceProvider, InferenceReceipt,
     ProviderModel, ProviderReceipt, SettingCapability, Usage,
 )
@@ -15,12 +15,12 @@ from .request import (
     InferenceOperation, InferenceSnapshot, ObserverLagged, RequestHandle,
     ReceiptUpdate, RequestReceipt, RequestStatus,
 )
-from .text import TextGeneration
-from .vectors import TextEmbedding, Reranking
-from .speech import SpeechTranscription, SpeechSynthesis
-from ..providers.speech import TranscriptionProvider, SynthesisProvider
-from ..providers.vectors import EmbeddingVector, RankedDocument, EmbeddingProvider, RerankingProvider
-from .matching import (
+from miax.neural.text.generation import TextGeneration
+from miax.neural.vectors.operations import TextEmbedding, Reranking
+from miax.neural.speech.operations import SpeechTranscription, SpeechSynthesis
+from miax.neural.speech.contracts import TranscriptionProvider, SynthesisProvider
+from miax.neural.vectors.contracts import EmbeddingVector, RankedDocument, EmbeddingProvider, RerankingProvider
+from miax.neural.catalog.matching import (
     MatchAssessment, MatchContext, MatchEvidence, MatchState, MatchVerdict, ModelMatch, ModelMatcher,
 )
 

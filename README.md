@@ -1,9 +1,8 @@
 # MIAX framework
 
-Reusable building blocks for AI assistants: a Core kernel, inference, tools,
-assistant state, speech/audio, and optional hosting and supervision. Consumers
-choose their components, composition and product policies; MIAX does not require
-one assistant shape.
+Reusable building blocks for AI applications: a Core kernel, inference, tools,
+speech/audio, and optional supervision. Consumers choose and compose the parts
+they need. MIAX does not implement a finished assistant or prescribe a tool loop.
 
 ## Repository layout
 
@@ -38,12 +37,12 @@ Python requires 3.12 or newer. From this repository:
 
 ```sh
 python3.12 -m venv .venv
-.venv/bin/python -m pip install -e '.[http,network]'
+.venv/bin/python -m pip install -e '.[network]'
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-The base Python package has no third-party dependencies. The `http` extra adds
-FastAPI; `network` adds HTTPX for network providers and the Whisper worker client.
+The base Python package has no third-party dependencies. The optional `network`
+extra adds HTTPX for network providers and the local Whisper worker client.
 Tests use controlled providers/transports, not real-model inference.
 
 The Rust workspace is optional for Python-only use:
@@ -69,7 +68,7 @@ prerequisite for developing the framework.
 | [Project context](PROJECT_CONTEXT.md) | Scope, ownership and architectural guardrails |
 | [Framework architecture](docs/framework-architecture.md) | Layers, extension direction and deferred design questions |
 | [Architecture diagrams](docs/architecture/README.md) | Implemented components, flows, states and known gaps |
-| [Python API reference](docs/python-api.md) | Conversation, HTTP, inference, model catalog, recovery and spending |
+| [Python API reference](docs/python-api.md) | Inference, tools, speech, model catalog, recovery and spending |
 | [Speech and audio](docs/speech-and-audio.md) | Accepted capability boundaries and terminology |
 | [Supervisor](docs/supervisor.md) | Rust service composition and configuration |
 | [Control protocol](docs/supervisor-protocol.md) | Versioned local control messages |

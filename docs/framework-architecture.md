@@ -32,7 +32,7 @@ flowchart TB
   subgraph MIAX
     O["Operations (optional): supervisor, session helper, package updates, start rules"]
     H["Hosting (choose one): embedded library, or standalone runtime with control API"]
-    C["Capabilities (each optional): conversation, models, tools/MCP, speech, audio, memory, events, collaboration"]
+    C["Capabilities (each optional): inference, tools, speech, audio; other capabilities may be added later"]
     K["Kernel: module system, fixed or dynamic composition"]
     T["Contracts: language-neutral definitions and protocols"]
   end
@@ -57,14 +57,15 @@ flowchart TB
 5. **The framework ships mechanisms, not product choices.** It has no default
    boot start, catalogue, update channel or required module list; the
    application decides these.
-6. **Lower layers never depend on higher ones.** Parts connect only through
-   contracts.
+6. **Package hierarchy expresses ownership.** Components can share data types
+   or use other components where their responsibilities require it. There is no
+   fixed Python import matrix.
 
 ## Ownership
 
 | MIAX owns | The application owns |
 | --- | --- |
-| Contracts, protocols and the module system | Identity, personality, instructions and purpose |
+| Contracts, protocols and the module system | Product identity, personality, instructions and purpose |
 | The runtime and both composition modes | Which parts it uses and how they are composed |
 | Optional capabilities and their adapters | Policies such as start rules, update channels and required modules |
 | Optional hosting and operations components | Configuration defaults, data locations and catalogue contents |
@@ -153,7 +154,7 @@ or speculative extension infrastructure merely to reorganize consumer code.
   reversible and preserve IDs. Snapshots reject stale judgments, and no
   variant equivalence is inferred. Discovery never runs matching inference.
   Catalog synchronization, research and model tradeoff policy stay external or
-  follow-up work. Caller-owned recovery is a separate agent-layer mechanism.
+  follow-up work. Caller-owned recovery is a separate inference mechanism.
   Provider disclosures do not prove weight identity
   or that unacknowledged settings were applied.
 - **Embedding and reranking operations** (`miax.neural.vectors`) reuse the
@@ -165,9 +166,8 @@ or speculative extension infrastructure merely to reorganize consumer code.
   Unknown capability, invalid dimensions/indexes and incomplete output fail
   explicitly. No research tools, memory engine or new hosted-provider rollout
   is required.
-- **Speech operations** (`miax.neural.speech`) adapt independent Speech
-  Transcriber and Speech Synthesizer contracts to ordinary request handles and
-  exact selection. Local providers expose host-configured workers/profiles with
+- **Speech operations** (`miax.neural.speech`) use ordinary request handles and exact selection. Piper and whisper.cpp
+  implement the provider contracts directly, exposing host-configured resources with
   metadata-only availability and fixed language/voice settings. Prepared PCM
   becomes a final `Transcript`; selected text becomes a final `AudioClip`.
   Cancellation reaches existing Whisper/Piper cleanup without closing shared
@@ -177,24 +177,27 @@ or speculative extension infrastructure merely to reorganize consumer code.
   registered under `miax.tools.provider/1`. Invocation never raises: failures
   become error results returned to the model. `NativeTools` hosts in-process
   tools; an MCP adapter is a later provider.
-- **Agents** (`miax.agents`): `ToolAgent` runs the inference ⇄ tool loop with a
-  round limit. Tools are offered only when the provider and model support them,
-  so behaviour without tools is unchanged.
+- **Recovery and spending** (`miax.neural.recovery`, `miax.neural.budget`) are
+  optional caller-owned inference utilities.
   Optional `TextRecovery` owns separate, bounded attempts across explicitly
   permitted connections. Only transient failures before any output may advance;
   exact identity/input/requirements remain fixed and every attempt's handle,
   output and receipt remain accessible. It does not execute tools, enforce a
-  spending policy by default or enable itself in the assistant/tool loop.
+  spending policy by default or enable itself automatically.
   Caller-owned `SpendingLedger` and `BudgetedText` add explicit scoped paid
   grants, sourced quote/declared-quota checks and atomic reservations in a
   separate private SQLite store. Unknown accounting retains the bound; actual
   overruns are recorded and block further admission. Recovery can opt in per
   attempt. The host collects approval and supplies pricing/quota facts; these
   mechanisms neither choose substitute models nor guarantee a provider's bill.
-- The assistant runtime (`miax.assistant/1`) captures a connection and uses an
-  agent with an explicitly supplied Neural Engine; an application module
-  provides it to its interfaces. Each tool-agent round owns one request and
-  cancels it on early exit. Roscoe supplies its module-provided engine.
-  Stateless `ConversationRunner` uses the same request lifecycle without state
-  or tool orchestration. Neither constructs an engine or executes providers
-  directly; the optional HTTP adapter requires explicit engine/reply wiring.
+- **Audio** (`miax.audio`) owns audio payload types and FFmpeg preparation.
+  It does not own microphone or playback devices.
+- **Supervisor client** (`miax.supervisor.client`) speaks the local control
+  protocol independently of any consuming application.
+
+There is no preassembled assistant, conversation runner, automatic tool loop,
+chat HTTP app, or assistant database. The application assembles the building
+blocks and owns those choices. `miax.memory` and `miax.context` are placeholders;
+whether they become one capability is open. `miax.identity` is reserved for
+reusable component IDs (modules, daemons, subscribers), not product or user
+identity. It does not define a representation, persistence, lifecycle or API.

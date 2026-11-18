@@ -10,12 +10,12 @@ from miax.neural import (
     ProviderModel, ProviderReceipt, RankedDocument, Reranking, SettingCapability,
     TextEmbedding, TextGeneration,
 )
-from miax.providers.base import ModelConnection
-from miax.providers.errors import ProviderError
-from miax.providers.gemini import GeminiProvider
-from miax.providers.ollama import OllamaProvider
-from miax.providers.openai_compatible import OpenAICompatibleProvider
-from miax.providers.openrouter import OpenRouterProvider
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.errors import ProviderError
+from miax.neural.providers.gemini import GeminiProvider
+from miax.neural.providers.ollama import OllamaProvider
+from miax.neural.providers.openai_compatible import OpenAICompatibleProvider
+from miax.neural.providers.openrouter import OpenRouterProvider
 
 
 EMBED = Capabilities({'text.embed': 'supported'}, {'dimensions': SettingCapability('configurable')})
@@ -45,7 +45,6 @@ class VectorTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(base_url='http://fixture', transport=httpx.MockTransport(handler)) as client:
             provider = OllamaProvider(client)
-            self.assertEqual(await provider.list_models(), [])
             self.assertEqual((await provider.discover())[0].capabilities.operations['text.embed'], 'supported')
             inputs, settings = ['first', 'second'], {'dimensions': 2}
             request = self.engine.infer(TextEmbedding(self.connection(provider), 'm', inputs, settings))
@@ -73,7 +72,6 @@ class VectorTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             provider = OpenAICompatibleProvider(client, 'https://fixture/v1', ('m',), model_capabilities={'m': EMBED})
             connection = self.connection(provider)
-            self.assertEqual(await provider.list_models(), [])
             request = self.engine.infer(TextEmbedding(connection, 'm', ('a', 'b'), {'dimensions': 2}))
             self.assertEqual([v.index for v in await request.result()], [0, 1])
             self.assertEqual(request.snapshot.receipt.inference.provider.model, 'revision')
@@ -182,9 +180,6 @@ class VectorTests(unittest.IsolatedAsyncioTestCase):
         started, closed = asyncio.Event(), asyncio.Event()
 
         class EmbeddingsOnly:
-            async def list_models(self):
-                return []
-
             async def discover(self):
                 return (ProviderModel('m', EMBED),)
 

@@ -4,7 +4,7 @@
 direction: right
 title: "Tool Engine internals (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 
-agent: "Tool agent\nToolAgent" {class: external; link: ./L4-agents.svg}
+host: "Application orchestration" {class: external}
 core: "MIAX Core registry" {class: external; link: ./L3-core.svg}
 
 tools: "miax.tools" {
@@ -24,7 +24,7 @@ tools: "miax.tools" {
   provider: "Tool provider protocol\nToolProvider: id, tools(), invoke()" {class: contract}
   pmodule: "Tool provider module\nToolProviderModule" {class: component; tooltip: "Provides one ToolProvider under miax.tools.provider/1."}
   native: "Native tools\nNativeTools" {class: component; tooltip: "In-process Python functions. tool() decorator or add(spec, function); sync or async."}
-  system: "System tools\nsystem_tools(): get_current_time" {class: component; link: ../../../src/miax/tools/builtin.py}
+  system: "System tools\nsystem_tools(): get_current_time" {class: component; link: ../../../src/miax/tools/system.py}
 
   module <-> engine: "add_provider() / remove_provider()" {class: owns}
   engine -> catalog: "" {class: calls}
@@ -40,7 +40,7 @@ mcp: "MCP tool provider" {class: planned}
 permissions: "Permissions and\nconfirmation for tools" {class: planned}
 identity: "Tool identity and\nrelationships" {class: planned}
 
-agent -> tools.engine: "specs(), invoke(ToolCall) → ToolResult" {class: calls}
+host -> tools.engine: "specs(), invoke(ToolCall) → ToolResult" {class: calls}
 tools.module -> core: "subscribe(miax.tools.provider/1),\nprovide(miax.tools/1)" {class: contract-use}
 tools.pmodule -> core: "provide(miax.tools.provider/1)" {class: contract-use}
 mcp -> tools.provider: "would implement" {class: planned-edge}

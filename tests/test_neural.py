@@ -6,13 +6,13 @@ from contextlib import aclosing
 import unittest
 
 from miax.core import Core
-from miax.messages import Message, ToolCall, ToolSpec
+from miax.neural.text.messages import Message, ToolCall, ToolSpec
 from miax.neural import (
-    InferenceCancelled, InferenceDelta, InferenceSnapshot, NeuralEngine,
+    Capabilities, InferenceCancelled, InferenceDelta, InferenceSnapshot, NeuralEngine,
     NeuralEngineModule, ObserverLagged, TextGeneration,
 )
-from miax.providers.base import ModelConnection
-from miax.providers.errors import ProviderError
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.errors import ProviderError
 
 
 class CountingOperation:
@@ -276,14 +276,16 @@ class TextOperationTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self):
                 self.seen = []
 
-            async def complete_turn(self, messages, *, model, tools):
-                self.seen.append((messages, model, tools))
-                return Message('assistant', 'Checking.', tool_calls=(ToolCall('c', 'lookup', {'id': 7}),))
+            async def discover(self):
+                return ()
 
-            async def stream_turn(self, messages, *, model, tools):
-                reply = await self.complete_turn(messages, model=model, tools=tools)
-                yield reply.content
-                yield reply.tool_calls[0]
+            async def capabilities(self, model):
+                return Capabilities({'text.generate': 'supported'}, features={'tools': 'supported', 'streaming': 'supported'})
+
+            async def generate(self, messages, *, model, tools, settings, stream):
+                self.seen.append((messages, model, tools))
+                yield 'Checking.'
+                yield ToolCall('c', 'lookup', {'id': 7})
 
         provider = Provider()
         connection = ModelConnection('test', 'Test', 'controlled', provider)
@@ -304,7 +306,13 @@ class TextOperationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_empty_invalid_and_truncated_streams_are_not_success(self):
         class Provider:
-            async def stream(self, messages, *, model):
+            async def discover(self):
+                return ()
+
+            async def capabilities(self, model):
+                return Capabilities({'text.generate': 'supported'}, features={'streaming': 'supported'})
+
+            async def generate(self, messages, *, model, tools, settings, stream):
                 if model == 'empty':
                     yield ' '
                 elif model == 'invalid':
@@ -325,7 +333,14 @@ class TextOperationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_requested_unsupported_tools_fail_before_provider_execution(self):
         class Provider:
-            async def stream(self, messages, *, model):
+            async def discover(self):
+                return ()
+
+            async def capabilities(self, model):
+                return Capabilities({'text.generate': 'supported'},
+                                    features={'streaming': 'supported', 'tools': 'unsupported'})
+
+            async def generate(self, *args, **kwargs):
                 raise AssertionError('Unsupported tools must not be silently omitted.')
                 yield ''
 
@@ -334,4 +349,4 @@ class TextOperationTests(unittest.IsolatedAsyncioTestCase):
             connection, 'm', (), tools=(ToolSpec('lookup', 'Look up'),)))
         with self.assertRaises(ProviderError) as caught:
             await request.result()
-        self.assertEqual(caught.exception.code, 'tools_unsupported')
+        self.assertEqual(caught.exception.code, 'capability_unsupported')

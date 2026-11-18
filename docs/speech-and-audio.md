@@ -58,21 +58,20 @@ Assistant personality and acoustic voice selection remain separately configurabl
 ## Neural inference integration
 
 `SpeechTranscription` (`speech.transcribe`) and `SpeechSynthesis` (`speech.speak`)
-optionally adapt these independent components to Neural Engine request handles.
+use the direct provider contracts with Neural Engine request handles.
 They capture prepared PCM or text, use explicit connection/model or catalog
 selection, check capabilities/settings, and return a final `Transcript` or
 `AudioClip` with the usual observation, cancellation and evidence semantics.
 They do not move audio preparation, device access, playback or live coordination
 into the Neural Engine. Direct speech APIs remain independently usable.
 
-Local provider adapters expose only explicitly configured available workers and
-voice profiles. Metadata discovery neither starts inference nor installs
+Piper and whisper.cpp implement the provider contracts directly and expose only
+explicitly configured available resources. Metadata discovery neither starts inference nor installs
 resources. Host-configured provider-model IDs are not proof of actual weights.
 Language and profile delivery settings are fixed to the selected configuration;
 unsupported/conflicting requests fail before inference. Resource paths and
-speech input/output are not catalog metadata. Receipts retain available
-transcriber identity and fixed-setting evidence; undisclosed synthesis identity
-and usage/cost remain unknown.
+speech input/output are not catalog metadata. Receipts retain fixed-setting evidence; identities and usage/cost remain unknown
+when the backend does not report them independently of configuration.
 
 Current Whisper/Piper backends produce complete results, not incremental
 transcripts or audio chunks. Local capabilities report streaming unsupported;
