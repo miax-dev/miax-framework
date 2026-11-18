@@ -36,14 +36,11 @@ Each diagram has its own legend.
 3. **Component internals**
    - [L3 Core](rendered/L3-core.svg)
    - [L3 Tool Engine](rendered/L3-tool-engine.svg)
-   - [L3 Assistant runtime](rendered/L3-assistant.svg)
    - [L3 Neural Engine](rendered/L3-neural.svg)
 4. **Code (generated)** — classes and members per package:
-   [core](rendered/L4-core.svg), [agents](rendered/L4-agents.svg),
-   [neural](rendered/L4-neural.svg), [providers](rendered/L4-providers.svg),
-   [tools](rendered/L4-tools.svg), [context](rendered/L4-context.svg),
-   [state](rendered/L4-state.svg), [speech](rendered/L4-speech.svg),
-   [top-level miax](rendered/L4-miax.svg).
+   [core](rendered/L4-core.svg), [neural](rendered/L4-neural.svg),
+   [tools](rendered/L4-tools.svg), [audio](rendered/L4-audio.svg),
+   [Supervisor client](rendered/L4-supervisor.svg).
 
 **Awareness (generated)** — who imports whom:
 [packages](rendered/awareness-packages.svg),
@@ -54,8 +51,6 @@ Each diagram has its own legend.
 - [Core startup](rendered/flow-core-startup.svg)
 - [Core startup failure and rollback](rendered/flow-core-startup-rollback.svg)
 - [Core shutdown](rendered/flow-core-shutdown.svg)
-- [Reply with tools](rendered/flow-reply-with-tools.svg)
-- [Reply without tool support](rendered/flow-reply-without-tool-support.svg)
 - [Supervisor-managed runtime start](rendered/flow-supervisor-runtime-start.svg)
 - [Explicit text recovery](rendered/flow-neural-recovery.svg)
 - [Embedding and native reranking requests](rendered/flow-neural-vectors.svg)
@@ -65,10 +60,8 @@ Each diagram has its own legend.
 
 - [Core](rendered/state-core.svg), [module entry](rendered/state-module.svg),
   [inference request](rendered/state-inference-request.svg),
-  [tool loop](rendered/state-tool-loop.svg),
   [provider connection](rendered/state-provider-connection.svg) (mostly planned),
   [supervised runtime](rendered/state-supervised-runtime.svg)
-- [Assistant state (SQLite)](rendered/data-assistant-state.svg)
 - [Neural catalog (SQLite)](rendered/data-neural-catalog.svg)
 - [Scoped spending ledger (SQLite)](rendered/data-spending-ledger.svg)
 - [Exact Neural selection](rendered/flow-neural-selection.svg)
@@ -79,20 +72,15 @@ accepts a proposal or establishes variant equality.
 
 ## Known gaps
 
-The former G1 engine-ownership gap is resolved: assistant and conversation
-interfaces require a caller-owned Neural Engine, and Roscoe supplies its
-registered module's engine.
-
-The former G2 tool-capability gap is resolved on the Neural Engine/tool-agent
-path. Optional tools are offered only after capability checks; explicitly
-requested unsupported or unknown tools fail before generation.
+The framework does not provide application conversation or tool-loop policies.
+Explicitly requested unsupported or unknown tools fail before text generation.
 
 ## Not implemented yet
 
 - Package-loaded (dynamic) modules; Core uses fixed composition only.
 - Adding or removing modules while Core runs; Core hand-over between versions.
 - MCP adapter, web search and tools beyond `get_current_time`; tool permissions.
-- Task agents, sub-agents, parallel tasks, persistent agents, progress messages.
+- Memory, context and component identity are placeholders, not APIs.
 - Daemon and event infrastructure.
 - Provider connection health states; model-choice routing; image/video operations.
 - Incremental speech and live voice coordination. Complete transcription/synthesis

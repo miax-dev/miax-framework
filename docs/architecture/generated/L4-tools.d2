@@ -3,13 +3,6 @@
 ...@../diagrams/_legend-code
 direction: down
 
-"miax.tools.builtin": "miax.tools.builtin" {class: boundary; link: "../../../src/miax/tools/builtin.py"}
-"miax.tools.builtin"."(module)": {
-  shape: class
-  class: module-members
-  label: "builtin (module level)"
-  "+system_tools()": "NativeTools"
-}
 "miax.tools.engine": "miax.tools.engine" {class: boundary; link: "../../../src/miax/tools/engine.py"}
 "miax.tools.engine"."(module)": {
   shape: class
@@ -80,6 +73,13 @@ direction: down
   "+id": "str | None"
   "+__init__(provider, id, version)": " "
   "+async start(context)": "None"
+}
+"miax.tools.system": "miax.tools.system" {class: boundary; link: "../../../src/miax/tools/system.py"}
+"miax.tools.system"."(module)": {
+  shape: class
+  class: module-members
+  label: "system (module level)"
+  "+system_tools()": "NativeTools"
 }
 
 "miax.tools.module"."ToolEngineModule" -> external."Module" {class: inherits}

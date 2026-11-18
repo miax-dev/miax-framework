@@ -4,7 +4,7 @@
 
 MIAX provides reusable, optional building blocks for general-purpose and
 single-purpose assistants. It ships mechanisms, not a required assistant shape
-or product policy. Consumers own identity, instructions, configuration, selected
+or product policy. Consumers own product identity, instructions, configuration, selected
 components, runtime assembly, interfaces and distribution.
 
 Core and the Supervisor must be usable with defaults and customizable through
@@ -37,14 +37,14 @@ are not instructions to implement them.
   are not implemented.
 - `miax.neural` owns connections and inference requests, not conversation,
   memory, model-choice policy, budgets or agent orchestration.
-- Stateless conversations and stateful assistant interactions require a
-  caller-owned Neural Engine. The optional HTTP adapter requires explicit
-  engine/reply wiring rather than choosing an assistant composition.
-- Tool execution and agent orchestration are separate capabilities. Recovery
-  and spending mechanisms are caller-owned and opt-in.
-- Speech transcription, synthesis and audio processing remain independently
-  usable. Neural operations adapt their contracts without taking over
-  installation, device access, playback or live voice coordination.
+- MIAX does not ship an assistant runtime, chat server, assistant database, or
+  automatic tool loop. Hosts compose inference, tool execution, and their own
+  interaction policies. Recovery and spending controls are explicit opt-ins.
+- Speech providers and audio processing are reusable without application wiring.
+  The host owns resources, device access, playback and live coordination.
+- Memory, context and component identity are placeholders, not APIs. Memory
+  and context may become one capability. Component identity means identifiers
+  for things like modules, daemons or subscribers, not product or user identity.
 - `supervisor/` is the optional Rust workspace. Its `service/` crate supplies
   the Supervisor library and default binary; runtime control, package activation
   and shutdown share the `ManagedRuntime` contract.

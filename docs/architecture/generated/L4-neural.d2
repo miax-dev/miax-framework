@@ -3,17 +3,93 @@
 ...@../diagrams/_legend-code
 direction: down
 
-"miax.neural.catalog": "miax.neural.catalog" {class: boundary; link: "../../../src/miax/neural/catalog.py"}
-"miax.neural.catalog"."(module)": {
+"miax.neural.budget.spending": "miax.neural.budget.spending" {class: boundary; link: "../../../src/miax/neural/budget/spending.py"}
+"miax.neural.budget.spending"."(module)": {
+  shape: class
+  class: module-members
+  label: "spending (module level)"
+  "-_time(value)": "str"
+  "-_cost(cost)": "None"
+}
+"miax.neural.budget.spending"."SpendingQuote": {
+  shape: class
+  link: "../../../src/miax/neural/budget/spending.py#L37"
+  "+operation": "TextGeneration"
+  "+upper_bound": "Cost"
+  "+source": "str"
+  "+basis": "str"
+  "+observed_at": "datetime"
+  "+expires_at": "datetime"
+  "+quota_ids": "tuple[str, ...]"
+  "+id": "str"
+  "+__post_init__()": " "
+  "+offering_id (property)": "str"
+}
+"miax.neural.budget.spending"."SpendingDecision": {
+  shape: class
+  link: "../../../src/miax/neural/budget/spending.py#L72"
+  "+allowed": "bool"
+  "+code": "str"
+  "+reason": "str"
+}
+"miax.neural.budget.spending"."BudgetReservation": {
+  shape: class
+  link: "../../../src/miax/neural/budget/spending.py#L79"
+  "+id": "str"
+  "+scope_id": "str"
+  "+offering_id": "str"
+  "+state": "Literal['reserved', 'unknown', 'settled', 'ov..."
+  "+reserved": "Cost"
+  "+actual": "Cost"
+  "+usage": "Usage"
+  "+source": "str"
+  "+basis": "str"
+  "+reserved_at": "datetime"
+}
+"miax.neural.budget.spending"."SpendingError": {
+  shape: class
+  link: "../../../src/miax/neural/budget/spending.py#L92"
+}
+"miax.neural.budget.spending"."SpendingLedger": {
+  shape: class
+  link: "../../../src/miax/neural/budget/spending.py#L96"
+  "-_db": " "
+  "+__init__(path)": " "
+  "+close()": "None"
+  "+__enter__()": " "
+  "+__exit__(*_)": " "
+  "+approve(scope_id, offering_id, amount, currency, expires_at)": "None"
+  "+revoke(scope_id, offering_id)": "None"
+  "+set_quota(identifier, remaining, source, observed_at, expires_at)": "None"
+  "-_check(scope_id, quote)": "None"
+  "+evaluate(scope_id, quote)": "SpendingDecision"
+  "+reserve(scope_id, quote)": "BudgetReservation"
+  "+get(identifier)": "BudgetReservation"
+  "+reservations(scope_id)": "tuple[BudgetReservation, ...]"
+  "+settle(identifier, receipt)": "BudgetReservation"
+  "+review_overrun(identifier)": "BudgetReservation"
+}
+"miax.neural.budget.spending"."BudgetedText": {
+  shape: class
+  link: "../../../src/miax/neural/budget/spending.py#L310"
+  "+ledger": "SpendingLedger"
+  "+scope_id": "str"
+  "+quote": "SpendingQuote"
+  "+initial_output()": "Message"
+  "+accumulate(output, delta)": "Message"
+  "+async run()": "AsyncGenerator[str | ToolCall | ReceiptUpdate..."
+}
+"miax.neural.catalog.catalog": "miax.neural.catalog.catalog" {class: boundary; link: "../../../src/miax/neural/catalog/catalog.py"}
+"miax.neural.catalog.catalog"."(module)": {
   shape: class
   class: module-members
   label: "catalog (module level)"
   "-_capabilities_json(capabilities)": "str"
   "-_read_capabilities(data)": "Capabilities"
 }
-"miax.neural.catalog"."CatalogEntry": {
+"miax.neural.catalog.catalog"."CatalogEntry": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L23"
+  link: "../../../src/miax/neural/catalog/catalog.py#L23"
   "+id": "str"
   "+kind": "CatalogKind"
   "+name": "str"
@@ -21,9 +97,9 @@ direction: down
   "+identity": "str | None"
   "+original": "bool | None"
 }
-"miax.neural.catalog"."Offering": {
+"miax.neural.catalog.catalog"."Offering": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L33"
+  link: "../../../src/miax/neural/catalog/catalog.py#L33"
   "+id": "str"
   "+variant_id": "str"
   "+connection_id": "str"
@@ -35,32 +111,32 @@ direction: down
   "+discovery_identity": "str | None"
   "+__post_init__()": " "
 }
-"miax.neural.catalog"."ModelReference": {
+"miax.neural.catalog.catalog"."ModelReference": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L49"
+  link: "../../../src/miax/neural/catalog/catalog.py#L49"
   "+id": "str"
   "+providers": "tuple[str, ...]"
   "+requirements": "Mapping[str, SettingValue]"
   "+__post_init__()": " "
 }
-"miax.neural.catalog"."SelectionRejection": {
+"miax.neural.catalog.catalog"."SelectionRejection": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L64"
+  link: "../../../src/miax/neural/catalog/catalog.py#L64"
   "+offering_id": "str | None"
   "+connection_id": "str | None"
   "+criterion": "str"
   "+reason": "str"
 }
-"miax.neural.catalog"."ResolutionError": {
+"miax.neural.catalog.catalog"."ResolutionError": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L71"
+  link: "../../../src/miax/neural/catalog/catalog.py#L71"
   "+reference": "ModelReference"
   "+rejections": "Sequence[SelectionRejection]"
   "+__init__(reference, rejections, code)": " "
 }
-"miax.neural.catalog"."ResolvedModel": {
+"miax.neural.catalog.catalog"."ResolvedModel": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L83"
+  link: "../../../src/miax/neural/catalog/catalog.py#L83"
   "+reference": "ModelReference"
   "+model": "CatalogEntry"
   "+variant": "CatalogEntry"
@@ -68,9 +144,9 @@ direction: down
   "+connection": "ModelConnection"
   "+rejections": "tuple[SelectionRejection, ...]"
 }
-"miax.neural.catalog"."ModelCatalog": {
+"miax.neural.catalog.catalog"."ModelCatalog": {
   shape: class
-  link: "../../../src/miax/neural/catalog.py#L106"
+  link: "../../../src/miax/neural/catalog/catalog.py#L106"
   "+path": "str | Path"
   "-_db": " "
   "+__init__(path)": " "
@@ -101,6 +177,54 @@ direction: down
   "+refresh(connection_id, models)": "tuple[Offering, ...]"
   "+resolve(reference, connections, operation, settings, features, excluded)": "ResolvedModel"
 }
+"miax.neural.catalog.matching": "miax.neural.catalog.matching" {class: boundary; link: "../../../src/miax/neural/catalog/matching.py"}
+"miax.neural.catalog.matching"."MatchEvidence": {
+  shape: class
+  link: "../../../src/miax/neural/catalog/matching.py#L24"
+  "+source": "str"
+  "+excerpt": "str"
+  "+observed_at": "datetime"
+  "+__post_init__()": " "
+}
+"miax.neural.catalog.matching"."MatchContext": {
+  shape: class
+  link: "../../../src/miax/neural/catalog/matching.py#L39"
+  "+source_model_id": "str"
+  "+target_model_id": "str"
+  "+source_snapshot": "str"
+  "+target_snapshot": "str"
+}
+"miax.neural.catalog.matching"."MatchAssessment": {
+  shape: class
+  link: "../../../src/miax/neural/catalog/matching.py#L47"
+  "+verdict": "MatchVerdict"
+  "+reason": "str"
+  "+evidence": "tuple[MatchEvidence, ...]"
+  "+inference_request_id": "str | None"
+  "+connection_id": "str | None"
+  "+requested_model": "str | None"
+  "+reported_model": "str | None"
+  "+__post_init__()": " "
+}
+"miax.neural.catalog.matching"."ModelMatch": {
+  shape: class
+  link: "../../../src/miax/neural/catalog/matching.py#L70"
+  "+id": "str"
+  "+context": "MatchContext"
+  "+assessment": "MatchAssessment"
+  "+state": "MatchState"
+  "+created_at": "datetime"
+  "+reviewed_at": "datetime | None"
+}
+"miax.neural.catalog.matching"."ModelMatcher": {
+  shape: class
+  link: "../../../src/miax/neural/catalog/matching.py#L79"
+  "+neural": "NeuralEngine"
+  "+connection": "ModelConnection"
+  "+model": "str"
+  "+__init__(neural, connection, model)": " "
+  "+async propose(catalog, source_model_id, target_model_id, evidence)": "ModelMatch"
+}
 "miax.neural.engine": "miax.neural.engine" {class: boundary; link: "../../../src/miax/neural/engine.py"}
 "miax.neural.engine"."(module)": {
   shape: class
@@ -130,53 +254,12 @@ direction: down
   "+infer(operation)": "RequestHandle[Output, Delta]"
   "+async aclose()": "None"
 }
-"miax.neural.matching": "miax.neural.matching" {class: boundary; link: "../../../src/miax/neural/matching.py"}
-"miax.neural.matching"."MatchEvidence": {
+"miax.neural.errors": "miax.neural.errors" {class: boundary; link: "../../../src/miax/neural/errors.py"}
+"miax.neural.errors"."ProviderError": {
   shape: class
-  link: "../../../src/miax/neural/matching.py#L24"
-  "+source": "str"
-  "+excerpt": "str"
-  "+observed_at": "datetime"
-  "+__post_init__()": " "
-}
-"miax.neural.matching"."MatchContext": {
-  shape: class
-  link: "../../../src/miax/neural/matching.py#L39"
-  "+source_model_id": "str"
-  "+target_model_id": "str"
-  "+source_snapshot": "str"
-  "+target_snapshot": "str"
-}
-"miax.neural.matching"."MatchAssessment": {
-  shape: class
-  link: "../../../src/miax/neural/matching.py#L47"
-  "+verdict": "MatchVerdict"
-  "+reason": "str"
-  "+evidence": "tuple[MatchEvidence, ...]"
-  "+inference_request_id": "str | None"
-  "+connection_id": "str | None"
-  "+requested_model": "str | None"
-  "+reported_model": "str | None"
-  "+__post_init__()": " "
-}
-"miax.neural.matching"."ModelMatch": {
-  shape: class
-  link: "../../../src/miax/neural/matching.py#L70"
-  "+id": "str"
-  "+context": "MatchContext"
-  "+assessment": "MatchAssessment"
-  "+state": "MatchState"
-  "+created_at": "datetime"
-  "+reviewed_at": "datetime | None"
-}
-"miax.neural.matching"."ModelMatcher": {
-  shape: class
-  link: "../../../src/miax/neural/matching.py#L79"
-  "+neural": "NeuralEngine"
-  "+connection": "ModelConnection"
-  "+model": "str"
-  "+__init__(neural, connection, model)": " "
-  "+async propose(catalog, source_model_id, target_model_id, evidence)": "ModelMatch"
+  link: "../../../src/miax/neural/errors.py#L4"
+  "+code": "str"
+  "+__init__(code, message)": " "
 }
 "miax.neural.module": "miax.neural.module" {class: boundary; link: "../../../src/miax/neural/module.py"}
 "miax.neural.module"."NeuralEngineModule": {
@@ -200,6 +283,289 @@ direction: down
   "+initial_receipt(connection, model, selection, settings)": "InferenceReceipt"
   "+checked_settings(capabilities, operation, settings, receipt)": "tuple[dict[str, SettingValue], InferenceReceipt]"
   "+reported_receipt(receipt, provider)": "InferenceReceipt"
+}
+"miax.neural.providers._http": "miax.neural.providers._http" {class: boundary; link: "../../../src/miax/neural/providers/_http.py"}
+"miax.neural.providers._http"."(module)": {
+  shape: class
+  class: module-members
+  label: "_http (module level)"
+  "+check_status(response)": "None"
+  "+async sse_data(response)": " "
+}
+"miax.neural.providers._wire": "miax.neural.providers._wire" {class: boundary; link: "../../../src/miax/neural/providers/_wire.py"}
+"miax.neural.providers._wire"."(module)": {
+  shape: class
+  class: module-members
+  label: "_wire (module level)"
+  "+tool_definitions(tools)": "list[dict]"
+  "+ollama_message(message)": "dict"
+  "+openai_message(message)": "dict"
+  "+parse_arguments(value)": "dict"
+  "+tool_call(identifier, name, arguments, index)": "ToolCall"
+}
+"miax.neural.providers.capabilities": "miax.neural.providers.capabilities" {class: boundary; link: "../../../src/miax/neural/providers/capabilities.py"}
+"miax.neural.providers.capabilities"."(module)": {
+  shape: class
+  class: module-members
+  label: "capabilities (module level)"
+  "+capture_settings(settings)": "Mapping[str, SettingValue]"
+  "+supports_discovery(provider)": "TypeGuard[DiscoveryProvider]"
+  "+supports_inference(provider)": "TypeGuard[InferenceProvider]"
+  "+token_count(value)": "int | None"
+  "+usage_from_openai(body)": "Usage"
+  "+optional_text(body, key)": "str | None"
+  "+validate_text_settings(settings)": "None"
+}
+"miax.neural.providers.capabilities"."SettingCapability": {
+  shape: class
+  link: "../../../src/miax/neural/providers/capabilities.py#L19"
+  "+state": "SettingState"
+  "+value": "SettingValue"
+  "+__post_init__()": " "
+}
+"miax.neural.providers.capabilities"."Capabilities": {
+  shape: class
+  link: "../../../src/miax/neural/providers/capabilities.py#L29"
+  "+operations": "Mapping[str, Support]"
+  "+settings": "Mapping[str, SettingCapability]"
+  "+features": "Mapping[str, Support]"
+  "+__post_init__()": " "
+  "+check(operation, settings, features)": "None"
+}
+"miax.neural.providers.capabilities"."ProviderModel": {
+  shape: class
+  link: "../../../src/miax/neural/providers/capabilities.py#L71"
+  "+id": "str"
+  "+capabilities": "Capabilities"
+  "+canonical_model": "str | None"
+  "+family": "str | None"
+  "+variant": "str | None"
+  "+original": "bool | None"
+  "+aliases": "tuple[str, ...]"
+}
+"miax.neural.providers.capabilities"."Usage": {
+  shape: class
+  link: "../../../src/miax/neural/providers/capabilities.py#L82"
+  "+input_tokens": "int | None"
+  "+output_tokens": "int | None"
+  "+total_tokens": "int | None"
+  "+cached_input_tokens": "int | None"
+  "+reasoning_tokens": "int | None"
+}
+"miax.neural.providers.capabilities"."Cost": {
+  shape: class
+  link: "../../../src/miax/neural/providers/capabilities.py#L91"
+  "+amount": "Decimal | None"
+  "+currency": "str | None"
+}
+"miax.neural.providers.capabilities"."AppliedSetting": {
+  shape: class
+  link: "../../../src/miax/neural/providers/capabilities.py#L97"
+  "+name": "str"
+  "+requested": "SettingValue"
+  "+sent": "SettingValue"
+  "+applied": "SettingValue"
+  "+evidence": "Literal['unconfirmed', 'provider_reported', '..."
+}
+"miax.neural.providers.capabilities"."ProviderReceipt": {
+  shape: class
+  link: "../../../src/miax/neural/providers/capabilities.py#L106"
+  "+model": "str | None"
+  "+variant": "str | None"
+  "+provider": "str | None"
+  "+request_id": "str | None"
+  "+settings": "tuple[AppliedSetting, ...]"
+  "+usage": "Usage"
+  "+cost": "Cost"
+  "+finish_reason": "str | None"
+  "+routing": "tuple[AppliedSetting, ...]"
+}
+"miax.neural.providers.capabilities"."InferenceReceipt": {
+  shape: class
+  link: "../../../src/miax/neural/providers/capabilities.py#L121"
+  "+connection_id": "str"
+  "+provider_kind": "str"
+  "+requested_model": "str"
+  "+offering_id": "str | None"
+  "+model_id": "str | None"
+  "+variant_id": "str | None"
+  "+provider": "ProviderReceipt"
+  "+requested_reference": "str | None"
+  "+allowed_providers": "tuple[str, ...]"
+  "+selection_notes": "tuple[str, ...]"
+  "+requirements": "tuple[tuple[str, SettingValue], ...]"
+}
+"miax.neural.providers.capabilities"."DiscoveryProvider": {
+  shape: class
+  link: "../../../src/miax/neural/providers/capabilities.py#L140"
+  "+async discover()": "Sequence[ProviderModel]"
+  "+async capabilities(model)": "Capabilities"
+}
+"miax.neural.providers.capabilities"."InferenceProvider": {
+  shape: class
+  link: "../../../src/miax/neural/providers/capabilities.py#L145"
+  "+generate(messages, model, tools, settings, stream)": "AsyncIterator[GenerationEvent]"
+}
+"miax.neural.providers.contracts": "miax.neural.providers.contracts" {class: boundary; link: "../../../src/miax/neural/providers/contracts.py"}
+"miax.neural.providers.contracts"."ModelConnection": {
+  shape: class
+  link: "../../../src/miax/neural/providers/contracts.py#L7"
+  "+id": "str"
+  "+name": "str"
+  "+kind": "str"
+  "+provider": "object"
+}
+"miax.neural.providers.gemini": "miax.neural.providers.gemini" {class: boundary; link: "../../../src/miax/neural/providers/gemini.py"}
+"miax.neural.providers.gemini"."(module)": {
+  shape: class
+  class: module-members
+  label: "gemini (module level)"
+  "-_SETTINGS": "constant"
+}
+"miax.neural.providers.gemini"."GeminiProvider": {
+  shape: class
+  link: "../../../src/miax/neural/providers/gemini.py#L30"
+  "+client": "httpx.AsyncClient"
+  "+api_key": "str"
+  "+models": "tuple[str, ...]"
+  "+base_url": "str"
+  "+model_capabilities": "Mapping[str, Capabilities]"
+  "+__post_init__()": " "
+  "-_name(model)": "str"
+  "-_headers (property)": "dict[str, str]"
+  "-async _request(path, payload, params)": "dict"
+  "-_capabilities(name, body)": "Capabilities"
+  "+async discover()": "Sequence[ProviderModel]"
+  "+async capabilities(model)": "Capabilities"
+  "+async embed(inputs, model, settings)": " "
+  "-_payload(messages, tools, settings)": "dict"
+  "-_receipt(body, previous)": "ProviderReceipt"
+  "-_parts(body, tools, prefix, offset)": " "
+  "+async generate(messages, model, tools, settings, stream)": " "
+}
+"miax.neural.providers.ollama": "miax.neural.providers.ollama" {class: boundary; link: "../../../src/miax/neural/providers/ollama.py"}
+"miax.neural.providers.ollama"."(module)": {
+  shape: class
+  class: module-members
+  label: "ollama (module level)"
+  "-_is_remote(details)": "bool"
+}
+"miax.neural.providers.ollama"."OllamaProvider": {
+  shape: class
+  link: "../../../src/miax/neural/providers/ollama.py#L26"
+  "+client": "httpx.AsyncClient"
+  "+base_url": "str"
+  "-async _request(path, payload)": "dict"
+  "-async _local_model_ids()": "tuple[str, ...]"
+  "-async _validate_model(model, operation)": "list | None"
+  "-_capabilities(details)": "Capabilities"
+  "+async capabilities(model)": "Capabilities"
+  "+async discover()": "Sequence[ProviderModel]"
+  "+async embed(inputs, model, settings)": " "
+  "-_receipt(body, settings)": "ProviderReceipt"
+  "+async generate(messages, model, tools, settings, stream)": " "
+  "-_payload(messages, model, tools, capabilities, stream)": "dict"
+  "-_parse(message, tools_offered, index)": "tuple[str, tuple[ToolCall, ...]]"
+  "-async _stream_events(payload, settings)": " "
+}
+"miax.neural.providers.openai_compatible": "miax.neural.providers.openai_compatible" {class: boundary; link: "../../../src/miax/neural/providers/openai_compatible.py"}
+"miax.neural.providers.openai_compatible"."OpenAICompatibleProvider": {
+  shape: class
+  link: "../../../src/miax/neural/providers/openai_compatible.py#L23"
+  "+client": "httpx.AsyncClient"
+  "+base_url": "str"
+  "+models": "tuple[str, ...]"
+  "+api_key": "str"
+  "+model_capabilities": "Mapping[str, Capabilities]"
+  "+stream_usage": "bool"
+  "+__post_init__()": " "
+  "-_headers (property)": "dict[str, str]"
+  "-async _request(path, payload)": "dict"
+  "+async discover()": "Sequence[ProviderModel]"
+  "+async capabilities(model)": "Capabilities"
+  "-_payload(messages, model, tools, stream, settings)": "dict"
+  "-_parse_complete(body, tools)": "Message"
+  "-_receipt(body, previous)": "ProviderReceipt"
+  "-_vector_payload(model, settings, operation)": "dict"
+  "+async embed(inputs, model, settings)": " "
+  "+async rerank(query, documents, model, settings)": " "
+  "+async generate(messages, model, tools, settings, stream)": " "
+  "-async _stream_events(payload, tools, settings)": " "
+}
+"miax.neural.providers.openrouter": "miax.neural.providers.openrouter" {class: boundary; link: "../../../src/miax/neural/providers/openrouter.py"}
+"miax.neural.providers.openrouter"."(module)": {
+  shape: class
+  class: module-members
+  label: "openrouter (module level)"
+  "-_PARAMETERS": "constant"
+}
+"miax.neural.providers.openrouter"."OpenRouterProvider": {
+  shape: class
+  link: "../../../src/miax/neural/providers/openrouter.py#L20"
+  "+base_url": "str"
+  "+models": "tuple[str, ...]"
+  "+upstream_provider": "str | None"
+  "+quantization": "str | None"
+  "+data_collection": "str | None"
+  "+zero_data_retention": "bool | None"
+  "+max_price": "Mapping[str, str]"
+  "+embedding_models": "tuple[str, ...]"
+  "+__post_init__()": " "
+  "+async discover()": "Sequence[ProviderModel]"
+  "-_routing()": "dict[str, SettingValue | dict[str, str]]"
+  "-_payload(messages, model, tools, stream, settings)": "dict"
+  "-_vector_payload(model, settings, operation)": "dict"
+  "-_receipt(body, previous)": "ProviderReceipt"
+}
+"miax.neural.recovery": "miax.neural.recovery" {class: boundary; link: "../../../src/miax/neural/recovery.py"}
+"miax.neural.recovery"."(module)": {
+  shape: class
+  class: module-members
+  label: "recovery (module level)"
+  "-_TRANSIENT_FAILURES": "constant"
+}
+"miax.neural.recovery"."RecoveryAttempt": {
+  shape: class
+  link: "../../../src/miax/neural/recovery.py#L20"
+  "+number": "int"
+  "+request_id": "str"
+  "+reference": "ModelReference"
+  "+status": "RequestStatus"
+  "+output": "Message"
+  "+receipt": "RequestReceipt"
+  "+error": "InferenceFailure | None"
+}
+"miax.neural.recovery"."RecoveryStarted": {
+  shape: class
+  link: "../../../src/miax/neural/recovery.py#L31"
+  "+number": "int"
+  "+reference": "ModelReference"
+  "+request": "RequestHandle[Message, str | ToolCall]"
+}
+"miax.neural.recovery"."RecoveryFinished": {
+  shape: class
+  link: "../../../src/miax/neural/recovery.py#L38"
+  "+attempt": "RecoveryAttempt"
+}
+"miax.neural.recovery"."RecoveryCompleted": {
+  shape: class
+  link: "../../../src/miax/neural/recovery.py#L43"
+  "+output": "Message"
+  "+attempts": "tuple[RecoveryAttempt, ...]"
+}
+"miax.neural.recovery"."RecoveryError": {
+  shape: class
+  link: "../../../src/miax/neural/recovery.py#L51"
+  "+cause": "ProviderError"
+  "+attempts": "Sequence[RecoveryAttempt]"
+  "+__init__(cause, attempts)": " "
+}
+"miax.neural.recovery"."TextRecovery": {
+  shape: class
+  link: "../../../src/miax/neural/recovery.py#L58"
+  "+max_attempts": "int"
+  "+__init__(max_attempts)": " "
+  "+run(neural, reference, messages, tools, settings, stream, authorize)": "AsyncIterator[RecoveryEvent]"
 }
 "miax.neural.request": "miax.neural.request" {class: boundary; link: "../../../src/miax/neural/request.py"}
 "miax.neural.request"."InferenceOperation": {
@@ -277,10 +643,78 @@ direction: down
   "-_task_finished(task)": "None"
   "-async _run(operation)": "None"
 }
-"miax.neural.speech": "miax.neural.speech" {class: boundary; link: "../../../src/miax/neural/speech.py"}
-"miax.neural.speech"."SpeechTranscription": {
+"miax.neural.speech.contracts": "miax.neural.speech.contracts" {class: boundary; link: "../../../src/miax/neural/speech/contracts.py"}
+"miax.neural.speech.contracts"."(module)": {
   shape: class
-  link: "../../../src/miax/neural/speech.py#L21"
+  class: module-members
+  label: "contracts (module level)"
+  "+supports_transcription(provider)": "TypeGuard[TranscriptionProvider]"
+  "+supports_synthesis(provider)": "TypeGuard[SynthesisProvider]"
+  "+speech_settings(settings, operation)": "None"
+  "+checked_transcript(value, language)": "Transcript"
+  "+checked_audio(value)": "AudioClip"
+  "+fixed_receipt(capabilities, model)": "ProviderReceipt"
+  "+capture_resources(resources)": "Mapping[str, Resource]"
+}
+"miax.neural.speech.contracts"."TranscriptionProvider": {
+  shape: class
+  link: "../../../src/miax/neural/speech/contracts.py#L17"
+  "+transcribe(audio, model, settings)": "AsyncIterator[Transcript | ProviderReceipt]"
+}
+"miax.neural.speech.contracts"."SynthesisProvider": {
+  shape: class
+  link: "../../../src/miax/neural/speech/contracts.py#L22"
+  "+synthesize(text, model, settings)": "AsyncIterator[AudioClip | ProviderReceipt]"
+}
+"miax.neural.speech.local.piper": "miax.neural.speech.local.piper" {class: boundary; link: "../../../src/miax/neural/speech/local/piper.py"}
+"miax.neural.speech.local.piper"."PiperProvider": {
+  shape: class
+  link: "../../../src/miax/neural/speech/local/piper.py#L21"
+  "+profiles": "Mapping[str, VoiceProfile]"
+  "+executable": "Path"
+  "+module": "bool"
+  "+timeout": "float"
+  "+max_seconds": "int"
+  "-_process": "asyncio.subprocess.Process | None"
+  "-_busy": " "
+  "-_closed": " "
+  "+__init__(executable, profiles, module, timeout, max_seconds)": " "
+  "+available(profile)": "bool"
+  "+async discover()": "tuple[ProviderModel, ...]"
+  "+async capabilities(model)": "Capabilities"
+  "+async synthesize(text, model, settings)": "AsyncIterator[AudioClip | ProviderReceipt]"
+  "+async synthesize_clip(text, profile)": "AudioClip"
+  "+async close()": "None"
+}
+"miax.neural.speech.local.whisper_cpp": "miax.neural.speech.local.whisper_cpp" {class: boundary; link: "../../../src/miax/neural/speech/local/whisper_cpp.py"}
+"miax.neural.speech.local.whisper_cpp"."WhisperCppProvider": {
+  shape: class
+  link: "../../../src/miax/neural/speech/local/whisper_cpp.py#L23"
+  "+executable": "Path"
+  "+model": "Path"
+  "+model_name": "str"
+  "+startup_timeout": "float"
+  "+timeout": "float"
+  "-_process": "asyncio.subprocess.Process | None"
+  "-_directory": "tempfile.TemporaryDirectory | None"
+  "-_client": "httpx.AsyncClient | None"
+  "-_lock": " "
+  "-_loading": " "
+  "+__init__(executable, model, model_name, startup_timeout, timeout)": " "
+  "+available (property)": "bool"
+  "+state (property)": "str"
+  "-async _start()": "None"
+  "+async discover()": "tuple[ProviderModel, ...]"
+  "+async capabilities(model)": "Capabilities"
+  "+async transcribe(audio, model, settings)": "AsyncIterator[Transcript | ProviderReceipt]"
+  "+async transcribe_clip(audio, language)": "Transcript"
+  "-async _stop()": "None"
+  "+async close()": "None"
+}
+"miax.neural.speech.operations": "miax.neural.speech.operations" {class: boundary; link: "../../../src/miax/neural/speech/operations.py"}
+"miax.neural.speech.operations"."SpeechTranscription": {
+  shape: class
+  link: "../../../src/miax/neural/speech/operations.py#L21"
   "+connection": "ModelConnection"
   "+model": "str"
   "+audio": "PreparedAudio"
@@ -292,9 +726,9 @@ direction: down
   "+accumulate(output, delta)": "Transcript"
   "+async run()": "AsyncGenerator[Transcript | ReceiptUpdate, None]"
 }
-"miax.neural.speech"."SpeechSynthesis": {
+"miax.neural.speech.operations"."SpeechSynthesis": {
   shape: class
-  link: "../../../src/miax/neural/speech.py#L80"
+  link: "../../../src/miax/neural/speech/operations.py#L80"
   "+connection": "ModelConnection"
   "+model": "str"
   "+text": "str"
@@ -306,16 +740,27 @@ direction: down
   "+accumulate(output, delta)": "AudioClip"
   "+async run()": "AsyncGenerator[AudioClip | ReceiptUpdate, None]"
 }
-"miax.neural.text": "miax.neural.text" {class: boundary; link: "../../../src/miax/neural/text.py"}
-"miax.neural.text"."(module)": {
+"miax.neural.speech.synthesis": "miax.neural.speech.synthesis" {class: boundary; link: "../../../src/miax/neural/speech/synthesis.py"}
+"miax.neural.speech.synthesis"."VoiceProfile": {
   shape: class
-  class: module-members
-  label: "text (module level)"
-  "+supports_tool_calls(provider)": "TypeGuard[ToolCallingProvider]"
+  link: "../../../src/miax/neural/speech/synthesis.py#L7"
+  "+id": "str"
+  "+model": "Path"
+  "+speaker_id": "int"
+  "+length_scale": "float"
 }
-"miax.neural.text"."TextGeneration": {
+"miax.neural.speech.transcription": "miax.neural.speech.transcription" {class: boundary; link: "../../../src/miax/neural/speech/transcription.py"}
+"miax.neural.speech.transcription"."Transcript": {
   shape: class
-  link: "../../../src/miax/neural/text.py#L26"
+  link: "../../../src/miax/neural/speech/transcription.py#L7"
+  "+text": "str"
+  "+language": "str"
+  "+model": "str"
+}
+"miax.neural.text.generation": "miax.neural.text.generation" {class: boundary; link: "../../../src/miax/neural/text/generation.py"}
+"miax.neural.text.generation"."TextGeneration": {
+  shape: class
+  link: "../../../src/miax/neural/text/generation.py#L20"
   "+connection": "ModelConnection"
   "+model": "str"
   "+messages": "Sequence[Message]"
@@ -329,16 +774,77 @@ direction: down
   "+accumulate(output, delta)": "Message"
   "+async run()": "AsyncGenerator[str | ToolCall | ReceiptUpdate..."
 }
-"miax.neural.vectors": "miax.neural.vectors" {class: boundary; link: "../../../src/miax/neural/vectors.py"}
-"miax.neural.vectors"."(module)": {
+"miax.neural.text.messages": "miax.neural.text.messages" {class: boundary; link: "../../../src/miax/neural/text/messages.py"}
+"miax.neural.text.messages"."ToolSpec": {
+  shape: class
+  link: "../../../src/miax/neural/text/messages.py#L9"
+  "+name": "str"
+  "+description": "str"
+  "+parameters": "Mapping[str, Any]"
+}
+"miax.neural.text.messages"."ToolCall": {
+  shape: class
+  link: "../../../src/miax/neural/text/messages.py#L18"
+  "+id": "str"
+  "+name": "str"
+  "+arguments": "Mapping[str, Any]"
+  "+provider_data": "Mapping[str, str]"
+}
+"miax.neural.text.messages"."Message": {
+  shape: class
+  link: "../../../src/miax/neural/text/messages.py#L28"
+  "+role": "Literal['system', 'user', 'assistant', 'tool']"
+  "+content": "str"
+  "+tool_calls": "tuple[ToolCall, ...]"
+  "+tool_call_id": "str | None"
+  "+name": "str | None"
+}
+"miax.neural.vectors.contracts": "miax.neural.vectors.contracts" {class: boundary; link: "../../../src/miax/neural/vectors/contracts.py"}
+"miax.neural.vectors.contracts"."(module)": {
   shape: class
   class: module-members
-  label: "vectors (module level)"
+  label: "contracts (module level)"
+  "-_number(value)": "float"
+  "+supports_embeddings(provider)": "TypeGuard[EmbeddingProvider]"
+  "+supports_reranking(provider)": "TypeGuard[RerankingProvider]"
+  "+vector_settings(settings, operation)": "None"
+  "+embedding_vectors(entries, count, indexed, key)": "tuple[EmbeddingVector, ...]"
+  "+ranking_results(entries, count, limit)": "tuple[RankedDocument, ...]"
+}
+"miax.neural.vectors.contracts"."EmbeddingVector": {
+  shape: class
+  link: "../../../src/miax/neural/vectors/contracts.py#L19"
+  "+index": "int"
+  "+values": "tuple[float, ...]"
+  "+__post_init__()": " "
+}
+"miax.neural.vectors.contracts"."RankedDocument": {
+  shape: class
+  link: "../../../src/miax/neural/vectors/contracts.py#L30"
+  "+index": "int"
+  "+score": "float"
+  "+__post_init__()": " "
+}
+"miax.neural.vectors.contracts"."EmbeddingProvider": {
+  shape: class
+  link: "../../../src/miax/neural/vectors/contracts.py#L40"
+  "+embed(inputs, model, settings)": "AsyncIterator[EmbeddingVector | ProviderReceipt]"
+}
+"miax.neural.vectors.contracts"."RerankingProvider": {
+  shape: class
+  link: "../../../src/miax/neural/vectors/contracts.py#L45"
+  "+rerank(query, documents, model, settings)": "AsyncIterator[RankedDocument | ProviderReceipt]"
+}
+"miax.neural.vectors.operations": "miax.neural.vectors.operations" {class: boundary; link: "../../../src/miax/neural/vectors/operations.py"}
+"miax.neural.vectors.operations"."(module)": {
+  shape: class
+  class: module-members
+  label: "operations (module level)"
   "-_texts(inputs)": "tuple[str, ...]"
 }
-"miax.neural.vectors"."TextEmbedding": {
+"miax.neural.vectors.operations"."TextEmbedding": {
   shape: class
-  link: "../../../src/miax/neural/vectors.py#L28"
+  link: "../../../src/miax/neural/vectors/operations.py#L28"
   "+connection": "ModelConnection"
   "+model": "str"
   "+inputs": "Sequence[str]"
@@ -350,9 +856,9 @@ direction: down
   "+accumulate(output, delta)": "tuple[EmbeddingVector, ...]"
   "+async run()": "AsyncGenerator[EmbeddingVector | ReceiptUpdat..."
 }
-"miax.neural.vectors"."Reranking": {
+"miax.neural.vectors.operations"."Reranking": {
   shape: class
-  link: "../../../src/miax/neural/vectors.py#L80"
+  link: "../../../src/miax/neural/vectors/operations.py#L80"
   "+connection": "ModelConnection"
   "+model": "str"
   "+query": "str"
@@ -366,30 +872,92 @@ direction: down
   "+async run()": "AsyncGenerator[RankedDocument | ReceiptUpdate..."
 }
 
-"miax.neural.request"."InferenceCancelled" -> external."ProviderError" {class: inherits}
+"miax.neural.providers.capabilities"."DiscoveryProvider" -> external."Protocol" {class: inherits}
+"miax.neural.vectors.contracts"."EmbeddingProvider" -> "miax.neural.providers.capabilities"."DiscoveryProvider" {class: inherits}
+"miax.neural.vectors.contracts"."EmbeddingProvider" -> external."Protocol" {class: inherits}
+"miax.neural.request"."InferenceCancelled" -> "miax.neural.errors"."ProviderError" {class: inherits}
 "miax.neural.request"."InferenceOperation" -> external."Protocol" {class: inherits}
+"miax.neural.providers.capabilities"."InferenceProvider" -> "miax.neural.providers.capabilities"."DiscoveryProvider" {class: inherits}
+"miax.neural.providers.capabilities"."InferenceProvider" -> external."Protocol" {class: inherits}
 "miax.neural.module"."NeuralEngineModule" -> external."Module" {class: inherits}
-"miax.neural.request"."ObserverLagged" -> external."ProviderError" {class: inherits}
-"miax.neural.catalog"."ResolutionError" -> external."ProviderError" {class: inherits}
+"miax.neural.request"."ObserverLagged" -> "miax.neural.errors"."ProviderError" {class: inherits}
+"miax.neural.providers.openrouter"."OpenRouterProvider" -> "miax.neural.providers.openai_compatible"."OpenAICompatibleProvider" {class: inherits}
+"miax.neural.errors"."ProviderError" -> external."Exception" {class: inherits}
+"miax.neural.recovery"."RecoveryError" -> "miax.neural.errors"."ProviderError" {class: inherits}
+"miax.neural.vectors.contracts"."RerankingProvider" -> "miax.neural.providers.capabilities"."DiscoveryProvider" {class: inherits}
+"miax.neural.vectors.contracts"."RerankingProvider" -> external."Protocol" {class: inherits}
+"miax.neural.catalog.catalog"."ResolutionError" -> "miax.neural.errors"."ProviderError" {class: inherits}
+"miax.neural.budget.spending"."SpendingError" -> "miax.neural.errors"."ProviderError" {class: inherits}
+"miax.neural.speech.contracts"."SynthesisProvider" -> "miax.neural.providers.capabilities"."DiscoveryProvider" {class: inherits}
+"miax.neural.speech.contracts"."SynthesisProvider" -> external."Protocol" {class: inherits}
+"miax.neural.speech.contracts"."TranscriptionProvider" -> "miax.neural.providers.capabilities"."DiscoveryProvider" {class: inherits}
+"miax.neural.speech.contracts"."TranscriptionProvider" -> external."Protocol" {class: inherits}
+"miax.neural.budget.spending"."BudgetReservation" <-> "miax.neural.providers.capabilities"."Cost": "actual" {class: has}
+"miax.neural.budget.spending"."BudgetReservation" <-> "miax.neural.providers.capabilities"."Usage": "usage" {class: has}
+"miax.neural.budget.spending"."BudgetedText" <-> "miax.neural.budget.spending"."SpendingLedger": "ledger" {class: has}
+"miax.neural.budget.spending"."BudgetedText" <-> "miax.neural.budget.spending"."SpendingQuote": "quote" {class: has}
+"miax.neural.providers.capabilities"."Capabilities" <-> "miax.neural.providers.capabilities"."SettingCapability": "settings" {class: has}
 "miax.neural.engine"."DiscoveryResult" <-> "miax.neural.request"."InferenceFailure": "error" {class: has}
-"miax.neural.engine"."DiscoveryResult" <-> "miax.neural.catalog"."Offering": "offerings" {class: has}
+"miax.neural.engine"."DiscoveryResult" <-> "miax.neural.catalog.catalog"."Offering": "offerings" {class: has}
+"miax.neural.providers.gemini"."GeminiProvider" <-> "miax.neural.providers.capabilities"."Capabilities": "model_capabilities" {class: has}
+"miax.neural.providers.capabilities"."InferenceReceipt" <-> "miax.neural.providers.capabilities"."ProviderReceipt": "provider" {class: has}
 "miax.neural.request"."InferenceSnapshot" <-> "miax.neural.request"."InferenceFailure": "error" {class: has}
 "miax.neural.request"."InferenceSnapshot" <-> "miax.neural.request"."RequestReceipt": "receipt" {class: has}
-"miax.neural.matching"."MatchAssessment" <-> "miax.neural.matching"."MatchEvidence": "evidence" {class: has}
-"miax.neural.matching"."ModelMatch" <-> "miax.neural.matching"."MatchAssessment": "assessment" {class: has}
-"miax.neural.matching"."ModelMatch" <-> "miax.neural.matching"."MatchContext": "context" {class: has}
-"miax.neural.matching"."ModelMatcher" <-> "miax.neural.engine"."NeuralEngine": "neural" {class: has}
-"miax.neural.engine"."NeuralEngine" <-> "miax.neural.catalog"."ModelCatalog": "catalog" {class: has}
+"miax.neural.catalog.matching"."MatchAssessment" <-> "miax.neural.catalog.matching"."MatchEvidence": "evidence" {class: has}
+"miax.neural.text.messages"."Message" <-> "miax.neural.text.messages"."ToolCall": "tool_calls" {class: has}
+"miax.neural.catalog.matching"."ModelMatch" <-> "miax.neural.catalog.matching"."MatchAssessment": "assessment" {class: has}
+"miax.neural.catalog.matching"."ModelMatch" <-> "miax.neural.catalog.matching"."MatchContext": "context" {class: has}
+"miax.neural.catalog.matching"."ModelMatcher" <-> "miax.neural.providers.contracts"."ModelConnection": "connection" {class: has}
+"miax.neural.catalog.matching"."ModelMatcher" <-> "miax.neural.engine"."NeuralEngine": "neural" {class: has}
+"miax.neural.engine"."NeuralEngine" <-> "miax.neural.catalog.catalog"."ModelCatalog": "catalog" {class: has}
+"miax.neural.engine"."NeuralEngine" <-> "miax.neural.providers.contracts"."ModelConnection": "connections" {class: has}
 "miax.neural.engine"."NeuralEngine" <-> "miax.neural.request"."RequestHandle": "_requests" {class: has}
 "miax.neural.module"."NeuralEngineModule" <-> "miax.neural.engine"."NeuralEngine": "engine" {class: has}
+"miax.neural.catalog.catalog"."Offering" <-> "miax.neural.providers.capabilities"."Capabilities": "capabilities" {class: has}
+"miax.neural.providers.openai_compatible"."OpenAICompatibleProvider" <-> "miax.neural.providers.capabilities"."Capabilities": "model_capabilities" {class: has}
+"miax.neural.speech.local.piper"."PiperProvider" <-> "miax.neural.speech.synthesis"."VoiceProfile": "profiles" {class: has}
+"miax.neural.providers.capabilities"."ProviderModel" <-> "miax.neural.providers.capabilities"."Capabilities": "capabilities" {class: has}
+"miax.neural.providers.capabilities"."ProviderReceipt" <-> "miax.neural.providers.capabilities"."AppliedSetting": "routing" {class: has}
+"miax.neural.providers.capabilities"."ProviderReceipt" <-> "miax.neural.providers.capabilities"."Cost": "cost" {class: has}
+"miax.neural.providers.capabilities"."ProviderReceipt" <-> "miax.neural.providers.capabilities"."Usage": "usage" {class: has}
+"miax.neural.request"."ReceiptUpdate" <-> "miax.neural.providers.capabilities"."InferenceReceipt": "receipt" {class: has}
+"miax.neural.recovery"."RecoveryAttempt" <-> "miax.neural.request"."InferenceFailure": "error" {class: has}
+"miax.neural.recovery"."RecoveryAttempt" <-> "miax.neural.text.messages"."Message": "output" {class: has}
+"miax.neural.recovery"."RecoveryAttempt" <-> "miax.neural.catalog.catalog"."ModelReference": "reference" {class: has}
+"miax.neural.recovery"."RecoveryAttempt" <-> "miax.neural.request"."RequestReceipt": "receipt" {class: has}
+"miax.neural.recovery"."RecoveryCompleted" <-> "miax.neural.text.messages"."Message": "output" {class: has}
+"miax.neural.recovery"."RecoveryCompleted" <-> "miax.neural.recovery"."RecoveryAttempt": "attempts" {class: has}
+"miax.neural.recovery"."RecoveryError" <-> "miax.neural.errors"."ProviderError": "cause" {class: has}
+"miax.neural.recovery"."RecoveryError" <-> "miax.neural.recovery"."RecoveryAttempt": "attempts" {class: has}
+"miax.neural.recovery"."RecoveryFinished" <-> "miax.neural.recovery"."RecoveryAttempt": "attempt" {class: has}
+"miax.neural.recovery"."RecoveryStarted" <-> "miax.neural.text.messages"."Message": "request" {class: has}
+"miax.neural.recovery"."RecoveryStarted" <-> "miax.neural.catalog.catalog"."ModelReference": "reference" {class: has}
+"miax.neural.recovery"."RecoveryStarted" <-> "miax.neural.request"."RequestHandle": "request" {class: has}
+"miax.neural.recovery"."RecoveryStarted" <-> "miax.neural.text.messages"."ToolCall": "request" {class: has}
 "miax.neural.request"."RequestHandle" <-> "miax.neural.request"."ObserverLagged": "_observers" {class: has}
-"miax.neural.catalog"."ResolutionError" <-> "miax.neural.catalog"."ModelReference": "reference" {class: has}
-"miax.neural.catalog"."ResolutionError" <-> "miax.neural.catalog"."SelectionRejection": "rejections" {class: has}
-"miax.neural.catalog"."ResolvedModel" <-> "miax.neural.catalog"."CatalogEntry": "model" {class: has}
-"miax.neural.catalog"."ResolvedModel" <-> "miax.neural.catalog"."ModelReference": "reference" {class: has}
-"miax.neural.catalog"."ResolvedModel" <-> "miax.neural.catalog"."Offering": "offering" {class: has}
-"miax.neural.catalog"."ResolvedModel" <-> "miax.neural.catalog"."SelectionRejection": "rejections" {class: has}
+"miax.neural.request"."RequestReceipt" <-> "miax.neural.providers.capabilities"."InferenceReceipt": "inference" {class: has}
+"miax.neural.vectors.operations"."Reranking" <-> "miax.neural.providers.capabilities"."InferenceReceipt": "selection" {class: has}
+"miax.neural.vectors.operations"."Reranking" <-> "miax.neural.providers.contracts"."ModelConnection": "connection" {class: has}
+"miax.neural.catalog.catalog"."ResolutionError" <-> "miax.neural.catalog.catalog"."ModelReference": "reference" {class: has}
+"miax.neural.catalog.catalog"."ResolutionError" <-> "miax.neural.catalog.catalog"."SelectionRejection": "rejections" {class: has}
+"miax.neural.catalog.catalog"."ResolvedModel" <-> "miax.neural.catalog.catalog"."CatalogEntry": "model" {class: has}
+"miax.neural.catalog.catalog"."ResolvedModel" <-> "miax.neural.providers.contracts"."ModelConnection": "connection" {class: has}
+"miax.neural.catalog.catalog"."ResolvedModel" <-> "miax.neural.catalog.catalog"."ModelReference": "reference" {class: has}
+"miax.neural.catalog.catalog"."ResolvedModel" <-> "miax.neural.catalog.catalog"."Offering": "offering" {class: has}
+"miax.neural.catalog.catalog"."ResolvedModel" <-> "miax.neural.catalog.catalog"."SelectionRejection": "rejections" {class: has}
+"miax.neural.speech.operations"."SpeechSynthesis" <-> "miax.neural.providers.capabilities"."InferenceReceipt": "selection" {class: has}
+"miax.neural.speech.operations"."SpeechSynthesis" <-> "miax.neural.providers.contracts"."ModelConnection": "connection" {class: has}
+"miax.neural.speech.operations"."SpeechTranscription" <-> "miax.neural.providers.capabilities"."InferenceReceipt": "selection" {class: has}
+"miax.neural.speech.operations"."SpeechTranscription" <-> "miax.neural.providers.contracts"."ModelConnection": "connection" {class: has}
+"miax.neural.budget.spending"."SpendingQuote" <-> "miax.neural.providers.capabilities"."Cost": "upper_bound" {class: has}
+"miax.neural.budget.spending"."SpendingQuote" <-> "miax.neural.text.generation"."TextGeneration": "operation" {class: has}
+"miax.neural.vectors.operations"."TextEmbedding" <-> "miax.neural.providers.capabilities"."InferenceReceipt": "selection" {class: has}
+"miax.neural.vectors.operations"."TextEmbedding" <-> "miax.neural.providers.contracts"."ModelConnection": "connection" {class: has}
+"miax.neural.text.generation"."TextGeneration" <-> "miax.neural.providers.capabilities"."InferenceReceipt": "selection" {class: has}
+"miax.neural.text.generation"."TextGeneration" <-> "miax.neural.text.messages"."Message": "messages" {class: has}
+"miax.neural.text.generation"."TextGeneration" <-> "miax.neural.providers.contracts"."ModelConnection": "connection" {class: has}
+"miax.neural.text.generation"."TextGeneration" <-> "miax.neural.text.messages"."ToolSpec": "tools" {class: has}
 external: "Defined elsewhere" {class: boundary}
+external."Exception": "Exception" {class: external}
 external."Module": "Module" {class: external}
 external."Protocol": "Protocol" {class: external}
-external."ProviderError": "ProviderError" {class: external}

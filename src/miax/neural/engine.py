@@ -4,10 +4,10 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from ..providers.base import ModelConnection
-from ..providers.errors import ProviderError
-from ..providers.inference import SettingValue, supports_discovery
-from .catalog import ModelCatalog, ModelReference, Offering, ResolvedModel, ResolutionError, SelectionRejection
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.errors import ProviderError
+from miax.neural.providers.capabilities import SettingValue, supports_discovery
+from miax.neural.catalog.catalog import ModelCatalog, ModelReference, Offering, ResolvedModel, ResolutionError, SelectionRejection
 from .request import InferenceFailure, InferenceOperation, RequestHandle
 
 NEURAL_ENGINE = 'miax.neural/1'

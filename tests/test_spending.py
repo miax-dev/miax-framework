@@ -9,14 +9,13 @@ import tempfile
 import threading
 import unittest
 
-from miax.agents import (
-    BudgetedText, RecoveryError, SpendingError, SpendingLedger, SpendingQuote, TextRecovery,
-)
-from miax.messages import Message
+from miax.neural.budget.spending import BudgetedText, SpendingError, SpendingLedger, SpendingQuote
+from miax.neural.recovery import RecoveryError, TextRecovery
+from miax.neural.text.messages import Message
 from miax.neural import Capabilities, CatalogEntry, ModelCatalog, ModelReference, NeuralEngine, Offering, TextGeneration
-from miax.providers.base import ModelConnection
-from miax.providers.errors import ProviderError
-from miax.providers.inference import Cost, ProviderReceipt, Usage
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.errors import ProviderError
+from miax.neural.providers.capabilities import Cost, ProviderReceipt, Usage
 
 
 CAPABILITIES = Capabilities({'text.generate': 'supported'}, features={'streaming': 'supported'})

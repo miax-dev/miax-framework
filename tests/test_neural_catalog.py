@@ -7,10 +7,10 @@ from miax.neural import (
     Offering, ProviderModel, ResolutionError, SettingCapability,
     TextGeneration,
 )
-from miax.messages import Message
-from miax.providers.base import ModelConnection
-from miax.providers.errors import ProviderError
-from miax.providers.inference import ProviderReceipt
+from miax.neural.text.messages import Message
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.errors import ProviderError
+from miax.neural.providers.capabilities import ProviderReceipt
 
 
 CAPABILITIES = Capabilities(

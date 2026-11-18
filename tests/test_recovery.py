@@ -4,17 +4,17 @@ from dataclasses import replace
 from decimal import Decimal
 import unittest
 
-from miax.agents import (
+from miax.neural.recovery import (
     RecoveryCompleted, RecoveryError, RecoveryFinished, RecoveryStarted, TextRecovery,
 )
-from miax.messages import Message, ToolCall, ToolSpec
+from miax.neural.text.messages import Message, ToolCall, ToolSpec
 from miax.neural import (
     Capabilities, CatalogEntry, ModelCatalog, ModelReference, NeuralEngine,
     Offering, SettingCapability,
 )
-from miax.providers.base import ModelConnection
-from miax.providers.errors import ProviderError
-from miax.providers.inference import Cost, ProviderReceipt
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.errors import ProviderError
+from miax.neural.providers.capabilities import Cost, ProviderReceipt
 
 
 CAPABILITIES = Capabilities(

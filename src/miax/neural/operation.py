@@ -3,9 +3,9 @@
 from dataclasses import replace
 from collections.abc import Mapping
 
-from ..providers.base import ModelConnection
-from ..providers.inference import AppliedSetting, Capabilities, InferenceReceipt, ProviderReceipt, SettingValue
-from .catalog import ResolvedModel
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.providers.capabilities import AppliedSetting, Capabilities, InferenceReceipt, ProviderReceipt, SettingValue
+from miax.neural.catalog.catalog import ResolvedModel
 
 
 def selection_receipt(selected: ResolvedModel) -> InferenceReceipt:
