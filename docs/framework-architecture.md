@@ -80,7 +80,47 @@ built in, even if only some assistants use it.
   wires implementations; Core starts modules in dependency order, rolls back
   started modules on failure and stops in reverse. Composition is fixed today.
 - **Neural Engine** (`miax.neural`, `miax.neural/1`) owns model connections and
-  resolves an inference target for a connection and model.
+  active inference requests. `infer(operation)` submits immediately and returns
+  a handle for results, independent snapshot-then-live observation and explicit
+  cancellation. Extensible operations own output accumulation; `TextGeneration`
+  captures a provider/model/input and adapts complete or streamed text/tool
+  output. Slow observers fail explicitly without stalling execution. Shutdown
+  awaits upstream cleanup before closing shared transports. Handles are
+  process-local, not durable jobs or an orchestration system. Lifecycle timing
+  and provider evidence receipts are implemented, with unknown accounting and
+  unconfirmed settings represented honestly. The host can supply a persistent
+  SQLite catalog of families/models/variants/offerings with editable IDs/aliases.
+  Explicit discovery and preflight resolution preserve exact model/variant and
+  constraints; an ordered provider list permits only selection-time provider
+  choice. There is no generic strict mode, model substitution or automatic
+  post-submission retry. Capability/settings checks and Ollama, compatible,
+  OpenRouter and native Gemini adapters implement the initial text scope.
+  An optional `ModelMatcher` uses caller-selected inference and supplied dated
+  evidence to propose same/different/uncertain model identities. The caller
+  explicitly accepts or rejects proposals; accepted model-only links are
+  reversible and preserve IDs. Snapshots reject stale judgments, and no
+  variant equivalence is inferred. Discovery never runs matching inference.
+  Catalog synchronization, research and model tradeoff policy stay external or
+  follow-up work. Caller-owned recovery is a separate agent-layer mechanism.
+  Provider disclosures do not prove weight identity
+  or that unacknowledged settings were applied.
+- **Embedding and reranking operations** (`miax.neural.vectors`) reuse the
+  generic request lifecycle and exact catalog selection. Typed immutable vector
+  and relevance-score events preserve input indexes and provider evidence.
+  Rich discovery no longer requires chat-generation methods. Ollama, native
+  Gemini, compatible endpoints and opt-in OpenRouter support embeddings;
+  configured compatible native `/rerank` endpoints supply real ranking scores.
+  Unknown capability, invalid dimensions/indexes and incomplete output fail
+  explicitly. No research tools, memory engine or new hosted-provider rollout
+  is required.
+- **Speech operations** (`miax.neural.speech`) adapt independent Speech
+  Transcriber and Speech Synthesizer contracts to ordinary request handles and
+  exact selection. Local providers expose host-configured workers/profiles with
+  metadata-only availability and fixed language/voice settings. Prepared PCM
+  becomes a final `Transcript`; selected text becomes a final `AudioClip`.
+  Cancellation reaches existing Whisper/Piper cleanup without closing shared
+  host resources. No fake streaming, device handling, hosted service or live
+  Voice Interaction Engine is implied; speech remains independently usable.
 - **Tool Engine** (`miax.tools`, `miax.tools/1`) aggregates tool providers
   registered under `miax.tools.provider/1`. Invocation never raises: failures
   become error results returned to the model. `NativeTools` hosts in-process
@@ -88,5 +128,18 @@ built in, even if only some assistants use it.
 - **Agents** (`miax.agents`): `ToolAgent` runs the inference ⇄ tool loop with a
   round limit. Tools are offered only when the provider and model support them,
   so behaviour without tools is unchanged.
-- The assistant runtime (`miax.assistant/1`) uses the Neural Engine target and
-  an agent; an application module provides it to its interfaces.
+  Optional `TextRecovery` owns separate, bounded attempts across explicitly
+  permitted connections. Only transient failures before any output may advance;
+  exact identity/input/requirements remain fixed and every attempt's handle,
+  output and receipt remain accessible. It does not execute tools, enforce a
+  spending policy by default or enable itself in the assistant/tool loop.
+  Caller-owned `SpendingLedger` and `BudgetedText` add explicit scoped paid
+  grants, sourced quote/declared-quota checks and atomic reservations in a
+  separate private SQLite store. Unknown accounting retains the bound; actual
+  overruns are recorded and block further admission. Recovery can opt in per
+  attempt. The host collects approval and supplies pricing/quota facts; these
+  mechanisms neither choose substitute models nor guarantee a provider's bill.
+- The assistant runtime (`miax.assistant/1`) captures a connection and uses an
+  agent with an injected or standalone Neural Engine; an application module
+  provides it to its interfaces. Each tool-agent round owns one request and
+  cancels it on early exit. Roscoe does not yet inject its module-provided engine.

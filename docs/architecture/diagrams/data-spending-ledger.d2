@@ -1,0 +1,23 @@
+...@_style
+...@_legend-structure
+direction: right
+title: "Data: caller-owned scoped spending ledger" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+host: "Host collects approval\nsupplies pricing/quota evidence" {class: external}
+ledger: "SpendingLedger\nseparate explicit private SQLite file" {class: store; link: ../../../src/miax/agents/spending.py}
+grant: "Grant\nscope + exact offering + currency/unit\nfinite cap, expiry, revoked flag" {class: component}
+quote: "One captured text operation\nsourced, dated, expiring cost upper bound\napplicable shared request-quota IDs" {class: component}
+quotas: "Declared request quotas\nsourced remaining allowance + expiry\nno hard-coded provider limits" {class: component}
+reservation: "Reservation\nreserved / unknown / settled / overrun\nsource/basis, held bound, actual cost and usage" {class: component}
+guard: "BudgetedText\nsame ordinary RequestHandle" {class: component}
+receipt: "Provider evidence\nunknown is not zero/refund" {class: component}
+host -> grant: "explicit scoped approval / revoke" {class: calls}
+host -> quote: "bound includes all captured-request charges" {class: calls}
+host -> quotas: "source refresh; active windows cannot refund local debits" {class: calls}
+ledger -> grant: "preserve prior obligations across reapproval" {class: owns}
+ledger -> quotas: "private account-local counters" {class: owns}
+ledger -> reservation: "atomic budget admission + quota debit" {class: owns}
+guard -> ledger: "reserve before generation" {class: calls}
+quote -> guard: "known zero or sufficient explicit grant;\nunknown price/unit denied" {class: calls}
+guard -> receipt: "normal provider operation and cleanup" {class: calls}
+receipt -> reservation: "known same-unit actual reconciles;\nunknown holds bound; overrun records then blocks" {class: calls}
+note: "No credentials or conversation inputs stored; quote evidence and accounting only.\nNo automatic model choice, paid approval dialog, catalog synchronization or currency conversion.\nQuotas exclude undeclared limits and outside-ledger usage.\nAdmission/accounting cannot force a remote provider to honor a quote or refund a charge." {class: note}

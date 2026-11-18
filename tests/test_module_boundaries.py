@@ -26,6 +26,8 @@ assert not any(name in sys.modules for name in ('fastapi', 'httpx', 'miax.http_a
                              ('model_not_supported', 409), ('provider_timeout', 504),
                              ('provider_unavailable', 503), ('provider_busy', 503),
                              ('provider_auth', 401), ('provider_limit', 429),
+                             ('selection_unavailable', 409), ('setting_unknown', 409),
+                             ('capability_unsupported', 409), ('invalid_setting', 422),
                              ('invalid_response', 502), ('unknown_failure', 502)]:
             with self.subTest(code=code):
                 error = ProviderError(code, 'Safe failure')

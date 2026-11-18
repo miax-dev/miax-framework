@@ -1,6 +1,7 @@
 # Speech and audio architecture
 
-Status: accepted architecture; dictation and independent synthesis implemented.
+Status: accepted architecture; dictation, independent synthesis and optional
+Neural inference operations implemented.
 
 Audio preparation, local transcription and independent local synthesis are
 implemented. Reference-based echo cancellation and live interaction remain future capabilities.
@@ -53,6 +54,33 @@ Treat delivery settings as capabilities of the selected implementation. Expose
 supported controls and handle unsupported requests explicitly instead of
 pretending every model supports the same pitch, speed, or expressiveness knobs.
 Assistant personality and acoustic voice selection remain separately configurable.
+
+## Neural inference integration
+
+`SpeechTranscription` (`speech.transcribe`) and `SpeechSynthesis` (`speech.speak`)
+optionally adapt these independent components to Neural Engine request handles.
+They capture prepared PCM or text, use explicit connection/model or catalog
+selection, check capabilities/settings, and return a final `Transcript` or
+`AudioClip` with the usual observation, cancellation and evidence semantics.
+They do not move audio preparation, device access, playback or live coordination
+into the Neural Engine. Direct speech APIs remain independently usable.
+
+Local provider adapters expose only explicitly configured available workers and
+voice profiles. Metadata discovery neither starts inference nor installs
+resources. Host-configured provider-model IDs are not proof of actual weights.
+Language and profile delivery settings are fixed to the selected configuration;
+unsupported/conflicting requests fail before inference. Resource paths and
+speech input/output are not catalog metadata. Receipts retain available
+transcriber identity and fixed-setting evidence; undisclosed synthesis identity
+and usage/cost remain unknown.
+
+Current Whisper/Piper backends produce complete results, not incremental
+transcripts or audio chunks. Local capabilities report streaming unsupported;
+observing request events is not a streaming-speech guarantee. Cancellation
+propagates into the existing owned-worker/process cleanup. Completing a request
+does not close a shared transcriber/synthesizer. Hosts shut down the inference
+engine first, then close their speech resources. No hosted speech integration,
+automatic retry or live Voice Interaction Engine is required or enabled.
 
 ## Portable audio processing
 

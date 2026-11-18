@@ -5,7 +5,7 @@ from contextlib import aclosing
 from dataclasses import dataclass
 
 from .messages import Message
-from .providers.base import ModelConnection
+from .providers.base import ModelConnection, supports_completion, supports_streaming
 from .providers.errors import ProviderError
 
 
@@ -22,7 +22,10 @@ class ConversationRunner:
         connection = self.connections.get(connection_id)
         if connection is None:
             raise ProviderError("connection_not_available", "The selected connection is no longer available.")
-        content = await connection.provider.complete(
+        provider = connection.provider
+        if not supports_completion(provider):
+            raise ProviderError('capability_unsupported', 'This connection does not support text chat.')
+        content = await provider.complete(
             [Message("system", self.instructions), *history], model=model
         )
         if not isinstance(content, str) or not content.strip():
@@ -42,8 +45,11 @@ class ConversationRunner:
         async def stream():
             if connection is None:
                 raise ProviderError("connection_not_available", "The selected connection is no longer available.")
+            provider = connection.provider
+            if not supports_streaming(provider):
+                raise ProviderError('capability_unsupported', 'This connection does not support text chat.')
             received_text = False
-            async with aclosing(connection.provider.stream(messages, model=model)) as chunks:
+            async with aclosing(provider.stream(messages, model=model)) as chunks:
                 async for chunk in chunks:
                     if not isinstance(chunk, str):
                         raise ProviderError("invalid_response", "The provider returned an unexpected response.")
