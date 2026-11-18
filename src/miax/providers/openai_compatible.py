@@ -17,6 +17,7 @@ from .inference import (
     optional_text, usage_from_openai, validate_text_settings,
 )
 from .wire import openai_message, tool_call, tool_definitions
+from .vectors import embedding_vectors, ranking_results, vector_settings
 
 
 @dataclass(frozen=True)
@@ -70,14 +71,15 @@ class OpenAICompatibleProvider:
         if not isinstance(entries, list) or any(not isinstance(item, dict) or not isinstance(item.get("id"), str) for item in entries):
             raise ProviderError("invalid_response", "The provider returned an unexpected model list.")
         available = {item["id"] for item in entries}
-        # Only expose models the owner enabled for chat, rather than guessing
+        # Only expose models the owner enabled, rather than guessing
         # capabilities from a provider's mixed embedding/image/chat catalog.
         return [ProviderModel(name, self.model_capabilities.get(name, Capabilities(
             operations={'text.generate': 'supported'}, features={'streaming': 'supported'})))
                 for name in self.models if name in available]
 
     async def list_models(self) -> Sequence[ModelInfo]:
-        return [ModelInfo(model.id) for model in await self.discover()]
+        return [ModelInfo(model.id) for model in await self.discover()
+                if model.capabilities.operations.get('text.generate') == 'supported']
 
     async def capabilities(self, model: str) -> Capabilities:
         if model not in self.models:
@@ -147,6 +149,32 @@ class OpenAICompatibleProvider:
         return replace(previous, model=optional_text(body, 'model') or previous.model,
                        request_id=optional_text(body, 'id') or previous.request_id,
                        usage=usage_from_openai(body) if body.get('usage') is not None else previous.usage)
+
+    def _vector_payload(self, model: str, settings: Mapping[str, SettingValue], operation: str) -> dict:
+        if model not in self.models:
+            raise ProviderError('model_not_available', 'This model is not enabled for this connection.')
+        vector_settings(settings, operation)
+        return {'model': model, **settings}
+
+    async def embed(self, inputs: Sequence[str], *, model: str, settings: Mapping[str, SettingValue]):
+        payload = self._vector_payload(model, settings, 'text.embed')
+        body = await self._request('/embeddings', {**payload, 'input': list(inputs), 'encoding_format': 'float'})
+        yield self._receipt(body, ProviderReceipt(settings=tuple(
+            AppliedSetting(name, value, value) for name, value in settings.items())))
+        for vector in embedding_vectors(body.get('data'), len(inputs)):
+            yield vector
+
+    async def rerank(self, query: str, documents: Sequence[str], *, model: str,
+                     settings: Mapping[str, SettingValue]):
+        payload = self._vector_payload(model, settings, 'text.rerank')
+        body = await self._request('/rerank', {**payload, 'query': query, 'documents': list(documents)})
+        yield self._receipt(body, ProviderReceipt(settings=tuple(
+            AppliedSetting(name, value, value) for name, value in settings.items())))
+        limit = settings.get('top_n', len(documents))
+        if not isinstance(limit, int):
+            raise ProviderError('invalid_setting', 'top_n must be an integer.')
+        for result in ranking_results(body.get('results'), len(documents), limit):
+            yield result
 
     async def generate(self, messages: Sequence[Message], *, model: str, tools: Sequence[ToolSpec] = (),
                        settings: Mapping[str, SettingValue], stream: bool = True):

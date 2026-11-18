@@ -1,0 +1,23 @@
+...@_style
+...@_legend-structure
+direction: right
+title: "Flow: embeddings and native reranking" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+caller: "Caller\nexplicit connection/model or catalog selection" {class: external}
+capture: "TextEmbedding / Reranking\ncapture input, settings, selection evidence" {class: component}
+request: "Ordinary independent RequestHandle\nsame events/result/cancel/shutdown" {class: component; link: ./state-inference-request.svg}
+check: "Operation capability + settings\nunknown / unsupported fail before generation" {class: component}
+provider: "Existing configured adapters\nOllama / Gemini / compatible / OpenRouter" {class: external}
+decode: "Validate complete native response\ncount, finite values, dimensions, indexes/order" {class: component}
+output: "Immutable indexed vectors / relevance scores\nrequested selection + reported accounting" {class: component}
+failure: "Explicit safe failure\npreserve available evidence / partial output" {class: component}
+caller -> capture {class: calls}
+capture -> request: "one submission" {class: calls}
+request -> check {class: calls}
+check -> provider: "embed() / native rerank()" {class: calls}
+check -> failure: "no silent omission/fallback" {class: calls}
+provider -> decode: "batch HTTP response + reported receipt" {class: calls}
+decode -> output: "one typed event per result" {class: calls}
+decode -> failure: "malformed / incomplete" {class: calls}
+output -> request: "accumulate; independent observers" {class: calls}
+request -> provider: "explicit cancellation closes owned iterator\nshared client remains host-owned" {class: calls}
+note: "Discovery/capabilities are independent of chat methods.\nOllama never pulls weights or allows cloud aliases; embedding truncation disabled.\nCompatible reranking needs explicit capability configuration and a real native endpoint.\nOpenRouter embedding catalog is opt-in; its provider fallback chain stays disabled.\nNo research/Tool/Memory engine, simulated ranks, new provider setup or automatic retries." {class: note}

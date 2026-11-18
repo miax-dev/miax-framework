@@ -12,6 +12,7 @@ engine: "NeuralEngine" {class: component; tooltip: "infer(operation) submits onc
 handle: "RequestHandle" {class: component; tooltip: "Owns one execution task, accumulated output and status. result() waiting and observation never start work; explicit cancel()/aclose() control execution."; link: ../../../src/miax/neural/request.py}
 operation: "InferenceOperation[Output, Delta]" {class: contract; tooltip: "initial_output(), run() async generator, accumulate(output, delta). Produces read-only values. No modality-specific branches."; link: ./L4-neural.svg}
 text: "TextGeneration" {class: component; tooltip: "Captured connection/model/messages/tools/settings. Preflight operation/features/settings; complete or streamed generation. Never retries or switches providers after submission."; link: ../../../src/miax/neural/text.py}
+vectors: "TextEmbedding / Reranking" {class: component; tooltip: "Captured text batches/query/documents; immutable indexed vectors or native relevance scores. Capability/shape checks, exact selection and provider receipts. Complete/batch transports, no simulated reranking."; link: ./flow-neural-vectors.svg}
 provider: "Configured provider adapter" {class: external; link: ./L4-providers.svg}
 snapshot: "Current snapshot\noutput, status, error, receipt" {class: component; tooltip: "Submitted/running/succeeded/failed/cancelled, monotonic revisions. Lifecycle timing and available provider evidence, including on failure. No full event replay."}
 queue: "Bounded queue per observer" {class: component; tooltip: "Snapshot first, then live events. Atomic registration. Overflow raises ObserverLagged for this observer only; resubscribe to get a current snapshot. Never stalls inference."}
@@ -32,6 +33,8 @@ caller -> handle: "result(), cancel(), aclose()" {class: calls}
 handle -> operation: "run(), accumulate()" {class: contract-use}
 text -> operation: "implements" {class: contract-use}
 text -> provider: "capabilities(), generate()" {class: calls}
+vectors -> operation: "implements; same handles" {class: contract-use}
+vectors -> provider: "capabilities(), embed() / rerank()" {class: calls}
 handle <-> snapshot: "latest state only" {class: owns}
 handle <-> queue: "live events" {class: owns}
 observer -> handle: "events(): snapshot then live;\ndetach does not cancel" {class: calls}
@@ -45,6 +48,7 @@ caller -> selection: "ModelReference + constraints" {class: calls}
 selection -> catalog: "eligible exact offerings" {class: calls}
 selection -> provider: "metadata-only preflight" {class: calls}
 selection -> text: "captured ResolvedModel" {class: calls}
+selection -> vectors: "operation-specific exact selection" {class: calls}
 provider -> receipts: "reported evidence, not guesses" {class: calls}
 receipts -> snapshot: "ReceiptUpdate" {class: calls}
 adapters -> provider: "implements" {class: contract-use}

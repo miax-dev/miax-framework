@@ -19,6 +19,7 @@ from .inference import (
     SettingValue, Usage, optional_text, token_count, validate_text_settings,
 )
 from .wire import tool_call
+from .vectors import embedding_vectors, vector_settings
 
 _SETTINGS = {
     'temperature': 'temperature', 'top_p': 'topP', 'top_k': 'topK',
@@ -85,9 +86,10 @@ class GeminiProvider:
                 state = 'unsupported'
             settings[setting] = SettingCapability(state)
         return Capabilities(
-            operations={'text.generate': 'supported' if 'generateContent' in methods else 'unsupported'},
+            operations={'text.generate': 'supported' if 'generateContent' in methods else 'unsupported',
+                        'text.embed': 'supported' if 'embedContent' in methods or 'batchEmbedContents' in methods else 'unsupported'},
             features={'streaming': 'supported' if 'generateContent' in methods else 'unsupported', 'tools': 'unknown'},
-            settings=settings)
+            settings={**settings, 'dimensions': SettingCapability('configurable')})
 
     async def discover(self) -> Sequence[ProviderModel]:
         found, token, seen = {}, None, set()
@@ -122,6 +124,20 @@ class GeminiProvider:
             raise ProviderError('model_not_available', 'This model is not enabled for this connection.')
         body = await self._request('/models/' + quote(name, safe=''))
         return self._capabilities(name, body)
+
+    async def embed(self, inputs: Sequence[str], *, model: str, settings: Mapping[str, SettingValue]):
+        name = self._name(model)
+        if name not in self.models:
+            raise ProviderError('model_not_available', 'This model is not enabled for this connection.')
+        vector_settings(settings, 'text.embed')
+        dimensions = {'outputDimensionality': settings['dimensions']} if 'dimensions' in settings else {}
+        body = await self._request('/models/' + quote(name, safe='') + ':batchEmbedContents', payload={
+            'requests': [{'model': 'models/' + name, 'content': {'parts': [{'text': text}]}, **dimensions}
+                         for text in inputs]})
+        yield self._receipt(body, ProviderReceipt(provider='google', settings=tuple(
+            AppliedSetting(key, value, value) for key, value in settings.items())))
+        for vector in embedding_vectors(body.get('embeddings'), len(inputs), indexed=False, key='values'):
+            yield vector
 
     def _payload(self, messages: Sequence[Message], tools: Sequence[ToolSpec],
                  settings: Mapping[str, SettingValue]) -> dict:

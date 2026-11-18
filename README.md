@@ -246,8 +246,10 @@ separate consumers, not alternate Neural Engine execution APIs.
 
 ## Neural capabilities, settings and provider evidence
 
-The inference adapters implement `discover()`, `capabilities(model)` and
-`generate(...)`. `TextGeneration` checks the operation, requested features and
+Rich discovery requires `discover()` and `capabilities(model)`, independently
+of optional operation methods such as `generate`, `embed` and `rerank`.
+Non-chat providers need not implement fake chat generation; their legacy chat
+model listing is empty. `TextGeneration` checks the operation, requested features and
 settings before generation. Capabilities report `supported`, `unsupported` or
 `unknown`; settings report `configurable`, `fixed`, `unsupported` or `unknown`.
 Explicit tools or settings with unknown/unsupported capabilities fail clearly,
@@ -283,6 +285,66 @@ unspecified delegates the initial endpoint choice to OpenRouter, not permission
 to change models. Free-tier quotas and data-use terms are service policies, not
 hard-coded guarantees or spending enforcement. Hosts explicitly configure
 credentials and enabled models; this library never configures a paid service.
+
+## Embeddings and native reranking
+
+`TextEmbedding` (`text.embed`) and `Reranking` (`text.rerank`) use the same
+independent request handles, catalog selection, cancellation and evidence
+receipts as text generation, without adding modality branches to the engine.
+They capture nonempty text inputs and immutable settings at construction.
+They do not require a Memory Engine, Tool Engine, research workflow or assistant.
+
+```python
+from miax.neural import ModelReference, TextEmbedding, Reranking
+
+selected = await engine.resolve(ModelReference(embedding_offering_id),
+                                operation="text.embed")
+request = engine.infer(TextEmbedding.from_selection(selected, ["first", "second"]))
+vectors = await request.result()  # tuple[EmbeddingVector]; index matches input order
+
+ranked = await engine.infer(Reranking(
+    ranking_connection, ranking_model, "query", ["first", "second"],
+    settings={"top_n": 1},
+)).result()  # tuple[RankedDocument]; original document indexes and native scores
+```
+
+Embedding coordinates must be finite, nonempty, consistently dimensioned and
+returned exactly once per input. The optional positive `dimensions` setting
+must match the actual result; it is not silently ignored. Native reranking
+returns descending finite relevance scores, unique valid original indexes and
+up to the requested positive `top_n` (all documents by default). Scores are
+not assumed to be probabilities or comparable across models. No chat-prompt,
+cosine-similarity or fabricated-score fallback is used. Malformed/truncated
+results fail explicitly, retaining available output and receipts.
+
+- **Ollama:** `/api/embed`, with embedding-only models included in rich
+  discovery and still excluded from legacy chat lists when reported as such.
+  Installed-local checks also apply to embeddings; cloud aliases and missing
+  weights fail, never pull. Requests set `truncate=False`.
+- **Native Gemini:** `batchEmbedContents` with ordered text parts and optional
+  `outputDimensionality`. Capabilities come from the enabled model's advertised
+  embedding methods. Unreported model identity/usage/cost remain unknown.
+- **Configured compatible endpoints:** float `/embeddings` responses and native
+  `/rerank` results using `index`/`relevance_score`, as documented for compatible
+  local scoring servers. These are endpoint contracts, not assumed universal
+  OpenAI features. Enable `text.embed` or `text.rerank` and the relevant
+  `dimensions`/`top_n` settings explicitly in `model_capabilities`; unknown
+  capability fails before generation. Non-chat models do not enter chat lists.
+- **OpenRouter embeddings:** opt in with `embedding_models=(...)`; discovery
+  reads `/embeddings/models` only when enabled. `/embeddings` retains configured
+  provider constraints, disabled fallbacks, usage and credit accounting.
+  Merely enabling embeddings does not assert native reranking availability.
+
+These are complete/batch provider APIs; per-item handle events do not claim
+upstream streaming support. No models, servers, keys or new named hosted
+providers are installed/configured. Existing `TextRecovery` and `BudgetedText`
+remain text-specific, and no retry, model-choice or spending workflow is
+implicitly enabled for these operations. Hosts own provider authorization.
+
+Wire references: [Ollama embed](https://docs.ollama.com/api/embed),
+[Gemini embeddings](https://ai.google.dev/api/embeddings),
+[OpenRouter embeddings](https://openrouter.ai/docs/api/api-reference/embeddings),
+[compatible native reranking](https://docs.vllm.ai/en/latest/serving/online_serving/).
 
 ## Local Neural model catalog and exact resolution
 

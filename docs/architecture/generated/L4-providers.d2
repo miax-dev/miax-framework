@@ -4,26 +4,45 @@
 direction: down
 
 "miax.providers.base": "miax.providers.base" {class: boundary; link: "../../../src/miax/providers/base.py"}
-"miax.providers.base"."ChatProvider": {
+"miax.providers.base"."(module)": {
+  shape: class
+  class: module-members
+  label: "base (module level)"
+  "+supports_completion(provider)": "TypeGuard[CompletionProvider]"
+  "+supports_streaming(provider)": "TypeGuard[StreamingProvider]"
+}
+"miax.providers.base"."ModelProvider": {
   shape: class
   link: "../../../src/miax/providers/base.py#L11"
   "+async list_models()": "Sequence[ModelInfo]"
+}
+"miax.providers.base"."CompletionProvider": {
+  shape: class
+  link: "../../../src/miax/providers/base.py#L17"
   "+async complete(messages, model)": "str"
+}
+"miax.providers.base"."StreamingProvider": {
+  shape: class
+  link: "../../../src/miax/providers/base.py#L21"
   "+stream(messages, model)": "AsyncIterator[str]"
+}
+"miax.providers.base"."ChatProvider": {
+  shape: class
+  link: "../../../src/miax/providers/base.py#L25"
 }
 "miax.providers.base"."ToolCallingProvider": {
   shape: class
-  link: "../../../src/miax/providers/base.py#L17"
+  link: "../../../src/miax/providers/base.py#L37"
   "+async complete_turn(messages, model, tools)": "Message"
   "+stream_turn(messages, model, tools)": "AsyncIterator[str | ToolCall]"
 }
 "miax.providers.base"."ModelConnection": {
   shape: class
-  link: "../../../src/miax/providers/base.py#L27"
+  link: "../../../src/miax/providers/base.py#L47"
   "+id": "str"
   "+name": "str"
   "+kind": "str"
-  "+provider": "ChatProvider"
+  "+provider": "ModelProvider"
 }
 "miax.providers.errors": "miax.providers.errors" {class: boundary; link: "../../../src/miax/providers/errors.py"}
 "miax.providers.errors"."ProviderError": {
@@ -41,7 +60,7 @@ direction: down
 }
 "miax.providers.gemini"."GeminiProvider": {
   shape: class
-  link: "../../../src/miax/providers/gemini.py#L31"
+  link: "../../../src/miax/providers/gemini.py#L32"
   "+client": "httpx.AsyncClient"
   "+api_key": "str"
   "+models": "tuple[str, ...]"
@@ -55,6 +74,7 @@ direction: down
   "+async discover()": "Sequence[ProviderModel]"
   "+async list_models()": "Sequence[ModelInfo]"
   "+async capabilities(model)": "Capabilities"
+  "+async embed(inputs, model, settings)": " "
   "-_payload(messages, tools, settings)": "dict"
   "-_receipt(body, previous)": "ProviderReceipt"
   "-_parts(body, tools, prefix, offset)": " "
@@ -78,6 +98,7 @@ direction: down
   class: module-members
   label: "inference (module level)"
   "+capture_settings(settings)": "Mapping[str, SettingValue]"
+  "+supports_discovery(provider)": "TypeGuard[DiscoveryProvider]"
   "+supports_inference(provider)": "TypeGuard[InferenceProvider]"
   "+token_count(value)": "int | None"
   "+usage_from_openai(body)": "Usage"
@@ -163,11 +184,15 @@ direction: down
   "+selection_notes": "tuple[str, ...]"
   "+requirements": "tuple[tuple[str, SettingValue], ...]"
 }
-"miax.providers.inference"."InferenceProvider": {
+"miax.providers.inference"."DiscoveryProvider": {
   shape: class
   link: "../../../src/miax/providers/inference.py#L141"
   "+async discover()": "Sequence[ProviderModel]"
   "+async capabilities(model)": "Capabilities"
+}
+"miax.providers.inference"."InferenceProvider": {
+  shape: class
+  link: "../../../src/miax/providers/inference.py#L146"
   "+generate(messages, model, tools, settings, stream)": "AsyncIterator[GenerationEvent]"
 }
 "miax.providers.ollama": "miax.providers.ollama" {class: boundary; link: "../../../src/miax/providers/ollama.py"}
@@ -179,15 +204,17 @@ direction: down
 }
 "miax.providers.ollama"."OllamaProvider": {
   shape: class
-  link: "../../../src/miax/providers/ollama.py#L26"
+  link: "../../../src/miax/providers/ollama.py#L27"
   "+client": "httpx.AsyncClient"
   "+base_url": "str"
   "-async _request(path, payload)": "dict"
+  "-async _list_models(chat_only)": "Sequence[ModelInfo]"
   "+async list_models()": "Sequence[ModelInfo]"
-  "-async _validate_model(model)": "list | None"
+  "-async _validate_model(model, operation)": "list | None"
   "-_capabilities(details)": "Capabilities"
   "+async capabilities(model)": "Capabilities"
   "+async discover()": "Sequence[ProviderModel]"
+  "+async embed(inputs, model, settings)": " "
   "-_receipt(body, settings)": "ProviderReceipt"
   "+async generate(messages, model, tools, settings, stream)": " "
   "-_payload(messages, model, tools, capabilities, stream)": "dict"
@@ -201,7 +228,7 @@ direction: down
 "miax.providers.openai_compatible": "miax.providers.openai_compatible" {class: boundary; link: "../../../src/miax/providers/openai_compatible.py"}
 "miax.providers.openai_compatible"."OpenAICompatibleProvider": {
   shape: class
-  link: "../../../src/miax/providers/openai_compatible.py#L23"
+  link: "../../../src/miax/providers/openai_compatible.py#L24"
   "+client": "httpx.AsyncClient"
   "+base_url": "str"
   "+models": "tuple[str, ...]"
@@ -221,6 +248,9 @@ direction: down
   "+async stream(messages, model)": " "
   "+async stream_turn(messages, model, tools)": " "
   "-_receipt(body, previous)": "ProviderReceipt"
+  "-_vector_payload(model, settings, operation)": "dict"
+  "+async embed(inputs, model, settings)": " "
+  "+async rerank(query, documents, model, settings)": " "
   "+async generate(messages, model, tools, settings, stream)": " "
   "-async _stream_events(payload, tools, settings)": " "
 }
@@ -241,11 +271,49 @@ direction: down
   "+data_collection": "str | None"
   "+zero_data_retention": "bool | None"
   "+max_price": "Mapping[str, str]"
+  "+embedding_models": "tuple[str, ...]"
   "+__post_init__()": " "
   "+async discover()": "Sequence[ProviderModel]"
   "-_routing()": "dict[str, SettingValue | dict[str, str]]"
   "-_payload(messages, model, tools, stream, settings)": "dict"
+  "-_vector_payload(model, settings, operation)": "dict"
   "-_receipt(body, previous)": "ProviderReceipt"
+}
+"miax.providers.vectors": "miax.providers.vectors" {class: boundary; link: "../../../src/miax/providers/vectors.py"}
+"miax.providers.vectors"."(module)": {
+  shape: class
+  class: module-members
+  label: "vectors (module level)"
+  "-_number(value)": "float"
+  "+supports_embeddings(provider)": "TypeGuard[EmbeddingProvider]"
+  "+supports_reranking(provider)": "TypeGuard[RerankingProvider]"
+  "+vector_settings(settings, operation)": "None"
+  "+embedding_vectors(entries, count, indexed, key)": "tuple[EmbeddingVector, ...]"
+  "+ranking_results(entries, count, limit)": "tuple[RankedDocument, ...]"
+}
+"miax.providers.vectors"."EmbeddingVector": {
+  shape: class
+  link: "../../../src/miax/providers/vectors.py#L20"
+  "+index": "int"
+  "+values": "tuple[float, ...]"
+  "+__post_init__()": " "
+}
+"miax.providers.vectors"."RankedDocument": {
+  shape: class
+  link: "../../../src/miax/providers/vectors.py#L31"
+  "+index": "int"
+  "+score": "float"
+  "+__post_init__()": " "
+}
+"miax.providers.vectors"."EmbeddingProvider": {
+  shape: class
+  link: "../../../src/miax/providers/vectors.py#L41"
+  "+embed(inputs, model, settings)": "AsyncIterator[EmbeddingVector | ProviderReceipt]"
+}
+"miax.providers.vectors"."RerankingProvider": {
+  shape: class
+  link: "../../../src/miax/providers/vectors.py#L46"
+  "+rerank(query, documents, model, settings)": "AsyncIterator[RankedDocument | ProviderReceipt]"
 }
 "miax.providers.wire": "miax.providers.wire" {class: boundary; link: "../../../src/miax/providers/wire.py"}
 "miax.providers.wire"."(module)": {
@@ -259,17 +327,30 @@ direction: down
   "+tool_call(identifier, name, arguments, index)": "ToolCall"
 }
 
+"miax.providers.base"."ChatProvider" -> "miax.providers.base"."CompletionProvider" {class: inherits}
+"miax.providers.base"."ChatProvider" -> "miax.providers.base"."StreamingProvider" {class: inherits}
 "miax.providers.base"."ChatProvider" -> external."Protocol" {class: inherits}
-"miax.providers.inference"."InferenceProvider" -> "miax.providers.base"."ChatProvider" {class: inherits}
+"miax.providers.base"."CompletionProvider" -> "miax.providers.base"."ModelProvider" {class: inherits}
+"miax.providers.base"."CompletionProvider" -> external."Protocol" {class: inherits}
+"miax.providers.inference"."DiscoveryProvider" -> "miax.providers.base"."ModelProvider" {class: inherits}
+"miax.providers.inference"."DiscoveryProvider" -> external."Protocol" {class: inherits}
+"miax.providers.vectors"."EmbeddingProvider" -> "miax.providers.inference"."DiscoveryProvider" {class: inherits}
+"miax.providers.vectors"."EmbeddingProvider" -> external."Protocol" {class: inherits}
+"miax.providers.inference"."InferenceProvider" -> "miax.providers.inference"."DiscoveryProvider" {class: inherits}
 "miax.providers.inference"."InferenceProvider" -> external."Protocol" {class: inherits}
+"miax.providers.base"."ModelProvider" -> external."Protocol" {class: inherits}
 "miax.providers.openrouter"."OpenRouterProvider" -> "miax.providers.openai_compatible"."OpenAICompatibleProvider" {class: inherits}
 "miax.providers.errors"."ProviderError" -> external."Exception" {class: inherits}
-"miax.providers.base"."ToolCallingProvider" -> "miax.providers.base"."ChatProvider" {class: inherits}
+"miax.providers.vectors"."RerankingProvider" -> "miax.providers.inference"."DiscoveryProvider" {class: inherits}
+"miax.providers.vectors"."RerankingProvider" -> external."Protocol" {class: inherits}
+"miax.providers.base"."StreamingProvider" -> "miax.providers.base"."ModelProvider" {class: inherits}
+"miax.providers.base"."StreamingProvider" -> external."Protocol" {class: inherits}
+"miax.providers.base"."ToolCallingProvider" -> "miax.providers.base"."ModelProvider" {class: inherits}
 "miax.providers.base"."ToolCallingProvider" -> external."Protocol" {class: inherits}
 "miax.providers.inference"."Capabilities" <-> "miax.providers.inference"."SettingCapability": "settings" {class: has}
 "miax.providers.gemini"."GeminiProvider" <-> "miax.providers.inference"."Capabilities": "model_capabilities" {class: has}
 "miax.providers.inference"."InferenceReceipt" <-> "miax.providers.inference"."ProviderReceipt": "provider" {class: has}
-"miax.providers.base"."ModelConnection" <-> "miax.providers.base"."ChatProvider": "provider" {class: has}
+"miax.providers.base"."ModelConnection" <-> "miax.providers.base"."ModelProvider": "provider" {class: has}
 "miax.providers.openai_compatible"."OpenAICompatibleProvider" <-> "miax.providers.inference"."Capabilities": "model_capabilities" {class: has}
 "miax.providers.inference"."ProviderModel" <-> "miax.providers.inference"."Capabilities": "capabilities" {class: has}
 "miax.providers.inference"."ProviderReceipt" <-> "miax.providers.inference"."AppliedSetting": "routing" {class: has}

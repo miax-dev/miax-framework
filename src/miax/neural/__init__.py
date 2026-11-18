@@ -6,7 +6,7 @@ from .catalog import (
 )
 from .engine import NEURAL_ENGINE, DiscoveryResult, NeuralEngine
 from ..providers.inference import (
-    AppliedSetting, Capabilities, Cost, InferenceProvider, InferenceReceipt,
+    AppliedSetting, Capabilities, Cost, DiscoveryProvider, InferenceProvider, InferenceReceipt,
     ProviderModel, ProviderReceipt, SettingCapability, Usage,
 )
 from .module import NeuralEngineModule
@@ -16,6 +16,8 @@ from .request import (
     ReceiptUpdate, RequestReceipt, RequestStatus,
 )
 from .text import TextGeneration
+from .vectors import TextEmbedding, Reranking
+from ..providers.vectors import EmbeddingVector, RankedDocument, EmbeddingProvider, RerankingProvider
 from .matching import (
     MatchAssessment, MatchContext, MatchEvidence, MatchState, MatchVerdict, ModelMatch, ModelMatcher,
 )
@@ -31,4 +33,6 @@ __all__ = [
     'ResolutionError', 'SelectionRejection', 'DiscoveryResult',
     'MatchAssessment', 'MatchContext', 'MatchEvidence', 'MatchState', 'MatchVerdict',
     'ModelMatch', 'ModelMatcher',
+    'TextEmbedding', 'Reranking', 'EmbeddingVector', 'RankedDocument', 'EmbeddingProvider', 'RerankingProvider',
+    'DiscoveryProvider',
 ]
