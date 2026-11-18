@@ -113,6 +113,14 @@ built in, even if only some assistants use it.
   Unknown capability, invalid dimensions/indexes and incomplete output fail
   explicitly. No research tools, memory engine or new hosted-provider rollout
   is required.
+- **Speech operations** (`miax.neural.speech`) adapt independent Speech
+  Transcriber and Speech Synthesizer contracts to ordinary request handles and
+  exact selection. Local providers expose host-configured workers/profiles with
+  metadata-only availability and fixed language/voice settings. Prepared PCM
+  becomes a final `Transcript`; selected text becomes a final `AudioClip`.
+  Cancellation reaches existing Whisper/Piper cleanup without closing shared
+  host resources. No fake streaming, device handling, hosted service or live
+  Voice Interaction Engine is implied; speech remains independently usable.
 - **Tool Engine** (`miax.tools`, `miax.tools/1`) aggregates tool providers
   registered under `miax.tools.provider/1`. Invocation never raises: failures
   become error results returned to the model. `NativeTools` hosts in-process

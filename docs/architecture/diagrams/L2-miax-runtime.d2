@@ -48,9 +48,9 @@ capabilities: "Capabilities" {
     tooltip: "Immediate submission, independent observers, explicit cancellation/cleanup, capability/settings checks and evidence receipts. Optional host-located catalog, exact model/variant resolution and ordered allowed-provider choice; no runtime retry."
     link: ./L3-neural.svg
   }
-  providers: "Provider adapters\nOllama / compatible / OpenRouter / Gemini" {
+  providers: "Provider adapters\nOllama / compatible / OpenRouter / Gemini / local speech" {
     class: component
-    tooltip: "Text/tool generation, discovery, capabilities and available provider evidence. Unknown remains unknown. Clients and credential configuration belong to the host."
+    tooltip: "Text/tool generation, embeddings, native reranking and complete local speech operations. Discovery, capabilities and available evidence. Unknown remains unknown. Clients, credentials and speech resources belong to the host."
     link: ./L4-providers.svg
   }
   tools: "Tool Engine\nToolEngine" {
@@ -72,7 +72,7 @@ capabilities: "Capabilities" {
     link: ./L3-assistant.svg
   }
   conversation: "Conversation runner\nConversationRunner" {class: component; tooltip: "Implemented. Instructions plus the shared connection mapping; plain replies without tools."; link: ./L4-miax.svg}
-  speech: "Speech adapters\nPiperSynthesizer, WhisperCppTranscriber" {class: component; tooltip: "Implemented. Not modules yet; the application wraps them."; link: ./L4-speech.svg}
+  speech: "Speech adapters\nPiperSynthesizer, WhisperCppTranscriber" {class: component; tooltip: "Implemented, independently usable. Optional Neural providers adapt these host-owned resources; capture, playback and live coordination remain separate."; link: ./L4-speech.svg}
   http: "HTTP chat adapter\ncreate_chat_app" {class: component; tooltip: "Implemented, optional FastAPI adapter over ConversationRunner. Roscoe does not use it."; link: ./L4-miax.svg}
   supervisor_client: "Supervisor client\nSupervisorClient" {class: component; link: ./L4-miax.svg}
   events: "Events and daemons" {class: planned}
@@ -95,7 +95,8 @@ capabilities.assistant -> store: "commit_interaction()" {class: calls}
 capabilities.agent -> capabilities.neural: "infer(TextGeneration), events(), result()\nexplicit aclose() on early exit" {class: calls}
 capabilities.agent -> capabilities.tools: "specs(), invoke()" {class: calls}
 capabilities.tools -> capabilities.native: "invoke(name, arguments)" {class: calls}
-capabilities.neural -> capabilities.providers: "capabilities() / generate()" {class: calls}
+capabilities.neural -> capabilities.providers: "capabilities() / operation-specific inference" {class: calls}
+capabilities.providers -> capabilities.speech: "optional local speech bindings;\nno resource-ownership transfer" {class: calls}
 capabilities.http -> capabilities.conversation: "reply()" {class: calls}
 capabilities.tasks -> capabilities.agent: "" {class: planned-edge}
 host -> registration.contracts.assistant: "provides (application module)" {class: contract-use}

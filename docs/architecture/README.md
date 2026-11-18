@@ -59,6 +59,7 @@ Each diagram has its own legend.
 - [Supervisor-managed runtime start](rendered/flow-supervisor-runtime-start.svg)
 - [Explicit text recovery](rendered/flow-neural-recovery.svg)
 - [Embedding and native reranking requests](rendered/flow-neural-vectors.svg)
+- [Independent speech inference requests](rendered/flow-neural-speech.svg)
 
 ## States and data
 
@@ -94,8 +95,9 @@ conversation transport callers still own their own tool-offering decisions.
 - MCP adapter, web search and tools beyond `get_current_time`; tool permissions.
 - Task agents, sub-agents, parallel tasks, persistent agents, progress messages.
 - Daemon and event infrastructure.
-- Provider connection health states; model-choice routing; image/video and
-  Neural speech operations. Embedding/native-reranking operations are implemented.
+- Provider connection health states; model-choice routing; image/video operations.
+- Incremental speech and live voice coordination. Complete transcription/synthesis
+  and embedding/native-reranking operations are implemented.
 - Automated model research, model-choice policy and approval UI. Caller-owned
   scoped grants/reservations are implemented, not a remote billing guarantee.
   Bounded opt-in exact-variant
