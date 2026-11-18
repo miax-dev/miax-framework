@@ -73,6 +73,52 @@ flowchart TB
 A part belongs in MIAX when it is a general mechanism with no product choices
 built in, even if only some assistants use it.
 
+## Extension direction
+
+Core and the supervisor are reusable building blocks, not only fixed
+executables. Consumers should be able to use default behavior with minimal
+configuration or specialize behavior through language-appropriate mechanisms.
+Inheritance, composition, and traits are mechanisms to choose according to the
+component and language; no single mechanism is required of every consumer.
+Keep the default implementations usable independently of consumer extensions.
+Here, "application" means the consuming product and its choices, not a required
+third controller alongside Core and the supervisor.
+
+The current Core has a public Python class and fixed module composition. The
+Rust supervisor provides a library, composable controller traits, and a default
+binary. These facts do not imply that every desired customization point or
+dynamic lifecycle is already implemented.
+
+### Deferred dynamic-operation considerations
+
+These considerations preserve design questions, not implementation requirements
+for an initial structural refactor:
+
+- Startup dependency ordering and adapting a running composition are different
+  concerns. A provider can appear after its consumer, disappear, or be replaced
+  by another instance or version.
+- The contract registry already offers scoped registration/withdrawal
+  subscriptions and replays existing providers. Active module loading,
+  replacement, and a complete handover protocol remain unimplemented.
+- Product classifications such as mandatory, essential, optional, or fundamental
+  do not alone establish lifecycle ownership, reload eligibility, continuity
+  requirements, or the need for tighter Core integration.
+- Common discovery and specialized management can coexist. A shared registry
+  with different management paths and separate management collections with
+  common discovery are alternatives; neither is selected here.
+- Scoped availability observation could avoid global notification noise.
+  Observing the availability of an event capability must not require that same
+  capability to be available first; the exact bootstrap mechanism is open.
+- Stable handles and explicit consumer rebinding are alternatives. Neither
+  automatically preserves subscriptions, in-flight operations, exclusive
+  resources, or compatibility when a provider changes.
+- Persistent data can support reconstruction, but is not a guarantee of
+  lossless reload or recovery. Handover, interruption, rollback, and failure
+  behavior require explicit design.
+
+Do not introduce a full Event Engine, identity system, generic reload mechanism,
+or speculative extension infrastructure merely to reorganize consumer code.
+
 ## Implemented foundation
 
 - **MIAX Core** (`miax.core`) is the kernel: modules declare versioned contract
