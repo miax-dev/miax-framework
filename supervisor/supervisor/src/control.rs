@@ -1,8 +1,8 @@
 //! The supervisor's [`RuntimeController`]: runtime commands go to the
-//! [`RuntimeManager`], package commands to the optional [`PackageService`].
+//! [`ManagedRuntime`], package commands to the optional [`PackageService`].
 
 use crate::packages::PackageService;
-use crate::runtime::RuntimeManager;
+use crate::runtime::ManagedRuntime;
 use miax_supervisor_protocol::{
     CommandParams, ControlCommand, ControlError, ControlErrorCode, ControlResponse,
     OperationSnapshot, StatusReport,
@@ -12,12 +12,12 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub struct Controller {
-    runtime: Arc<RuntimeManager>,
+    runtime: Arc<dyn ManagedRuntime>,
     packages: Option<Arc<PackageService>>,
 }
 
 impl Controller {
-    pub fn new(runtime: Arc<RuntimeManager>, packages: Option<Arc<PackageService>>) -> Self {
+    pub fn new(runtime: Arc<dyn ManagedRuntime>, packages: Option<Arc<PackageService>>) -> Self {
         Self { runtime, packages }
     }
 

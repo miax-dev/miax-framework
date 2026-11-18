@@ -7,7 +7,7 @@ use crate::handover::{Handover, LauncherAwareController};
 use crate::incident::{self, IncidentContext};
 use crate::logging::{Logger, RUNTIME_LOG, RotatingFile, SUPERVISOR_LOG};
 use crate::packages::PackageService;
-use crate::runtime::{RuntimeManager, SUPERVISOR_VERSION};
+use crate::runtime::{ManagedRuntime, RuntimeManager, SUPERVISOR_VERSION};
 use crate::state::{SessionRecord, StateStore};
 use crate::time;
 use miax_supervisor_server::{RuntimeController, UnixControlServer};
@@ -29,36 +29,42 @@ pub enum Exit {
     HandOver,
 }
 
-/// Compose or wrap runtime/package commands without replacing service lifecycle.
-pub trait ControllerFactory {
-    fn create(
+/// Specialize runtime behavior or control composition while reusing service lifecycle.
+pub trait Supervisor {
+    fn start_runtime(
         &self,
-        runtime: Arc<RuntimeManager>,
-        packages: Option<Arc<PackageService>>,
-    ) -> Arc<dyn RuntimeController>;
-}
+        config: &Config,
+        state: StateStore,
+        supervisor_log: Logger,
+        runtime_log: Logger,
+    ) -> Result<Arc<dyn ManagedRuntime>, String> {
+        Ok(Arc::new(RuntimeManager::start(
+            config,
+            state,
+            supervisor_log,
+            runtime_log,
+        )))
+    }
 
-#[derive(Default)]
-pub struct DefaultControllerFactory;
-
-impl ControllerFactory for DefaultControllerFactory {
-    fn create(
+    fn controller(
         &self,
-        runtime: Arc<RuntimeManager>,
+        runtime: Arc<dyn ManagedRuntime>,
         packages: Option<Arc<PackageService>>,
     ) -> Arc<dyn RuntimeController> {
         Arc::new(Controller::new(runtime, packages))
     }
 }
 
+#[derive(Default)]
+pub struct DefaultSupervisor;
+
+impl Supervisor for DefaultSupervisor {}
+
 pub fn run(config_path: &Path) -> Result<Exit, String> {
-    run_with_controller(config_path, &DefaultControllerFactory)
+    run_with(config_path, &DefaultSupervisor)
 }
 
-pub fn run_with_controller(
-    config_path: &Path,
-    factory: &dyn ControllerFactory,
-) -> Result<Exit, String> {
+pub fn run_with(config_path: &Path, supervisor: &dyn Supervisor) -> Result<Exit, String> {
     let config = Config::load(config_path).map_err(|error| error.to_string())?;
 
     create_directory(&config.logs.directory, 0o750)?;
@@ -140,18 +146,22 @@ pub fn run_with_controller(
         None => None,
     };
 
-    let manager = Arc::new(RuntimeManager::start(
-        &config,
-        state.clone(),
-        log.clone(),
-        runtime_log,
-    ));
+    let manager = match supervisor.start_runtime(&config, state.clone(), log.clone(), runtime_log) {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            if let Some(packages) = &packages {
+                packages.shutdown();
+            }
+            log.error(&format!("cannot start runtime management: {error}"));
+            return Err(error);
+        }
+    };
 
     if let Some(packages) = &packages {
         packages.attach_runtime(Arc::clone(&manager));
     }
 
-    let controller = factory.create(Arc::clone(&manager), packages.clone());
+    let controller = supervisor.controller(Arc::clone(&manager), packages.clone());
     let result = serve(&config, controller, &handover, &log, &terminate);
 
     if let Some(packages) = &packages {
@@ -262,4 +272,53 @@ fn lock_instance(path: &Path) -> Result<File, String> {
         return Err("another supervisor is already running with this state directory".to_owned());
     }
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct RejectRuntime;
+
+    impl Supervisor for RejectRuntime {
+        fn start_runtime(
+            &self,
+            _config: &Config,
+            _state: StateStore,
+            _supervisor_log: Logger,
+            _runtime_log: Logger,
+        ) -> Result<Arc<dyn ManagedRuntime>, String> {
+            Err("host runtime startup rejected".to_owned())
+        }
+    }
+
+    #[test]
+    fn service_uses_host_runtime_and_surfaces_startup_failure() {
+        let directory = std::env::temp_dir().join(format!("miax-service-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let config = directory.join("supervisor.toml");
+        std::fs::write(
+            &config,
+            format!(
+                r#"
+[control]
+socket = {socket:?}
+[runtime]
+command = ["/must-not-start"]
+[logs]
+directory = {logs:?}
+[state]
+directory = {state:?}
+"#,
+                socket = directory.join("control.sock"),
+                logs = directory.join("logs"),
+                state = directory.join("state"),
+            ),
+        )
+        .unwrap();
+        let result = run_with(&config, &RejectRuntime);
+        assert_eq!(result, Err("host runtime startup rejected".to_owned()));
+        assert!(!directory.join("control.sock").exists());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }

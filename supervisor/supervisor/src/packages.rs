@@ -12,7 +12,7 @@
 use crate::handover::{Handover, SwitchRequest};
 use crate::logging::Logger;
 use crate::package_operations::OperationStore;
-use crate::runtime::{RuntimeManager, SUPERVISOR_VERSION, installed_supervisor_version};
+use crate::runtime::{ManagedRuntime, SUPERVISOR_VERSION, installed_supervisor_version};
 use crate::state::StateStore;
 use miax_supervisor_packages::{
     ActivationGuard, Catalog, ComponentState, DetectionDepth, InstallManifest, InstalledPackage,
@@ -52,7 +52,7 @@ struct Inner {
     manager: PackageManager,
     channel: String,
     runtime_package: Option<String>,
-    runtime: OnceLock<Arc<RuntimeManager>>,
+    runtime: OnceLock<Arc<dyn ManagedRuntime>>,
     handover: Arc<Handover>,
     log: Logger,
     operations: Mutex<HashMap<Uuid, OperationSnapshot>>,
@@ -177,7 +177,7 @@ impl PackageService {
 
     /// Give the service the runtime it suspends around runtime package
     /// changes.
-    pub fn attach_runtime(&self, runtime: Arc<RuntimeManager>) {
+    pub fn attach_runtime(&self, runtime: Arc<dyn ManagedRuntime>) {
         let _ = self.inner.runtime.set(runtime);
     }
 
@@ -903,7 +903,7 @@ impl Inner {
         let runtime = self
             .runtime
             .get()
-            .and_then(|runtime| runtime.status_report())
+            .and_then(|runtime| runtime.status().ok())
             .map(|report| report.runtime);
         let mut switch = None;
         let mut snapshot = match self.operations.lock() {
@@ -1070,7 +1070,7 @@ impl Inner {
         }
     }
 
-    fn runtime_manager(&self) -> Option<Arc<RuntimeManager>> {
+    fn runtime_manager(&self) -> Option<Arc<dyn ManagedRuntime>> {
         self.runtime.get().cloned()
     }
 

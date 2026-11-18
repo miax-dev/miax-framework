@@ -12,9 +12,9 @@ import unittest
 from miax.assistant import AssistantRuntime
 from miax.context.builder import ContextBuilder
 from miax.context.continuity import ContextManager, ContinuityPolicy
-from miax.conversation import ConversationRunner
 from miax.memory import MemoryManager
 from miax.messages import Message
+from miax.neural import NeuralEngine
 from miax.providers.base import ModelConnection
 from miax.providers.errors import ProviderError
 from miax.state.records import AssistantIdentity, StateError
@@ -42,8 +42,9 @@ class Provider:
 def runtime(store=None, owner='roscoe', provider=None, contexts=None, builder=None):
     store = store if store is not None else SQLiteStateStore()
     provider = provider or Provider()
-    runner = ConversationRunner({'local': ModelConnection('local', 'Local', 'controlled', provider)}, 'Identity instructions')
-    return AssistantRuntime(AssistantIdentity(owner, owner.title()), runner, store, contexts=contexts, context_builder=builder), provider
+    neural = NeuralEngine({'local': ModelConnection('local', 'Local', 'controlled', provider)})
+    return AssistantRuntime(AssistantIdentity(owner, owner.title()), neural, store, instructions='Identity instructions',
+                            contexts=contexts, context_builder=builder), provider
 
 
 class AssistantContextTests(unittest.IsolatedAsyncioTestCase):
@@ -143,7 +144,7 @@ class AssistantContextTests(unittest.IsolatedAsyncioTestCase):
         assistant.open()
         self.addCleanup(assistant.close)
         prepared = assistant.prepare([Message('user', 'Porsche roadster')], connection_id='local', model='small', interaction_id='stable')
-        assistant.conversation.connections = {}
+        assistant.neural.replace({})
         chunks = [chunk async for chunk in prepared.stream()]
         self.assertEqual(''.join(chunks), 'Partial text and completion')
         self.assertEqual(len(provider.calls), 1)

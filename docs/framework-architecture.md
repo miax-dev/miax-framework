@@ -87,10 +87,12 @@ third controller alongside Core and the supervisor.
 The current Core has a public Python class and fixed module composition. The
 Rust supervisor provides a library, composable controller traits, and a default
 binary. `service::run` uses the default controller composition;
-`service::run_with_controller(path, &factory)` accepts a host's `ControllerFactory`.
-The factory receives the running `RuntimeManager` and optional `PackageService`
-and returns an `Arc<dyn RuntimeController>`. Shared service mechanisms and
-launcher decoration remain in the runner. These hooks do not imply every desired customization point or
+`service::run_with(path, &supervisor)` accepts a host's `Supervisor` implementation.
+Its default methods create the standard runtime and controller; hosts can
+specialize either. Runtime control, package activation and shutdown depend on
+the `ManagedRuntime` contract rather than a concrete process manager.
+Shared service mechanisms and launcher decoration remain in the runner.
+These hooks do not imply every desired customization point or
 dynamic lifecycle is already implemented.
 
 ### Deferred dynamic-operation considerations
@@ -190,6 +192,9 @@ or speculative extension infrastructure merely to reorganize consumer code.
   attempt. The host collects approval and supplies pricing/quota facts; these
   mechanisms neither choose substitute models nor guarantee a provider's bill.
 - The assistant runtime (`miax.assistant/1`) captures a connection and uses an
-  agent with an injected or standalone Neural Engine; an application module
+  agent with an explicitly supplied Neural Engine; an application module
   provides it to its interfaces. Each tool-agent round owns one request and
-  cancels it on early exit. Roscoe does not yet inject its module-provided engine.
+  cancels it on early exit. Roscoe supplies its module-provided engine.
+  Stateless `ConversationRunner` uses the same request lifecycle without state
+  or tool orchestration. Neither constructs an engine or executes providers
+  directly; the optional HTTP adapter requires explicit engine/reply wiring.

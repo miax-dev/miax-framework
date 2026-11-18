@@ -5,8 +5,7 @@ direction: right
 title: "Assistant runtime internals (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 
 host: "Application interface\n(Roscoe: Responses, chat routes)" {class: external}
-conversation: "Conversation runner\nConversationRunner" {class: external; tooltip: "Holds instructions and the shared connection mapping."; link: ./L4-miax.svg}
-neural: "Neural Engine\nNeuralEngine, RequestHandle" {class: partial; link: ./L3-neural.svg}
+neural: "Caller-owned Neural Engine\nNeuralEngine, RequestHandle" {class: component; link: ./L3-neural.svg}
 tools: "Tool Engine" {class: external; link: ./L3-tool-engine.svg}
 
 assistant: "miax.assistant and helpers" {
@@ -41,16 +40,12 @@ assistant: "miax.assistant and helpers" {
 }
 
 store: "State store\nStateStore → SQLiteStateStore" {class: store; link: ./data-assistant-state.svg}
-g1: "G1: Roscoe does not yet inject its module-provided\nengine; AssistantRuntime creates a standalone engine." {class: note}
-
 host -> assistant.runtime: "prepare(history, connection_id, model)" {class: calls}
 host -> assistant.prepared: "stream() / reply(), commit(), abort()" {class: calls}
-assistant.runtime -> conversation: "connections, instructions" {class: calls}
-assistant.runtime -> neural: "neural= injection, or standalone engine" {class: knows}
+assistant.runtime -> neural: "required engine; capture connection before inference" {class: knows}
 assistant.agent -> neural: "infer(TextGeneration)\nobserve, result, aclose" {class: calls}
 assistant.agent -> tools: "specs(), invoke()" {class: calls}
 assistant.prepared -> store: "commit_interaction()" {class: calls}
 assistant.contexts -> store: "" {class: calls}
 assistant.memories -> store: "" {class: calls}
 assistant.recorder -> store: "" {class: calls}
-g1 -> assistant.runtime {class: note-link}

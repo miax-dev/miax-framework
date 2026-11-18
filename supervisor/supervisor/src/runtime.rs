@@ -103,6 +103,27 @@ pub struct RuntimeManager {
     worker: Mutex<Option<JoinHandle<()>>>,
 }
 
+/// Runtime behavior used by service shutdown, control commands and package activation.
+pub trait ManagedRuntime: RuntimeController {
+    fn shutdown(&self);
+    fn suspend(&self) -> Result<(), ControlError>;
+    fn resume(&self, trial: bool) -> Result<(), ControlError>;
+}
+
+impl ManagedRuntime for RuntimeManager {
+    fn shutdown(&self) {
+        RuntimeManager::shutdown(self);
+    }
+
+    fn suspend(&self) -> Result<(), ControlError> {
+        RuntimeManager::suspend(self)
+    }
+
+    fn resume(&self, trial: bool) -> Result<(), ControlError> {
+        RuntimeManager::resume(self, trial)
+    }
+}
+
 impl RuntimeManager {
     /// Start the worker, which applies the persisted disabled flag and
     /// autostart policy immediately.

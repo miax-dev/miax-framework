@@ -1,8 +1,8 @@
 # MIAX framework
 
-Reusable modular Python components for building assistants. The first slice
-contains conversation composition, local Ollama and compatible API adapters, and optional shared
-HTTP handling. Roscoe consumes this repository; no assistant identity or web UI
+Reusable modular Python components for building assistants: Core, inference,
+tools, stateful assistant interactions and optional hosting/operations adapters.
+Roscoe consumes this repository; no assistant identity or web UI
 belongs here.
 
 See [the framework architecture](docs/framework-architecture.md) for the layered
@@ -10,18 +10,26 @@ model and where reusable parts belong.
 
 ## Modules
 
-- `miax.conversation`: immutable messages and model/connection metadata, the provider
-  protocol, assistant composition, and provider errors. No web-framework dependency.
-- `miax.ollama`: `OllamaProvider`, using a caller-owned `httpx.AsyncClient`.
+- `miax.core`: module lifecycle, dependency ordering and contract registration.
+- `miax.neural`: caller-owned inference requests, selection and provider contracts.
+- `miax.conversation`: stateless text replies through a supplied Neural Engine.
+- `miax.assistant`: optional stateful interactions, context and recording through
+  a supplied Neural Engine and state store.
+- `miax.providers.ollama`: `OllamaProvider`, using a caller-owned `httpx.AsyncClient`.
   Discovers installed models with names/disk sizes, rejects remote-backed entries,
   and validates each selected model before requesting a complete or streamed response.
-- `miax.compatible_api`: enabled-model discovery and complete/streamed text chat
+- `miax.providers.openai_compatible`: enabled-model discovery and complete/streamed text chat
   through a caller-configured OpenAI-compatible HTTP endpoint. Keys are scoped
   to that adapter's requests and excluded from its representation. Safe errors
   distinguish authentication, usage limits, and unavailable providers/models.
 - `miax.http_api`: optional FastAPI chat/models/health endpoints, validation, and error
-  mapping. The host supplies an assistant, identity, and any
-  resource lifespan. Install the `http` extra to use it.
+  mapping. The host supplies the engine, reply handler, identity and resource
+  lifespan. Install the `http` extra to use it.
+
+The base Python package has no third-party dependencies. Install the `network`
+extra for HTTP provider adapters or the Whisper worker client; in-process Core
+and inference do not require HTTPX. These extras select dependencies, not runtime
+composition.
 
 These are Python modules in one repository. No plugin registry, nested
 submodules, separate conversation repository, or workflow engine is introduced.
@@ -37,8 +45,9 @@ application-configured runtime with readiness checks, graceful stop, crash
 recovery, rotating logs and incident bundles; see
 [the supervisor service](docs/supervisor.md).
 The same service assembly is available as `miax_supervisor::service::run`;
-hosts can supply a `ControllerFactory` to `run_with_controller` without copying
-the service lifecycle or replacing the framework's default executable.
+hosts can implement `service::Supervisor` and call `service::run_with` to
+specialize runtime creation or control composition without copying service
+lifecycle. The default methods provide the standard behavior.
 `supervisor/packages` provides signed package catalogs, verified
 HTTPS downloads, staged installation with atomic activation, rollback and crash
 recovery, an installed-package inventory, and dependency/update planning; its
@@ -50,9 +59,10 @@ supervisor version with a health check and automatic rollback. Run the focused t
 
 ## Conversation and HTTP contract
 
-The application constructs `Assistant(connections, instructions)`, where each
+For stateless text, construct `ConversationRunner(neural, instructions)` with
+a caller-owned `NeuralEngine(connections)`, where each
 `ModelConnection(id, name, kind, provider)` has stable application-owned identity. A provider
-implements `list_models()` and `complete(messages, model=...)`. Every
+implements discovery and its supported inference operations. Every
 `assistant.reply(history, connection_id=..., model=...)` supplies its selection explicitly; no
 process-wide mutable model setting, router, or automatic fallback is introduced.
 
@@ -65,10 +75,17 @@ process-wide mutable model setting, router, or automatic fallback is introduced.
   response contains the assistant message and the connection/model selection.
 
 The same model name can exist on several connections; it is never a global key.
-The application may replace the connection mapping after saving settings. Each
+The application may call `neural.replace(connections)` after saving settings. Each
 reply captures its provider before awaiting generation, so an in-flight turn
 keeps its original target. Removed connections fail without fallback. Configuration
 storage, credential entry, and enabled-model decisions belong to the host.
+
+For stateful interactions, construct
+`AssistantRuntime(identity, neural, store, instructions=...)` instead.
+Neither interface creates another engine. The caller closes active interactions
+and calls `neural.aclose()` before closing shared provider resources.
+`create_chat_app(neural, assistant_name=..., reply_handler=...)` requires explicit
+reply behavior; it never chooses between stateless and stateful execution.
 
 The Ollama adapter checks `/api/tags` before each generation and inspects the
 selected `/api/show` metadata to reject cloud aliases. It never pulls a missing
@@ -178,7 +195,7 @@ Requires Python 3.12+. From this repository:
 
 ```sh
 python3.12 -m venv .venv
-.venv/bin/python -m pip install -e '.[http]'
+.venv/bin/python -m pip install -e '.[http,network]'
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
@@ -309,10 +326,11 @@ answer = await request.result()
 
 The old `InferenceTarget.complete/stream` API is removed, with no compatibility
 shim. The framework tool agent now owns one handle per round and explicitly
-cancels it when its own iterator closes. `AssistantRuntime` accepts an injected
-`neural=` engine or uses a standalone engine; Roscoe's module-level engine
-injection remains integration work. Existing conversation/HTTP interfaces are
-separate consumers, not alternate Neural Engine execution APIs.
+cancels it when its own iterator closes. `AssistantRuntime` and
+`ConversationRunner` require a caller-owned engine; stateless conversations
+also use request handles rather than calling providers directly. Roscoe supplies
+its module-provided engine. The HTTP adapter takes an explicit reply handler
+and does not introduce another inference path.
 
 ## Neural capabilities, settings and provider evidence
 
