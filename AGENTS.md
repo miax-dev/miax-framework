@@ -12,10 +12,12 @@ repository.
   merge, rebase shared history, or force-push.
 - A Roscoe submodule checkout can be detached. Fetch and create the appropriate
   feature branch before making framework changes; preserve any local work.
-- Test, commit, and push framework changes before updating the parent assistant's
-  pinned reference. Never stage framework source as ordinary parent files.
+- When consumer integration is in scope, publish framework changes before
+  updating the parent's pinned reference. Never stage framework source as
+  ordinary parent files.
 - Keep reusable functionality independent of Roscoe's identity/configuration.
-  Run relevant framework tests; API changes also need consuming-app validation.
+  Run relevant framework checks. Consumer adoption and validation are separate
+  scoped work; do not automatically edit or test consumers after framework changes.
 - Keep `docs/architecture/` current. Any change to components, boundaries,
   contracts, module composition, communication/flows, states, data or
   implemented status must update the affected `diagrams/*.d2` sources, run
