@@ -37,6 +37,8 @@ are not instructions to implement them.
   are not implemented.
 - `miax.neural` owns connections and inference requests, not conversation,
   memory, model-choice policy, budgets or agent orchestration.
+- Model-facing tool messages are inference data, not execution instructions.
+  Neither engine depends on the other; the caller connects them when needed.
 - MIAX does not ship an assistant runtime, chat server, assistant database, or
   automatic tool loop. Hosts compose inference, tool execution, and their own
   interaction policies. Recovery and spending controls are explicit opt-ins.

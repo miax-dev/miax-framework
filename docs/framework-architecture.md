@@ -174,9 +174,12 @@ or speculative extension infrastructure merely to reorganize consumer code.
   host resources. No fake streaming, device handling, hosted service or live
   Voice Interaction Engine is implied; speech remains independently usable.
 - **Tool Engine** (`miax.tools`, `miax.tools/1`) aggregates tool providers
-  registered under `miax.tools.provider/1`. Invocation never raises: failures
-  become error results returned to the model. `NativeTools` hosts in-process
-  tools; an MCP adapter is a later provider.
+  registered under `miax.tools.provider/1`. It publishes `ToolDefinition`
+  metadata and executes a named tool with explicit arguments. Ordinary failures
+  become error results for the caller. `NativeTools` hosts in-process tools;
+  an MCP adapter is a later provider. Neither engine depends on the other.
+  Text generation understands model-facing tool messages, not the tool registry
+  or executor. The application or agent decides whether to act on those messages.
 - **Recovery and spending** (`miax.neural.recovery`, `miax.neural.budget`) are
   optional caller-owned inference utilities.
   Optional `TextRecovery` owns separate, bounded attempts across explicitly
