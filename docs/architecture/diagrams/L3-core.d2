@@ -1,0 +1,56 @@
+# L3: inside MIAX Core. Code level: L4-core.
+...@_style
+...@_legend-structure
+direction: right
+title: "MIAX Core internals (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+
+host: "Composition root\n(application)" {class: external}
+
+core: "miax.core" {
+  class: boundary
+  kernel: "Core\nkernel.Core" {
+    class: component
+    tooltip: "state: stopped, starting, ready, stopping. add() only while stopped. order() puts providers before consumers (requires and uses), keeps insertion order for ties, rejects missing dependencies and cycles."
+    link: ../../../src/miax/core/kernel.py
+  }
+  entry: "Module entry\n_Entry (one per module)" {class: component; tooltip: "module, state (inactive, starting, active, stopping, stopped, failed) and last error. See state-module."; link: ./state-module.svg}
+  started: "Started list\n_started" {class: component; tooltip: "Modules in the order they became active; stop() pops from the end."}
+  registry: "Contract registry\nregistry.ContractRegistry" {
+    class: component
+    tooltip: "Holds registrations and subscriptions, each tagged with the owning module ID. Does not call engines; it only stores and notifies."
+    link: ../../../src/miax/core/registry.py
+  }
+  registration: "Registration\ncontract, implementation, owner" {class: component}
+  subscription: "Subscription\ncontract, owner, added, removed" {class: component}
+  context: "Module context\nmodule.ModuleContext" {
+    class: component
+    tooltip: "Created per module start. Registry access bound to that module's ID: provide, withdraw, require, optional, providers, subscribe."
+    link: ../../../src/miax/core/module.py
+  }
+  module: "Module protocol\nid, version, provides, requires, uses,\nstart(context), stop()" {class: contract; link: ../../../src/miax/core/module.py}
+  function: "Function module\nFunctionModule" {class: component; tooltip: "Adapts plain start/stop functions to the module protocol."}
+
+  kernel <-> entry: "tracks state" {class: owns}
+  kernel <-> started: "" {class: owns}
+  kernel <-> registry: "owns" {class: owns}
+  kernel <-> context: "creates per start" {class: owns}
+  kernel -> module: "start(context), stop()" {class: calls}
+  kernel -> registry: "registrations(), owned(),\n_release(): unsubscribe(), withdraw()" {class: calls}
+  context -> registry: "provide(owner), subscribe(owner),\nfirst(), providers()" {class: calls}
+  registry <-> registration: "" {class: owns}
+  registry <-> subscription: "" {class: owns}
+  function -> module: "implements" {class: contract-use}
+}
+
+modules: "Any module\n(engine wrappers, application modules)" {class: external}
+dynamic: "Package loader\n(dynamic composition)" {class: planned}
+hot: "Add or remove modules\nwhile Core runs" {class: planned; tooltip: "Registry already notifies subscribers; Core rejects add() unless stopped."}
+handover: "Core hand-over\nbetween versions" {class: planned}
+
+host -> core.kernel: "add(), start(), stop(), status()" {class: calls}
+core.kernel -> modules: "start(context), stop()" {class: calls}
+modules -> core.context: "provide(), require(), subscribe() …" {class: calls}
+core.registry -> modules: "added / removed callbacks\n(replayed on subscribe)" {class: calls}
+dynamic -> core.kernel: "" {class: planned-edge}
+hot -> core.kernel: "" {class: planned-edge}
+handover -> core.kernel: "" {class: planned-edge}

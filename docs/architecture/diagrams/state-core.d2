@@ -1,0 +1,18 @@
+# State of the whole Core (kernel.Core.state).
+...@_style
+...@_legend-state
+title: "State: MIAX Core" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+init: {class: terminal}
+stopped: "stopped\n(modules may be added)" {class: state; link: ./flow-core-shutdown.svg}
+starting: "starting" {class: state; link: ./flow-core-startup.svg}
+ready: "ready" {class: state}
+stopping: "stopping" {class: state}
+hot: "add/remove while ready" {class: state-planned; tooltip: "Planned: change modules while Core runs."}
+
+init -> stopped: "Core()" {class: transition}
+stopped -> starting: "start()" {class: transition}
+starting -> ready: "every module active" {class: transition}
+starting -> stopping: "a module failed → rollback\n(error re-raised)" {class: transition; link: ./flow-core-startup-rollback.svg}
+ready -> stopping: "stop()" {class: transition}
+stopping -> stopped: "all started modules stopped\n(first stop error re-raised)" {class: transition}
+ready -> hot: "planned" {class: planned-edge}

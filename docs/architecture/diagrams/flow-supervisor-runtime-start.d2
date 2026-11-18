@@ -1,0 +1,26 @@
+# Flow 7: the supervisor starts the application's runtime process.
+...@_style
+title: "Flow: supervisor-managed runtime start" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+flow: "" {
+  shape: sequence_diagram
+  os: "Service manager\n(launchd)" {class: external}
+  launcher: "miax-launcher" {class: component; link: ../../supervisor.md}
+  supervisor: "miax-supervisor" {class: component; link: ../../supervisor.md}
+  runtime: "Application runtime\nprocess" {class: external}
+  client: "Client\n(CLI, manager)" {class: external}
+
+  os -> launcher: "start at boot (service definition)" {class: calls}
+  launcher -> supervisor: "run current installed version; forward signals" {class: calls}
+  launcher -> supervisor: "health probe over the control socket" {class: calls}
+  supervisor -> supervisor: "serve control socket; restore persisted\nflags (disabled, failure count)" {class: calls}
+  "autostart and not disabled (or a client sends start)": {
+    client -> supervisor: "start / restart / repair" {class: calls}
+    supervisor -> runtime: "spawn configured command; runtime.state = starting" {class: calls}
+    "poll readiness URL until timeout": {
+      supervisor -> runtime: "HTTP GET readiness URL (200 = ready)" {class: calls}
+      runtime -> supervisor: "200 or not yet" {class: returns}
+    }
+    supervisor -> supervisor: "ready → running; exit or timeout → failed,\nthen recovering (back-off) or needs_repair" {class: calls}
+    supervisor -> client: "operation result; status shows runtime + lifecycle" {class: returns}
+  }
+}

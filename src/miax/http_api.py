@@ -99,6 +99,6 @@ def create_chat_app(
         reply = await execute_reply(
             [Message(message.role, message.content) for message in body.messages], connection_id=body.connection_id, model=body.model
         )
-        return {"message": asdict(reply), "connection_id": body.connection_id, "model": body.model}
+        return {"message": {"role": reply.role, "content": reply.content}, "connection_id": body.connection_id, "model": body.model}
 
     return app

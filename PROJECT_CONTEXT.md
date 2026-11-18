@@ -3,13 +3,17 @@
 Read README.md for modules, setup, tests, and packaging.
 
 Read [the framework architecture](docs/framework-architecture.md) before adding
-or placing reusable parts. MIAX assumes no single assistant shape: it provides
+or placing reusable parts. [The architecture diagrams](docs/architecture/README.md) show
+what is implemented, what each part knows and how calls flow. MIAX assumes no single assistant shape: it provides
 layered, optional building blocks for general-purpose and single-purpose
 assistants, ships mechanisms rather than product choices, and keeps contracts
 language-neutral so each component's language follows its role.
 
 Own the reusable Python functionality consumed by Roscoe: shared types and
-contracts, conversation composition, provider adapters, and common HTTP handling.
+contracts, conversation composition, provider adapters, and common HTTP handling,
+plus the MIAX Core kernel (`miax.core`), Neural Engine, Tool Engine and the
+reusable tool agent (`miax.agents`); see the architecture's implemented
+foundation section.
 Keep assistant-specific instructions, environment configuration, runtime assembly,
 and interface applications in the consuming repository.
 
