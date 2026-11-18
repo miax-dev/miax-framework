@@ -1,6 +1,6 @@
 # Supervisor service
 
-`miax-supervisor` (crate `supervisor/supervisor`) is the optional MIAX
+`miax-supervisor` (crate at `supervisor/service`) is the optional MIAX
 supervisor binary. It runs one application-configured runtime process, recovers
 it after crashes, keeps bounded logs and incident bundles, and serves the
 [control protocol](supervisor-protocol.md) over a Unix-domain socket. It is
