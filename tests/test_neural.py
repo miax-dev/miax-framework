@@ -91,19 +91,19 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
     async def test_core_start_binds_requests_to_the_core_registry(self):
         core = Core()
         engine = NeuralEngine()
-        core.add(NeuralEngineModule(engine))
-        await core.start()
+        core.modules.add(NeuralEngineModule(engine))
+        await core.modules.start()
         self.addAsyncCleanup(engine.aclose)
         operation = CountingOperation()
         request = engine.infer(operation)
-        authority = core.module('miax.neural').identity
+        authority = core.modules.module('miax.neural').identity
         record = core.identities.resolve(request.id)
         self.assertEqual((record.type_id, record.issuer, record.state), (REQUEST_TYPE, authority, 'active'))
         self.assertIs(engine.identities, core.identities)
         operation.finish()
         await request.result()
         self.assertEqual(core.identities.resolve(request.id).state, 'retired')
-        await core.stop()
+        await core.modules.stop()
         events = [event async for event in request.events()]
         self.assertEqual(events, [request.snapshot])
         self.assertEqual(events[0].status, 'succeeded')
@@ -263,13 +263,13 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
             closed.append(True)
 
         core = Core()
-        core.add(NeuralEngineModule(self.engine, close=close_transport))
-        await core.start()
+        core.modules.add(NeuralEngineModule(self.engine, close=close_transport))
+        await core.modules.start()
         requests = [self.engine.infer(operation) for operation in operations]
         await asyncio.gather(*(operation.started.wait() for operation in operations))
         await operations[0].push(2)
         self.assertEqual([request.snapshot.output for request in requests], [2, 0])
-        await core.stop()
+        await core.modules.stop()
         self.assertEqual(closed, [True])
         self.assertTrue(all(request.snapshot.status == 'cancelled' for request in requests))
         self.assertEqual(self.engine._requests, set())

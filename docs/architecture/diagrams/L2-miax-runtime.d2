@@ -4,14 +4,14 @@
 direction: down
 title: "MIAX runtime library: components (L2)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 
-host: "Consuming Core or host\n(composition root)" {class: external; tooltip: "Builds engines and modules, adds them to Core, starts Core. In Roscoe: RoscoeCore."}
+host: "Consuming Core or host\n(composition root)" {class: external; tooltip: "Builds engines and modules, adds them to the module manager, and starts that manager. In Roscoe: RoscoeCore."}
 
 registration: "Kernel and registration" {
   class: boundary
   direction: right
   core: "MIAX Core\nmiax.core.Core" {
     class: component
-    tooltip: "Implemented. Host entry point. Constructs the contract registry, identity registry, and module manager, then delegates add, start, stop, status, and state. Does not keep the module table. Never routes calls. Click for internals."
+    tooltip: "Implemented. Constructs the contract registry, identity registry, and module manager, and holds them. Does not add, start, or stop modules. Never routes calls. Click for internals."
     link: ./L3-core.svg
   }
   manager: "Module manager\nModuleManager" {
@@ -43,7 +43,7 @@ registration: "Kernel and registration" {
   }
   core <-> registry: "owns" {class: owns}
   core <-> identities: "owns" {class: owns}
-  core <-> manager: "owns; delegates lifecycle" {class: owns}
+  core <-> manager: "owns" {class: owns}
   manager -> identities: "mints a module authority on add" {class: calls}
   manager -> modules: "start(ModuleContext)\nin dependency order" {class: calls}
           contracts -> registry: "registered in" {class: knows}
@@ -79,7 +79,7 @@ capabilities: "Capabilities" {
 }
 
 
-host -> registration.core: "add(module), start(), stop()" {class: calls}
+host -> registration.manager: "add(module), start(), stop()" {class: calls}
 host -> registration.identities: "register types, issue authorities" {class: calls}
 registration.modules.nem -> capabilities.neural: "wraps" {class: knows}
 registration.modules.tem -> capabilities.tools: "wraps; add_provider()" {class: calls}

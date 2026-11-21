@@ -1,18 +1,16 @@
-# Flow 1: Core delegates startup to the module manager. Failure path: flow-core-startup-rollback.
+# Flow 1: the host starts the module manager. Failure path: flow-core-startup-rollback.
 ...@_style
-title: "Flow: Core startup (success)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+title: "Flow: module manager startup (success)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 flow: "" {
   shape: sequence_diagram
   host: "Composition root" {class: external}
-  core: "Core" {class: component; link: ./L3-core.svg}
   manager: "ModuleManager" {class: component; link: ./L3-core.svg}
   registry: "ContractRegistry" {class: component; link: ./L3-core.svg}
   module: "Module\n(each, in order)" {class: external}
 
-  host -> core: "add(module) for each module" {class: calls}
-  core -> manager: "add(): validates ID and contract names;\nmints a module authority when none is supplied" {class: calls}
-  host -> core: "start()" {class: calls}
-  core -> manager: "start()" {class: calls}
+  host -> manager: "add(module) for each module" {class: calls}
+  manager -> manager: "add(): validates ID and contract names;\nmints a module authority when none is supplied" {class: calls}
+  host -> manager: "start()" {class: calls}
   manager -> manager: "order(): providers before consumers;\nmissing_dependency or dependency_cycle stops here" {class: calls}
   manager -> manager: "state = starting; every entry = inactive" {class: calls}
   "for each module in order": {
@@ -24,6 +22,5 @@ flow: "" {
     manager -> registry: "owned(id): every provides contract registered?" {class: calls}
     manager -> manager: "entry = active; append to _started" {class: calls}
   }
-  manager -> core: "state = ready" {class: returns}
-  core -> host: "state = ready" {class: returns}
+  manager -> host: "state = ready" {class: returns}
 }

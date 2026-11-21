@@ -1,16 +1,14 @@
-# Flow 5: Core.stop() delegates shutdown to the module manager.
+# Flow 5: the host stops the module manager.
 ...@_style
-title: "Flow: Core shutdown" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+title: "Flow: module manager shutdown" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 flow: "" {
   shape: sequence_diagram
   host: "Composition root" {class: external}
-  core: "Core" {class: component; link: ./L3-core.svg}
   manager: "ModuleManager" {class: component; link: ./L3-core.svg}
   registry: "ContractRegistry" {class: component}
   module: "Module\n(reverse start order)" {class: external}
 
-  host -> core: "stop()" {class: calls}
-  core -> manager: "stop()" {class: calls}
+  host -> manager: "stop()" {class: calls}
   manager -> manager: "state = stopping" {class: calls}
   "while _started is not empty (last started first)": {
     manager -> manager: "entry = stopping" {class: calls}
@@ -19,6 +17,5 @@ flow: "" {
     manager -> module: "stop()" {class: calls}
     module -> manager: "ok → entry stopped; error → entry failed, remembered, continue" {class: returns}
   }
-  manager -> core: "state = stopped" {class: returns}
-  core -> host: "the first stop error, if any, is raised" {class: returns}
+  manager -> host: "state = stopped; the first stop error, if any, is raised" {class: returns}
 }

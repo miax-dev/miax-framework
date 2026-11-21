@@ -32,7 +32,7 @@ class NeuralEngine:
             raise ValueError('observer_buffer must be a positive integer.')
         if (identities is None) != (authority is None):
             raise ValueError('Neural Engine requires both an identity registry and a module authority.')
-        # Direct use has a private registry. Core.start binds the shared one.
+        # Direct use has a private registry. Module start binds the shared one.
         if identities is None:
             identities = IdentityRegistry()
             authority = identities.root

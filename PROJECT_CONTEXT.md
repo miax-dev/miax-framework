@@ -34,8 +34,9 @@ are not instructions to implement them.
 
 - `miax.core` provides fixed module composition, dependency-ordered lifecycle
   and contract registration. Core constructs a module manager that owns the
-  module table and composition state. Active package loading and module
-  replacement are not implemented; they stay the manager's future work.
+  module table and composition state. The host operates modules on that
+  manager. Active package loading and module replacement are not implemented;
+  they stay the manager's future work.
 - `miax.neural` owns connections and inference requests, not conversation,
   memory, model-choice policy, budgets or agent orchestration.
 - Model-facing tool messages are inference data, not execution instructions.

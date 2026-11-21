@@ -1,17 +1,15 @@
-# Flow 2: a module fails during start(); the module manager rolls back. Core delegates.
+# Flow 2: a module fails during start(); the module manager rolls back.
 ...@_style
-title: "Flow: Core startup failure and rollback" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+title: "Flow: module manager startup failure and rollback" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 flow: "" {
   shape: sequence_diagram
   host: "Composition root" {class: external}
-  core: "Core" {class: component; link: ./L3-core.svg}
   manager: "ModuleManager" {class: component; link: ./L3-core.svg}
   registry: "ContractRegistry" {class: component}
   failed: "Module N\n(fails)" {class: external}
   earlier: "Modules 1…N-1\n(already active)" {class: external}
 
-  host -> core: "start()" {class: calls}
-  core -> manager: "start()" {class: calls}
+  host -> manager: "start()" {class: calls}
   manager -> earlier: "start(context) … each became active" {class: calls}
   manager -> failed: "start(context)" {class: calls}
   failed -> manager: "raises, or a provides contract was not registered\n(contract_not_provided), or a requirement is missing" {class: returns}
@@ -23,6 +21,5 @@ flow: "" {
     manager -> earlier: "stop()" {class: calls}
     earlier -> manager: "an error marks that entry failed; others still stop" {class: returns}
   }
-  manager -> core: "state = stopped" {class: returns}
-  core -> host: "the original start error is re-raised\n(cleanup errors are only logged)" {class: returns}
+  manager -> host: "state = stopped; the original start error is re-raised\n(cleanup errors are only logged)" {class: returns}
 }
