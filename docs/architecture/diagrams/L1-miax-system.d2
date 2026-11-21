@@ -49,7 +49,7 @@ miax: "MIAX framework" {
   dynamic -> runtime: "would load modules into\nthe module manager" {class: planned-edge}
 }
 
-app -> miax.runtime: "composes modules\nand starts Core" {class: calls}
+app -> miax.runtime: "composes modules\nand starts the module manager" {class: calls}
 app -> miax.clients: "manager UI and CLI\nuse a client" {class: calls}
 os -> miax.supervisor: "starts (via launcher)" {class: calls}
 miax.supervisor -> app: "runs and restarts the\napplication's runtime process" {class: calls}

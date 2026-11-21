@@ -1,9 +1,8 @@
-"""MIAX Core: host entry point for a fixed module composition.
+"""MIAX Core: assembles a fixed module composition.
 
 Core constructs the contract registry, the identity registry, and the module
-manager. The host adds, starts, and stops through Core. Those calls, and
-``state``, delegate to the manager so there is one module table and one
-composition state. Core does not implement module lifecycle itself.
+manager, and holds them. The host adds, starts, and stops modules on the
+manager. Core does not forward those calls.
 """
 
 from miax.identity import IdentityRegistry
@@ -17,22 +16,3 @@ class Core:
         self.registry = ContractRegistry()
         self.identities = identities if identities is not None else IdentityRegistry()
         self.modules = ModuleManager(self.registry, self.identities)
-
-    def add(self, module) -> None:
-        self.modules.add(module)
-
-    def module(self, identifier: str):
-        return self.modules.module(identifier)
-
-    async def start(self) -> None:
-        await self.modules.start()
-
-    async def stop(self) -> None:
-        await self.modules.stop()
-
-    def status(self) -> dict:
-        return self.modules.status()
-
-    @property
-    def state(self) -> str:
-        return self.modules.state

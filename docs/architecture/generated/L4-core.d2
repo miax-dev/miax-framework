@@ -6,17 +6,11 @@ direction: down
 "miax.core.kernel": "miax.core.kernel" {class: boundary; link: "../../../src/miax/core/kernel.py"}
 "miax.core.kernel"."Core": {
   shape: class
-  link: "../../../src/miax/core/kernel.py#L15"
+  link: "../../../src/miax/core/kernel.py#L14"
   "+registry": " "
   "+identities": "IdentityRegistry | None"
   "+modules": " "
   "+__init__(identities)": " "
-  "+add(module)": "None"
-  "+module(identifier)": " "
-  "+async start()": "None"
-  "+async stop()": "None"
-  "+status()": "dict"
-  "+state (property)": "str"
 }
 "miax.core.manager": "miax.core.manager" {class: boundary; link: "../../../src/miax/core/manager.py"}
 "miax.core.manager"."(module)": {
@@ -27,14 +21,14 @@ direction: down
 }
 "miax.core.manager"."_Entry": {
   shape: class
-  link: "../../../src/miax/core/manager.py#L24"
+  link: "../../../src/miax/core/manager.py#L23"
   "+module": "object"
   "+state": "str"
   "+error": "str | None"
 }
 "miax.core.manager"."ModuleManager": {
   shape: class
-  link: "../../../src/miax/core/manager.py#L30"
+  link: "../../../src/miax/core/manager.py#L29"
   "-_registry": " "
   "-_identities": " "
   "-_entries": "dict[str, _Entry]"

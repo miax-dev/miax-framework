@@ -48,9 +48,9 @@ Each diagram has its own legend.
 
 ## Flows
 
-- [Core startup](rendered/flow-core-startup.svg)
-- [Core startup failure and rollback](rendered/flow-core-startup-rollback.svg)
-- [Core shutdown](rendered/flow-core-shutdown.svg)
+- [Module manager startup](rendered/flow-core-startup.svg)
+- [Module manager startup failure and rollback](rendered/flow-core-startup-rollback.svg)
+- [Module manager shutdown](rendered/flow-core-shutdown.svg)
 - [Supervisor-managed runtime start](rendered/flow-supervisor-runtime-start.svg)
 - [Explicit text recovery](rendered/flow-neural-recovery.svg)
 - [Embedding and native reranking requests](rendered/flow-neural-vectors.svg)

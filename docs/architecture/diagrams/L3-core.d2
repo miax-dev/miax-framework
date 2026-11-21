@@ -10,7 +10,7 @@ core: "miax.core" {
   class: boundary
   kernel: "Core\nkernel.Core" {
     class: component
-    tooltip: "Constructs the contract registry, the identity registry, and the module manager. Host calls add, module, start, stop, and status delegate. state reads the manager, so there is one composition state. Core is not a module and does not keep the module table."
+    tooltip: "Constructs the contract registry, the identity registry, and the module manager, and holds them. Does not add, start, or stop modules."
     link: ../../../src/miax/core/kernel.py
   }
   manager: "Module manager\nmanager.ModuleManager" {
@@ -35,7 +35,7 @@ core: "miax.core" {
   module: "Module protocol\nid, version, identity,\nprovides, requires, uses,\nstart(context), stop()" {class: contract; link: ../../../src/miax/core/module.py}
   function: "Function module\nFunctionModule" {class: component; tooltip: "Adapts plain start/stop functions to the module protocol."}
 
-  kernel <-> manager: "owns; delegates add, module,\nstart, stop, status, state" {class: owns}
+  kernel <-> manager: "owns" {class: owns}
   manager <-> entry: "tracks state" {class: owns}
   manager <-> started: "" {class: owns}
   kernel <-> registry: "owns" {class: owns}
@@ -58,7 +58,7 @@ dynamic: "Package loader\n(dynamic composition)" {class: planned}
 hot: "Add or remove modules\nwhile the composition is ready" {class: planned; tooltip: "Future module-manager work. The registry already notifies subscribers; the manager rejects add() unless stopped."}
 handover: "Module hand-over\nbetween versions" {class: planned; tooltip: "Future module-manager work. Replacing a module is not implemented."}
 
-host -> core.kernel: "add(), start(), stop(), status()" {class: calls}
+host -> core.manager: "add(), module(), start(), stop(), status()" {class: calls}
 core.kernel <-> identities: "owns" {class: owns}
 core.manager -> identities: "mints a module authority on add" {class: calls}
 core.context -> identities: "module binds its engine at start" {class: calls}

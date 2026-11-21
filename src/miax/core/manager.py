@@ -1,10 +1,9 @@
 """Module manager: the module table and its lifecycle.
 
 Core constructs one manager with the contract registry and the identity
-registry. The manager uses both and does not replace them. It is not a module.
-The host still adds, starts, and stops through Core; Core delegates here.
-Package loading, hot add/remove, and module hand-over are future manager work
-and are not implemented.
+registry. The host adds, starts, and stops modules here. The manager uses both
+registries and does not replace them. It is not a module. Package loading, hot
+add/remove, and module hand-over are future manager work and are not implemented.
 """
 
 from dataclasses import dataclass
@@ -45,7 +44,7 @@ class ModuleManager:
         if identifier in self._entries:
             raise CoreError('module_exists', f'Module {identifier} is already added.')
         if self.state != 'stopped':
-            raise CoreError('core_active', 'Add modules before starting Core.')
+            raise CoreError('core_active', 'Add modules before starting the module manager.')
         for contract in (*module.provides, *module.requires, *getattr(module, 'uses', ())):
             validate_contract(contract)
         identity = getattr(module, 'identity', None)
@@ -113,7 +112,7 @@ class ModuleManager:
 
     async def start(self) -> None:
         if self.state != 'stopped':
-            raise CoreError('core_active', 'Core is already running.')
+            raise CoreError('core_active', 'The module manager is already running.')
         order = self.order()
         self.state = 'starting'
         for entry in self._entries.values():

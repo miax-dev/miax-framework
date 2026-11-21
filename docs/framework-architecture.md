@@ -134,13 +134,12 @@ consumer code.
   IDs (`name/N`) they provide, require and optionally use; a contract registry
   wires implementations. Core constructs a module manager that owns the module
   table and the composition state (`stopped`, `starting`, `ready`, `stopping`).
-  `Core.add`, `Core.module`, `Core.start`, `Core.stop`, `Core.status`, and
-  `Core.state` delegate to that manager, so Core does not keep a second copy.
-  The manager starts modules in dependency order, rolls back started modules
-  on failure, and stops in reverse. It is not itself a module. Composition is
-  fixed today. Package loading, adding or removing a module while the
-  composition is ready, and module hand-over stay the manager's future work
-  and are not implemented.
+  The host calls `add`, `module`, `start`, `stop`, and `status` on that
+  manager. Core does not forward them. The manager starts modules in
+  dependency order, rolls back started modules on failure, and stops in
+  reverse. It is not itself a module. Composition is fixed today. Package
+  loading, adding or removing a module while the composition is ready, and
+  module hand-over stay the manager's future work and are not implemented.
   Core owns an identity registry and a contract registry. The manager uses
   both. It mints a `miax.core.module/1` authority for every module that does
   not bring one, and it releases that module's registrations on stop. A
