@@ -32,12 +32,14 @@ registration: "Kernel and registration" {
   modules: "Module wrappers" {
     class: boundary
     nem: "Neural Engine module\nNeuralEngineModule" {class: component; link: ../../../src/miax/neural/module.py}
+    eem: "Event Engine module\nEventEngineModule" {class: component; link: ../../../src/miax/event/module.py}
     tem: "Tool Engine module\nToolEngineModule" {class: component; link: ../../../src/miax/tools/module.py}
     tpm: "Tool provider module\nToolProviderModule" {class: component; link: ../../../src/miax/tools/module.py}
   }
   contracts: "Contracts" {
     class: boundary
     neural: "miax.neural/1" {class: contract; tooltip: "Implemented by NeuralEngineModule (provides the NeuralEngine)."}
+    event: "miax.event/1" {class: contract; tooltip: "Implemented by EventEngineModule (provides the EventEngine)."}
     tools: "miax.tools/1" {class: contract; tooltip: "Implemented by ToolEngineModule (provides the ToolEngine)."}
     provider: "miax.tools.provider/1" {class: contract; tooltip: "Any number of tool providers; ToolEngineModule subscribes."}
   }
@@ -48,6 +50,7 @@ registration: "Kernel and registration" {
   manager -> modules: "start(ModuleContext)\nin dependency order" {class: calls}
           contracts -> registry: "registered in" {class: knows}
   modules.nem -> contracts.neural: "provide" {class: contract-use}
+  modules.eem -> contracts.event: "provide" {class: contract-use}
   modules.tem -> contracts.tools: "provide" {class: contract-use}
   modules.tem -> contracts.provider: "subscribe" {class: contract-use}
   modules.tpm -> contracts.provider: "provide" {class: contract-use}
@@ -74,14 +77,20 @@ capabilities: "Capabilities" {
   mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would register as another miax.tools.provider/1."}
   supervisor_client: "Supervisor client\nSupervisorClient" {class: component; link: ./L4-supervisor.svg}
   audio: "Audio payloads and FFmpeg preparation" {class: component; link: ./L4-audio.svg}
+  events: "Event Engine\nEventEngine, Subscription" {
+    class: component
+    tooltip: "Implemented. Exact type match onto a bounded queue per subscription. publish returns after acceptance and does not call a handler. No acknowledgement, replay, or cross-process transport."
+    link: ./L3-event.svg
+  }
+  daemons: "Daemons" {class: planned; tooltip: "Planned. Not part of the Event Engine."}
   deferred: "Memory, context" {class: planned; tooltip: "Placeholders only. Memory and context may become one capability. No implementation or API."}
-  events: "Events and daemons" {class: planned}
 }
 
 
 host -> registration.manager: "add(module), start(), stop()" {class: calls}
 host -> registration.identities: "register types, issue authorities" {class: calls}
 registration.modules.nem -> capabilities.neural: "wraps" {class: knows}
+registration.modules.eem -> capabilities.events: "wraps" {class: knows}
 registration.modules.tem -> capabilities.tools: "wraps; add_provider()" {class: calls}
 registration.modules.tpm -> capabilities.native: "wraps" {class: knows}
 capabilities.mcp -> registration.contracts.provider: "would provide" {class: planned-edge}
@@ -89,5 +98,7 @@ capabilities.mcp -> registration.contracts.provider: "would provide" {class: pla
 capabilities.tools -> capabilities.native: "invoke(name, arguments)" {class: calls}
 capabilities.neural -> capabilities.providers: "capabilities() / operation-specific inference" {class: calls}
 capabilities.neural -> registration.identities: "mint and retire\nmiax.neural.request/1" {class: calls}
+capabilities.events -> registration.identities: "mint and retire\nmiax.event.subscription/1" {class: calls}
 host -> capabilities.neural: "submit inference" {class: calls}
+host -> capabilities.events: "publish; owning module pulls" {class: calls}
 host -> capabilities.tools: "list definitions; invoke by name and arguments" {class: calls}

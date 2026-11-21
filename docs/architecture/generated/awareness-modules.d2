@@ -14,6 +14,9 @@ direction: right
 "miax.core"."miax.core.manager": "miax.core.manager" {class: component; tooltip: "manager.py"; link: "../../../src/miax/core/manager.py"}
 "miax.core"."miax.core.module": "miax.core.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/core/module.py"}
 "miax.core"."miax.core.registry": "miax.core.registry" {class: component; tooltip: "registry.py"; link: "../../../src/miax/core/registry.py"}
+"miax.event": "miax.event" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/event/__init__.py"}
+"miax.event"."miax.event.engine": "miax.event.engine" {class: component; tooltip: "engine.py"; link: "../../../src/miax/event/engine.py"}
+"miax.event"."miax.event.module": "miax.event.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/event/module.py"}
 "miax.identity": "miax.identity" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/identity/__init__.py"}
 "miax.identity"."miax.identity.registry": "miax.identity.registry" {class: component; tooltip: "registry.py"; link: "../../../src/miax/identity/registry.py"}
 "miax.memory": "miax.memory" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/memory/__init__.py"}
@@ -61,6 +64,7 @@ direction: right
 "miax.tools"."miax.tools.system": "miax.tools.system" {class: component; tooltip: "system.py"; link: "../../../src/miax/tools/system.py"}
 "miax.audio".class: boundary
 "miax.core".class: boundary
+"miax.event".class: boundary
 "miax.identity".class: boundary
 "miax.neural".class: boundary
 "miax.supervisor".class: boundary
@@ -81,6 +85,11 @@ direction: right
 "miax.core"."miax.core.manager" -> "miax.identity" {class: knows}
 "miax.core"."miax.core.module" -> "miax.core"."miax.core.registry" {class: knows}
 "miax.core"."miax.core.module" -> "miax.identity" {class: knows}
+"miax.event" -> "miax.event"."miax.event.engine" {class: knows}
+"miax.event"."miax.event.engine" -> "miax.identity" {class: knows}
+"miax.event"."miax.event.module" -> "miax.core"."miax.core.module" {class: knows}
+"miax.event"."miax.event.module" -> "miax.event"."miax.event.engine" {class: knows}
+"miax.event"."miax.event.module" -> "miax.identity" {class: knows}
 "miax.identity" -> "miax.identity"."miax.identity.registry" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.catalog.catalog" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.engine" {class: knows}

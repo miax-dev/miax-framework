@@ -32,7 +32,7 @@ flowchart TB
   subgraph MIAX
     O["Operations (optional): supervisor, session helper, package updates, start rules"]
     H["Hosting (choose one): embedded library, or standalone runtime with control API"]
-    C["Capabilities (each optional): inference, tools, speech, audio; other capabilities may be added later"]
+    C["Capabilities (each optional): inference, tools, speech, audio, events; other capabilities may be added later"]
     K["Kernel: module system, fixed or dynamic composition"]
     T["Contracts: language-neutral definitions and protocols"]
   end
@@ -124,9 +124,10 @@ for an initial structural refactor:
   lossless reload or recovery. Handover, interruption, rollback, and failure
   behavior require explicit design.
 
-Do not introduce a full Event Engine, durable product-identity store, generic
-reload mechanism, or speculative extension infrastructure merely to reorganize
-consumer code.
+The in-process Event Engine is an optional module. Do not add a daemon
+engine, callbacks, acknowledgement, retry, replay, cross-process transport,
+a durable product-identity store, a generic reload mechanism, or speculative
+extension infrastructure merely to reorganize consumer code.
 
 ## Implemented foundation
 
@@ -156,8 +157,29 @@ consumer code.
   authority issued. `relate` records a link and does not change the issuer.
   Resolve reports both active and retired identities. Retire is limited to the
   issuer and cascades to identities that issuer minted. This is component
-  identity for modules, requests, catalog rows, spending grants, and later
-  daemons or subscribers. It is not product or user identity.
+  identity for modules, requests, catalog rows, spending grants, event
+  subscriptions, and later daemons. It is not product or user identity.
+- **Event Engine** (`miax.event`, `miax.event/1`) accepts versioned events and
+  leaves each one on the matching subscription's queue. The host adds
+  `EventEngineModule` through the module manager. Core does not construct or
+  own the engine. An active authority registers an event type using the
+  `name/N` grammar. The same definition may be registered again; a different
+  definition is a conflict. Matching is exact: there is no type hierarchy and
+  no prefix filter. An event carries schema version 1, a JSON payload with no
+  live objects, and an existing active origin identity. The engine does not
+  mint a publisher or subscriber identity. `subscribe` mints
+  `miax.event.subscription/1` for an authority that is already active, with
+  `can_issue` false and `durable` false. If that type is already registered
+  with those flags, the first registrar remains. Cancel retires that
+  subscription only. Retiring the subscriber cascades through the identity registry.
+  `publish` returns when every matching active subscription has accepted the
+  event. It does not call a handler and it does not wait for `pull`. Each
+  subscription has its own bounded queue, 64 events by default. A full queue
+  clears that subscription, leaves one lag error, and retires it. Other
+  subscribers and the publisher continue. `pull` is synchronous and
+  non-blocking. There is no daemon, callback, acknowledgement, retry, replay,
+  or cross-process transport. Inference observation stays on the request
+  handle.
 - **Neural Engine** (`miax.neural`, `miax.neural/1`) owns model connections and
   active inference requests. `infer(operation)` submits immediately and returns
   a handle for results, independent snapshot-then-live observation and explicit

@@ -7,7 +7,8 @@ Implemented Python contracts, examples and resource-lifetime rules. See the
 ## Identity registry
 
 `miax.identity.IdentityRegistry` mints opaque `Identity` values for component
-instances such as module authorities and inference requests. Callers compare,
+instances such as module authorities, inference requests, and event
+subscriptions. Callers compare,
 hash, and store `str(identity)`. They do not choose the identifier. The text
 is a UUID and is the only form that crosses a storage or log boundary.
 
@@ -48,7 +49,9 @@ reaches a terminal state. `InferenceSnapshot.request_id` and
 `InferenceDelta.request_id` are that `Identity`. Upstream provider request IDs
 stay provider strings. An engine used without Core keeps a private registry
 until it is started as a module; start replaces that registry when no request
-is still active.
+is still active. `EventEngineModule.start` binds that same registry when no
+event subscription is still open. Subscription issuance is described under
+Event Engine.
 
 ```python
 from miax.core import Core
@@ -59,6 +62,81 @@ engine = NeuralEngine()
 core = Core()
 core.modules.add(NeuralEngineModule(engine))
 await core.modules.start()
+```
+
+## Event Engine
+
+`miax.event.EventEngine` accepts events and leaves each one on the matching
+subscription's queue. It does not call a subscriber handler, and it does not
+wait for `pull`. Publishing needs no running event loop. The engine is
+optional. Core does not construct it. The host adds `EventEngineModule`, which
+provides `miax.event/1` (`EVENT_ENGINE`), through `core.modules`.
+
+An event type uses the `name/N` grammar. An active authority registers it on
+the engine. The definition is the type id and that registrar. Registering the
+same definition again succeeds. A different registrar raises `EventError`
+(`conflict`). Delivery matches the type exactly. There is no type hierarchy
+and no prefix filter.
+
+An `Event` carries its type, schema version `1`, a JSON-compatible payload,
+and an origin `Identity`. The payload is copied for each subscription and
+cannot hold live objects. Tuples, non-string keys, non-finite numbers, and
+identities are refused. The origin must already exist and be active. It does
+not have to be an authority. The engine does not mint a publisher identity.
+
+`subscribe(type_id, subscriber=...)` mints `miax.event.subscription/1`
+(`SUBSCRIPTION_TYPE`) with that subscriber as issuer. Instances cannot issue
+identities and are not durable. The subscriber must already be an active
+authority. `cancel` retires only that subscription. Events already accepted
+remain available to `pull`. Retiring the subscriber cascades through the
+identity registry, so every subscription it issued is retired and later
+publishes are not delivered there.
+
+Each subscription has its own bounded queue, 64 events by default
+(`queue_size`). `publish` returns when every matching active subscription has
+accepted the event. A full queue is cleared, one lag marker is left, and that
+subscription is retired. Other subscribers still receive the event, and the
+publisher is not failed. The owner subscribes again to continue. `pull`
+returns the next event, or `None` when the queue is empty, including after the
+subscription has been retired. The lag marker raises `EventError` (`lagged`).
+`receive` waits for the next event on a running loop. It raises `lagged` for
+that marker, `retired` when the subscription is retired and the queue is
+empty, and `closed` when the engine is closed and the queue is empty.
+
+`close` stops new registration, subscription, and publication, and retires
+subscriptions that are still open. Stopping `EventEngineModule` closes the
+engine.
+
+`EventError` codes are `invalid_type`, `unknown_type`, `conflict`,
+`invalid_event`, `not_an_authority`, `unknown_identity`, `retired`, `lagged`,
+and `closed`.
+
+An engine constructed with an identity registry keeps that registry.
+`EventEngine()` keeps a private one. `bind(identities)` switches to another
+registry only when no subscription is still open. If
+`miax.event.subscription/1` is already registered with `can_issue` false and
+`durable` false, the first registrar remains, even when that registrar is a
+different identity. A registration that can issue identities or is durable is
+refused.
+
+Neural observation stays on the request handle. This engine does not carry
+inference events. It has no daemon, callback, acknowledgement, retry, replay,
+or cross-process transport.
+
+```python
+from miax.core import Core
+from miax.event import Event, EventEngine
+from miax.event.module import EventEngineModule
+
+engine = EventEngine()
+core = Core()
+core.modules.add(EventEngineModule(engine))
+await core.modules.start()
+authority = core.modules.module('miax.event').identity
+engine.register_type('sensor.reading/1', authority=authority)
+subscription = engine.subscribe('sensor.reading/1', subscriber=authority)
+engine.publish(Event('sensor.reading/1', {'value': 1}, authority))
+reading = subscription.pull()
 ```
 
 ## Composing inference and tools
