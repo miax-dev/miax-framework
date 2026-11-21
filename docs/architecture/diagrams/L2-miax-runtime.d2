@@ -11,7 +11,12 @@ registration: "Kernel and registration" {
   direction: right
   core: "MIAX Core\nmiax.core.Core" {
     class: component
-    tooltip: "Implemented. Starts modules in dependency order, rolls back on failure, stops in reverse, reports status. Never routes calls. Click for internals."
+    tooltip: "Implemented. Host entry point. Constructs the contract registry, identity registry, and module manager, then delegates add, start, stop, status, and state. Does not keep the module table. Never routes calls. Click for internals."
+    link: ./L3-core.svg
+  }
+  manager: "Module manager\nModuleManager" {
+    class: component
+    tooltip: "Implemented. Owns the module table and composition state. Starts modules in dependency order, rolls back on failure, stops in reverse, and reports status. Mints a module authority on add. Not itself a module."
     link: ./L3-core.svg
   }
   registry: "Contract registry\nContractRegistry" {
@@ -37,8 +42,10 @@ registration: "Kernel and registration" {
     provider: "miax.tools.provider/1" {class: contract; tooltip: "Any number of tool providers; ToolEngineModule subscribes."}
   }
   core <-> registry: "owns" {class: owns}
-  core <-> identities: "owns; mints a module authority on add" {class: owns}
-  core -> modules: "start(ModuleContext)\nin dependency order" {class: calls}
+  core <-> identities: "owns" {class: owns}
+  core <-> manager: "owns; delegates lifecycle" {class: owns}
+  manager -> identities: "mints a module authority on add" {class: calls}
+  manager -> modules: "start(ModuleContext)\nin dependency order" {class: calls}
           contracts -> registry: "registered in" {class: knows}
   modules.nem -> contracts.neural: "provide" {class: contract-use}
   modules.tem -> contracts.tools: "provide" {class: contract-use}

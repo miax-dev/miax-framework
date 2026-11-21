@@ -78,8 +78,8 @@ Explicitly requested unsupported or unknown tools fail before text generation.
 
 ## Not implemented yet
 
-- Package-loaded (dynamic) modules; Core uses fixed composition only.
-- Adding or removing modules while Core runs; Core hand-over between versions.
+- Package-loaded (dynamic) modules; the module manager uses fixed composition only.
+- Adding or removing modules while the composition is ready, and module hand-over between versions. Both stay with the module manager.
 - MCP adapter, web search and tools beyond `get_current_time`; tool permissions.
 - Memory and context are placeholders, not APIs.
 - Daemon and event infrastructure.
