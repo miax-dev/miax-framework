@@ -11,20 +11,23 @@ instances such as module authorities and inference requests. Callers compare,
 hash, and store `str(identity)`. They do not choose the identifier. The text
 is a UUID and is the only form that crosses a storage or log boundary.
 
-The constructor creates one root authority, issued by itself. An authority may
-register types and issue identities. A subject identity cannot. Type IDs use
-the same `name/N` grammar as contracts. Registration records the registrar,
-whether instances may issue further identities, and whether those instances
-are expected to outlive the process. The durable flag is stored only; this
-registry dies with the process.
+`IdentityRegistry()` keeps issuance in memory. `IdentityRegistry(path)` saves
+the root, types, issuances, and relations in SQLite and reopens that same root.
+An authority may register types and issue identities. A subject identity cannot.
+Type IDs use the same `name/N` grammar as contracts. Registration records the
+registrar, whether instances may issue further identities, and whether those
+instances must be saved. A durable type cannot be issued on a memory-only
+registry.
 
 Registering the same type ID with the same definition succeeds again. A
 different definition raises `IdentityError` (`conflict`). `resolve` returns
-the issuance for both active and retired identities. Operations that need a
-live identity use different errors for `unknown_identity` and `retired`.
-Retire is allowed only for the issuer, and retiring an authority retires the
-identities it issued. Each identity has one issuer, that issuer must be
-active, and a cycle in the issuer chain is rejected.
+the issuance for both active and retired identities. `issued_by` lists the
+identities an authority issued. `relate(source, name, target)` records a link
+and does not change who issued either identity. Operations that need a live
+identity use different errors for `unknown_identity` and `retired`. Retire is
+allowed only for the issuer, and retiring an authority retires the identities
+it issued. Each identity has one issuer, that issuer must be active, and a
+cycle in the issuer chain is rejected.
 
 Core owns an identity registry the same way it owns the contract registry.
 `core.module('miax.neural')` stays a string lookup. On `add`, Core mints a
@@ -297,7 +300,10 @@ must already exist; there is no hidden default data directory. The caller owns
 and closes the catalog independently of `NeuralEngine.aclose()`. It stores
 families, models, variants and connection-specific offerings, capabilities,
 availability observations, aliases and caller-supplied offering properties.
-It stores neither credentials nor conversations.
+It stores neither credentials nor conversations. Pass a saved
+`IdentityRegistry` to mint generated discovery and match row ids as
+`miax.neural.catalog/1`. Caller-supplied ids stay host keys. The `identity`
+column remains weight evidence, not a registry identity.
 
 ```python
 from miax.neural import ModelCatalog, ModelReference, NeuralEngine, TextGeneration
@@ -477,7 +483,9 @@ user approval or choose models. The host calls `approve(scope_id, offering_id,
 amount=..., currency=..., expires_at=...)` only after approval for that exact
 model/connection offering within a bounded task/session. Reapproving a cap never
 resets existing charges or reservations; revocation blocks new paid reservations
-without pretending outstanding remote work was refunded.
+without pretending outstanding remote work was refunded. Pass the same saved
+`IdentityRegistry` to require each quote id to be an active `miax.neural.grant/1`
+identity. The reservation stores `str(identity)`.
 
 ```python
 from miax.neural.budget.spending import BudgetedText, SpendingLedger, SpendingQuote

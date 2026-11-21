@@ -82,11 +82,13 @@ direction: right
 "miax.neural" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.request" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.text.generation" {class: knows}
+"miax.neural"."miax.neural.budget.spending" -> "miax.identity" {class: knows}
 "miax.neural"."miax.neural.budget.spending" -> "miax.neural"."miax.neural.errors" {class: knows}
 "miax.neural"."miax.neural.budget.spending" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
 "miax.neural"."miax.neural.budget.spending" -> "miax.neural"."miax.neural.request" {class: knows}
 "miax.neural"."miax.neural.budget.spending" -> "miax.neural"."miax.neural.text.generation" {class: knows}
 "miax.neural"."miax.neural.budget.spending" -> "miax.neural"."miax.neural.text.messages" {class: knows}
+"miax.neural"."miax.neural.catalog.catalog" -> "miax.identity" {class: knows}
 "miax.neural"."miax.neural.catalog.catalog" -> "miax.neural"."miax.neural.catalog.match_records" {class: knows}
 "miax.neural"."miax.neural.catalog.catalog" -> "miax.neural"."miax.neural.errors" {class: knows}
 "miax.neural"."miax.neural.catalog.catalog" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
