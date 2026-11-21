@@ -1,0 +1,57 @@
+# In-process queues. No handlers, acknowledgement, or cross-process transport.
+...@_style
+...@_legend-structure
+direction: right
+title: "Event Engine: subscriptions and queues (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+
+publisher: "Publisher" {class: external; tooltip: "Supplies an event whose origin is an existing active identity. The engine does not mint a publisher."}
+owner: "Owning module" {class: external; tooltip: "Pulls its subscription and does the work. The engine does not call a handler."}
+identities: "Identity registry" {class: external; tooltip: "Core's registry after module start. Direct use keeps the registry the engine was given."; link: ./data-identity-registry.svg}
+
+event: "miax.event" {
+  class: boundary
+  module: "Event Engine module\nEventEngineModule (miax.event)" {
+    class: component
+    tooltip: "start(): bind the composition identity registry when no subscription is open, then provide miax.event/1. stop(): close the engine. Core does not construct it."
+    link: ../../../src/miax/event/module.py
+  }
+  engine: "EventEngine" {
+    class: component
+    tooltip: "Registers event types and matches them exactly. publish returns when every matching active subscription has accepted the event. No running loop is required."
+    link: ../../../src/miax/event/engine.py
+  }
+  types: "Event types\nname/N" {
+    class: component
+    tooltip: "An active authority registers a type. The definition is the type id and its registrar. The same definition may be registered again. A different definition is conflict. No hierarchy and no prefix filter."
+  }
+  fact: "Event\ntype, schema 1, JSON payload, origin" {
+    class: component
+    tooltip: "Schema version is 1. The payload is a detached JSON value with no live objects. The origin is an existing active identity and does not have to be an authority."
+  }
+  subscription: "Subscription\nmiax.event.subscription/1" {
+    class: component
+    tooltip: "Issued to the subscriber, who must already be an active authority. can_issue is false and the identity is not durable. Cancel retires only this identity. Retiring the subscriber cascades."
+    link: ../../../src/miax/event/engine.py
+  }
+  queue: "Bounded queue\ndefault 64" {
+    class: component
+    tooltip: "One queue per subscription. Overflow clears that queue, leaves one lag error, and retires that subscription. Other subscribers and the publisher continue. pull is synchronous and does not block."
+  }
+
+  module -> engine: "bind(identities) on start" {class: calls}
+  engine -> types: "exact type match" {class: calls}
+  engine <-> subscription: "mints one identity per subscribe" {class: owns}
+  subscription <-> queue: "stores accepted events" {class: owns}
+  fact -> engine: "publish checks type, payload, and origin" {class: calls}
+}
+
+contract: "miax.event/1" {class: contract; tooltip: "Provided by EventEngineModule. A composition that needs events requires this contract."}
+daemon: "Daemon Engine" {class: planned; tooltip: "Planned separately. Not part of this engine. No callbacks, acknowledgement, retry, or replay."}
+
+publisher -> event.engine: "publish(event)" {class: calls}
+owner -> event.subscription: "pull() or receive()" {class: calls}
+event.queue -> owner: "next event, or lagged" {class: calls}
+event.engine -> identities: "issue and retire\nmiax.event.subscription/1" {class: calls}
+event.module -> contract: "provide" {class: contract-use}
+identities -> event.subscription: "subscriber retirement cascades" {class: calls}
+daemon -> event.engine: "would run subscribers" {class: planned-edge}

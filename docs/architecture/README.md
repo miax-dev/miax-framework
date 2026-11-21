@@ -37,9 +37,11 @@ Each diagram has its own legend.
    - [L3 Core](rendered/L3-core.svg)
    - [L3 Tool Engine](rendered/L3-tool-engine.svg)
    - [L3 Neural Engine](rendered/L3-neural.svg)
+   - [L3 Event Engine](rendered/L3-event.svg)
 4. **Code (generated)** — classes and members per package:
    [core](rendered/L4-core.svg), [neural](rendered/L4-neural.svg),
    [tools](rendered/L4-tools.svg), [audio](rendered/L4-audio.svg),
+   [event](rendered/L4-event.svg),
    [Supervisor client](rendered/L4-supervisor.svg).
 
 **Awareness (generated)** — who imports whom:
@@ -82,7 +84,8 @@ Explicitly requested unsupported or unknown tools fail before text generation.
 - Adding or removing modules while the composition is ready, and module hand-over between versions. Both stay with the module manager.
 - MCP adapter, web search and tools beyond `get_current_time`; tool permissions.
 - Memory and context are placeholders, not APIs.
-- Daemon and event infrastructure.
+- Daemon Engine. The Event Engine is in-process queues only: no callbacks,
+  acknowledgement, retry, replay, or cross-process transport.
 - Provider connection health states; model-choice routing; image/video operations.
 - Incremental speech and live voice coordination. Complete transcription/synthesis
   and embedding/native-reranking operations are implemented.

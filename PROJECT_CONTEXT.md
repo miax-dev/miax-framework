@@ -41,6 +41,10 @@ are not instructions to implement them.
   memory, model-choice policy, budgets or agent orchestration.
 - Model-facing tool messages are inference data, not execution instructions.
   Neither engine depends on the other; the caller connects them when needed.
+- `miax.event` accepts versioned events onto per-subscription queues. The host
+  adds `EventEngineModule` through the module manager. Core does not construct
+  the engine. Owners pull; the engine does not call handlers, acknowledge,
+  retry, replay, or leave the process.
 - MIAX does not ship an assistant runtime, chat server, assistant database, or
   automatic tool loop. Hosts compose inference, tool execution, and their own
   interaction policies. Recovery and spending controls are explicit opt-ins.
@@ -50,8 +54,8 @@ are not instructions to implement them.
   Core owns that registry. The module manager uses it and mints a module
   authority on add. A path saves types, issuances, and named links; durable
   types can be issued only there.
-  Those identifiers name modules, requests, and later daemons or subscribers,
-  not product or user identity. Catalog weight evidence stays a separate fact.
+  Those identifiers name modules, requests, event subscriptions, and later
+  daemons, not product or user identity. Catalog weight evidence stays a separate fact.
 - Memory and context are placeholders, not APIs. They may become one capability.
 - `supervisor/` is the optional Rust workspace. Its `service/` crate supplies
   the Supervisor library and default binary; runtime control, package activation
