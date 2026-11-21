@@ -44,9 +44,12 @@ are not instructions to implement them.
   interaction policies. Recovery and spending controls are explicit opt-ins.
 - Speech providers and audio processing are reusable without application wiring.
   The host owns resources, device access, playback and live coordination.
-- Memory, context and component identity are placeholders, not APIs. Memory
-  and context may become one capability. Component identity means identifiers
-  for things like modules, daemons or subscribers, not product or user identity.
+- `miax.identity` issues process-local component identities to an accountable
+  authority. Core owns that registry and mints a module authority on add.
+  Those identifiers name modules, requests, and later daemons or subscribers,
+  not product or user identity. The durable flag is recorded and issuance is
+  not persisted.
+- Memory and context are placeholders, not APIs. They may become one capability.
 - `supervisor/` is the optional Rust workspace. Its `service/` crate supplies
   the Supervisor library and default binary; runtime control, package activation
   and shutdown share the `ManagedRuntime` contract.

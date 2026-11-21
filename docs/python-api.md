@@ -4,6 +4,53 @@ Implemented Python contracts, examples and resource-lifetime rules. See the
 [root README](../README.md) for setup and the
 [framework architecture](framework-architecture.md) for ownership and design.
 
+## Identity registry
+
+`miax.identity.IdentityRegistry` mints opaque `Identity` values for component
+instances such as module authorities and inference requests. Callers compare,
+hash, and store `str(identity)`. They do not choose the identifier. The text
+is a UUID and is the only form that crosses a storage or log boundary.
+
+The constructor creates one root authority, issued by itself. An authority may
+register types and issue identities. A subject identity cannot. Type IDs use
+the same `name/N` grammar as contracts. Registration records the registrar,
+whether instances may issue further identities, and whether those instances
+are expected to outlive the process. The durable flag is stored only; this
+registry dies with the process.
+
+Registering the same type ID with the same definition succeeds again. A
+different definition raises `IdentityError` (`conflict`). `resolve` returns
+the issuance for both active and retired identities. Operations that need a
+live identity use different errors for `unknown_identity` and `retired`.
+Retire is allowed only for the issuer, and retiring an authority retires the
+identities it issued. Each identity has one issuer, that issuer must be
+active, and a cycle in the issuer chain is rejected.
+
+Core owns an identity registry the same way it owns the contract registry.
+`core.module('miax.neural')` stays a string lookup. On `add`, Core mints a
+`miax.core.module/1` authority when the module has none. A supplied identity
+must already be an active authority of that type in Core's registry. Core does
+not replace the contract registry.
+
+`NeuralEngineModule.start` binds the engine to that registry and to the
+module authority. `infer` then mints `miax.neural.request/1` (`REQUEST_TYPE`;
+instances cannot issue and are not durable) and retires it when the request
+reaches a terminal state. `InferenceSnapshot.request_id` and
+`InferenceDelta.request_id` are that `Identity`. Upstream provider request IDs
+stay provider strings. An engine used without Core keeps a private registry
+until it is started as a module; start replaces that registry when no request
+is still active.
+
+```python
+from miax.core import Core
+from miax.neural import NeuralEngine
+from miax.neural.module import NeuralEngineModule
+
+engine = NeuralEngine()
+core = Core()
+core.add(NeuralEngineModule(engine))
+```
+
 ## Composing inference and tools
 
 The framework does not provide a conversation runner, agent loop or chat server.
@@ -80,6 +127,10 @@ finally:
 
 `infer(operation)` is synchronous and requires a running asyncio event loop. It
 immediately submits exactly one execution and returns its `RequestHandle`.
+`InferenceSnapshot.request_id` and `InferenceDelta.request_id` are the
+`Identity` minted for that submission and retired at a terminal state. Logs
+and stored provenance use `str(identity)`. Provider receipt request IDs remain
+provider strings; see [Identity registry](#identity-registry).
 Waiting for a result or subscribing never starts or restarts execution. The
 operation captures its provider, model and input; text generation copies message
 and tool inputs on construction. Catalog selection is explicit preparation, not inferred from

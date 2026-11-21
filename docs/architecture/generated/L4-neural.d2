@@ -233,26 +233,31 @@ direction: down
   class: module-members
   label: "engine (module level)"
   "+NEURAL_ENGINE": "constant"
+  "+REQUEST_TYPE": "constant"
 }
 "miax.neural.engine"."DiscoveryResult": {
   shape: class
-  link: "../../../src/miax/neural/engine.py#L17"
+  link: "../../../src/miax/neural/engine.py#L19"
   "+connection_id": "str"
   "+offerings": "tuple[Offering, ...]"
   "+error": "InferenceFailure | None"
 }
 "miax.neural.engine"."NeuralEngine": {
   shape: class
-  link: "../../../src/miax/neural/engine.py#L23"
+  link: "../../../src/miax/neural/engine.py#L25"
+  "+identities": "IdentityRegistry | None"
+  "+authority": "Identity | None"
   "+connections": "dict[str, ModelConnection]"
   "+catalog": "ModelCatalog | None"
   "-_observer_buffer": " "
   "-_requests": "set[RequestHandle]"
   "-_closed": " "
-  "+__init__(connections, catalog, observer_buffer)": " "
+  "+__init__(connections, catalog, observer_buffer, identities, authority)": " "
   "+replace(connections)": "None"
   "+async discover(connection_ids)": "tuple[DiscoveryResult, ...]"
   "+async resolve(reference, operation, settings, features)": "ResolvedModel"
+  "+bind(identities, authority)": "None"
+  "-_ensure_request_type(identities, authority)": "None"
   "+infer(operation)": "RequestHandle[Output, Delta]"
   "+async aclose()": "None"
 }
@@ -266,13 +271,14 @@ direction: down
 "miax.neural.module": "miax.neural.module" {class: boundary; link: "../../../src/miax/neural/module.py"}
 "miax.neural.module"."NeuralEngineModule": {
   shape: class
-  link: "../../../src/miax/neural/module.py#L9"
+  link: "../../../src/miax/neural/module.py#L11"
   "+id": " "
   "+version": " "
   "+provides": " "
   "+engine": "NeuralEngine"
+  "+identity": "Identity | None"
   "-_close": "Callable[[], object | Awaitable[object]] | None"
-  "+__init__(engine, close)": " "
+  "+__init__(engine, identity, close)": " "
   "+async start(context)": "None"
   "+async stop()": "None"
 }
@@ -604,7 +610,7 @@ direction: down
 "miax.neural.request"."InferenceSnapshot": {
   shape: class
   link: "../../../src/miax/neural/request.py#L56"
-  "+request_id": "str"
+  "+request_id": "Identity"
   "+revision": "int"
   "+status": "RequestStatus"
   "+output": "Output"
@@ -615,7 +621,7 @@ direction: down
 "miax.neural.request"."InferenceDelta": {
   shape: class
   link: "../../../src/miax/neural/request.py#L70"
-  "+request_id": "str"
+  "+request_id": "Identity"
   "+revision": "int"
   "+delta": "Delta"
 }
@@ -632,14 +638,16 @@ direction: down
 "miax.neural.request"."RequestHandle": {
   shape: class
   link: "../../../src/miax/neural/request.py#L89"
-  "+id": " "
+  "+id": "Identity"
+  "-_identities": "IdentityRegistry"
+  "-_issuer": "Identity"
   "-_snapshot": " "
   "-_observer_buffer": " "
   "-_observers": "set[asyncio.Queue[InferenceEvent[Output, Delt..."
   "-_done": " "
   "-_cancel_requested": " "
   "-_task": " "
-  "+__init__(operation, observer_buffer)": " "
+  "+__init__(operation, observer_buffer, identity, identities, issuer)": " "
   "+snapshot (property)": "InferenceSnapshot[Output]"
   "+async result()": "Output"
   "+events()": "AsyncGenerator[InferenceEvent[Output, Delta],..."
@@ -647,6 +655,7 @@ direction: down
   "+async aclose()": "None"
   "-_publish(event)": "None"
   "-_finish(status, error)": "None"
+  "-_release_identity()": "None"
   "-_task_finished(task)": "None"
   "-async _run(operation)": "None"
 }

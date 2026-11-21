@@ -5,7 +5,8 @@ import unittest
 
 import httpx
 
-from miax.core import Core, CoreError, FunctionModule
+from miax.core import MODULE_TYPE, Core, CoreError, FunctionModule
+from miax.identity import IdentityRegistry
 from miax.neural.text.messages import Message, ToolCall, ToolSpec
 from miax.neural.providers.capabilities import ProviderReceipt
 from miax.neural.providers.ollama import OllamaProvider
@@ -58,6 +59,52 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await engine.invoke('missing', {})).is_error)
         await core.stop()
         self.assertEqual(engine.specs(), ())
+
+    async def test_module_identity_must_be_a_live_authority_in_this_registry(self):
+        identities = IdentityRegistry()
+        identities.register_type(MODULE_TYPE, authority=identities.root, can_issue=True, durable=False)
+        authority = identities.issue(MODULE_TYPE, issuer=identities.root)
+        core = Core(identities)
+        core.add(FunctionModule('plain'))
+        core.add(FunctionModule('miax.neural', identity=authority))
+        self.assertEqual(core.module('miax.neural').id, 'miax.neural')
+        self.assertIs(core.module('miax.neural').identity, authority)
+        plain = core.module('plain').identity
+        self.assertEqual(core.identities.resolve(plain).type_id, MODULE_TYPE)
+        self.assertEqual(core.identities.resolve(plain).issuer, identities.root)
+        await core.start()
+        await core.stop()
+
+        with self.assertRaises(CoreError) as foreign_core:
+            Core().add(FunctionModule('orphan', identity=authority))
+        self.assertEqual(foreign_core.exception.code, 'unknown_identity')
+        with self.assertRaises(CoreError) as named:
+            core.add(FunctionModule('named', identity='miax.neural'))
+        self.assertEqual(named.exception.code, 'invalid_module')
+
+        other = IdentityRegistry()
+        other.register_type(MODULE_TYPE, authority=other.root, can_issue=True, durable=False)
+        foreign = other.issue(MODULE_TYPE, issuer=other.root)
+        with self.assertRaises(CoreError) as unknown:
+            core.add(FunctionModule('foreign', identity=foreign))
+        self.assertEqual(unknown.exception.code, 'unknown_identity')
+
+        subjects = IdentityRegistry()
+        subjects.register_type(MODULE_TYPE, authority=subjects.root, can_issue=False, durable=False)
+        with self.assertRaises(CoreError) as not_authority:
+            Core(subjects)
+        self.assertEqual(not_authority.exception.code, 'not_an_authority')
+
+        identities.register_type('miax.neural.request/1', authority=authority, can_issue=False, durable=False)
+        request = identities.issue('miax.neural.request/1', issuer=authority)
+        with self.assertRaises(CoreError) as wrong_type:
+            core.add(FunctionModule('request', identity=request))
+        self.assertEqual(wrong_type.exception.code, 'invalid_module')
+
+        identities.retire(authority, issuer=identities.root)
+        with self.assertRaises(CoreError) as retired:
+            core.add(FunctionModule('retired', identity=authority))
+        self.assertEqual(retired.exception.code, 'retired')
 
 
 class ProviderToolTests(unittest.IsolatedAsyncioTestCase):

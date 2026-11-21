@@ -80,7 +80,7 @@ Explicitly requested unsupported or unknown tools fail before text generation.
 - Package-loaded (dynamic) modules; Core uses fixed composition only.
 - Adding or removing modules while Core runs; Core hand-over between versions.
 - MCP adapter, web search and tools beyond `get_current_time`; tool permissions.
-- Memory, context and component identity are placeholders, not APIs.
+- Memory and context are placeholders, not APIs.
 - Daemon and event infrastructure.
 - Provider connection health states; model-choice routing; image/video operations.
 - Incremental speech and live voice coordination. Complete transcription/synthesis

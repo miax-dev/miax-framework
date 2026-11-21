@@ -4,22 +4,31 @@
 direction: down
 
 "miax.core.kernel": "miax.core.kernel" {class: boundary; link: "../../../src/miax/core/kernel.py"}
+"miax.core.kernel"."(module)": {
+  shape: class
+  class: module-members
+  label: "kernel (module level)"
+  "+MODULE_TYPE": "constant"
+}
 "miax.core.kernel"."_Entry": {
   shape: class
-  link: "../../../src/miax/core/kernel.py#L17"
+  link: "../../../src/miax/core/kernel.py#L23"
   "+module": "object"
   "+state": "str"
   "+error": "str | None"
 }
 "miax.core.kernel"."Core": {
   shape: class
-  link: "../../../src/miax/core/kernel.py#L23"
+  link: "../../../src/miax/core/kernel.py#L29"
   "+registry": " "
+  "+identities": "IdentityRegistry | None"
   "-_entries": "dict[str, _Entry]"
   "-_started": "list[str]"
   "+state": " "
-  "+__init__()": " "
+  "+__init__(identities)": " "
   "+add(module)": "None"
+  "-_ensure_module_type()": "None"
+  "-_check_module_identity(identity)": "None"
   "+module(identifier)": " "
   "+order()": "list[str]"
   "+async start()": "None"
@@ -36,10 +45,11 @@ direction: down
 }
 "miax.core.module"."ModuleContext": {
   shape: class
-  link: "../../../src/miax/core/module.py#L9"
+  link: "../../../src/miax/core/module.py#L11"
   "-_registry": "ContractRegistry"
   "+module_id": "str"
-  "+__init__(registry, module_id)": " "
+  "+identities": "IdentityRegistry"
+  "+__init__(registry, module_id, identities)": " "
   "+provide(contract, implementation)": "Registration"
   "+withdraw(registration)": " "
   "+require(contract)": "object"
@@ -49,9 +59,10 @@ direction: down
 }
 "miax.core.module"."Module": {
   shape: class
-  link: "../../../src/miax/core/module.py#L38"
+  link: "../../../src/miax/core/module.py#L40"
   "+id": "str"
   "+version": "str"
+  "+identity": "Identity | None"
   "+provides": "Sequence[str]"
   "+requires": "Sequence[str]"
   "+uses": "Sequence[str]"
@@ -60,15 +71,16 @@ direction: down
 }
 "miax.core.module"."FunctionModule": {
   shape: class
-  link: "../../../src/miax/core/module.py#L69"
+  link: "../../../src/miax/core/module.py#L74"
   "+id": "str"
   "+version": "str"
+  "+identity": "Identity | None"
   "+provides": "Sequence[str]"
   "+requires": "Sequence[str]"
   "+uses": "Sequence[str]"
   "-_start": "Callable[[ModuleContext], object | Awaitable[..."
   "-_stop": "Callable[[], object | Awaitable[object]] | None"
-  "+__init__(id, version, provides, requires, uses, start, stop)": " "
+  "+__init__(id, version, identity, provides, requires, uses, start, stop)": " "
   "+async start(context)": "None"
   "+async stop()": "None"
 }

@@ -14,6 +14,7 @@ direction: right
 "miax.core"."miax.core.module": "miax.core.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/core/module.py"}
 "miax.core"."miax.core.registry": "miax.core.registry" {class: component; tooltip: "registry.py"; link: "../../../src/miax/core/registry.py"}
 "miax.identity": "miax.identity" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/identity/__init__.py"}
+"miax.identity"."miax.identity.registry": "miax.identity.registry" {class: component; tooltip: "registry.py"; link: "../../../src/miax/identity/registry.py"}
 "miax.memory": "miax.memory" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/memory/__init__.py"}
 "miax.neural": "miax.neural" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/__init__.py"}
 "miax.neural"."miax.neural.budget": "miax.neural.budget" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/budget/__init__.py"}
@@ -59,6 +60,7 @@ direction: right
 "miax.tools"."miax.tools.system": "miax.tools.system" {class: component; tooltip: "system.py"; link: "../../../src/miax/tools/system.py"}
 "miax.audio".class: boundary
 "miax.core".class: boundary
+"miax.identity".class: boundary
 "miax.neural".class: boundary
 "miax.supervisor".class: boundary
 "miax.tools".class: boundary
@@ -71,7 +73,10 @@ direction: right
 "miax.core" -> "miax.core"."miax.core.registry" {class: knows}
 "miax.core"."miax.core.kernel" -> "miax.core"."miax.core.module" {class: knows}
 "miax.core"."miax.core.kernel" -> "miax.core"."miax.core.registry" {class: knows}
+"miax.core"."miax.core.kernel" -> "miax.identity" {class: knows}
 "miax.core"."miax.core.module" -> "miax.core"."miax.core.registry" {class: knows}
+"miax.core"."miax.core.module" -> "miax.identity" {class: knows}
+"miax.identity" -> "miax.identity"."miax.identity.registry" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.catalog.catalog" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.engine" {class: knows}
 "miax.neural" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
@@ -93,12 +98,14 @@ direction: right
 "miax.neural"."miax.neural.catalog.matching" -> "miax.neural"."miax.neural.providers.contracts" {class: knows}
 "miax.neural"."miax.neural.catalog.matching" -> "miax.neural"."miax.neural.text.generation" {class: knows}
 "miax.neural"."miax.neural.catalog.matching" -> "miax.neural"."miax.neural.text.messages" {class: knows}
+"miax.neural"."miax.neural.engine" -> "miax.identity" {class: knows}
 "miax.neural"."miax.neural.engine" -> "miax.neural"."miax.neural.catalog.catalog" {class: knows}
 "miax.neural"."miax.neural.engine" -> "miax.neural"."miax.neural.errors" {class: knows}
 "miax.neural"."miax.neural.engine" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
 "miax.neural"."miax.neural.engine" -> "miax.neural"."miax.neural.providers.contracts" {class: knows}
 "miax.neural"."miax.neural.engine" -> "miax.neural"."miax.neural.request" {class: knows}
 "miax.neural"."miax.neural.module" -> "miax.core"."miax.core.module" {class: knows}
+"miax.neural"."miax.neural.module" -> "miax.identity" {class: knows}
 "miax.neural"."miax.neural.module" -> "miax.neural"."miax.neural.engine" {class: knows}
 "miax.neural"."miax.neural.operation" -> "miax.neural"."miax.neural.catalog.catalog" {class: knows}
 "miax.neural"."miax.neural.operation" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
@@ -135,6 +142,7 @@ direction: right
 "miax.neural"."miax.neural.recovery" -> "miax.neural"."miax.neural.request" {class: knows}
 "miax.neural"."miax.neural.recovery" -> "miax.neural"."miax.neural.text.generation" {class: knows}
 "miax.neural"."miax.neural.recovery" -> "miax.neural"."miax.neural.text.messages" {class: knows}
+"miax.neural"."miax.neural.request" -> "miax.identity" {class: knows}
 "miax.neural"."miax.neural.request" -> "miax.neural"."miax.neural.errors" {class: knows}
 "miax.neural"."miax.neural.request" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
 "miax.neural"."miax.neural.speech.contracts" -> "miax.audio" {class: knows}

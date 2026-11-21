@@ -2,15 +2,21 @@
 
 This first version uses fixed composition: the host adds constructed modules
 before starting Core. Package-loaded modules can later use the same contract.
+Core owns the identity registry the same way it owns the contract registry.
+It mints a module authority for every module the host does not supply.
 """
 
 from dataclasses import dataclass
 import logging
 
+from miax.identity import Identity, IdentityError, IdentityRegistry
+
 from .module import ModuleContext
 from .registry import ContractRegistry, CoreError, validate_contract
 
 log = logging.getLogger(__name__)
+
+MODULE_TYPE = 'miax.core.module/1'
 
 
 @dataclass
@@ -21,8 +27,10 @@ class _Entry:
 
 
 class Core:
-    def __init__(self):
+    def __init__(self, identities: IdentityRegistry | None = None):
         self.registry = ContractRegistry()
+        self.identities = identities if identities is not None else IdentityRegistry()
+        self._ensure_module_type()
         self._entries: dict[str, _Entry] = {}
         self._started: list[str] = []
         self.state = 'stopped'
@@ -37,7 +45,38 @@ class Core:
             raise CoreError('core_active', 'Add modules before starting Core.')
         for contract in (*module.provides, *module.requires, *getattr(module, 'uses', ())):
             validate_contract(contract)
+        identity = getattr(module, 'identity', None)
+        if identity is None:
+            module.identity = self.identities.issue(MODULE_TYPE, issuer=self.identities.root)
+        else:
+            self._check_module_identity(identity)
         self._entries[identifier] = _Entry(module)
+
+    def _ensure_module_type(self) -> None:
+        try:
+            current = self.identities.definition(MODULE_TYPE)
+        except IdentityError as error:
+            if error.code != 'unknown_type':
+                raise
+            self.identities.register_type(MODULE_TYPE, authority=self.identities.root, can_issue=True, durable=False)
+            return
+        if not current.can_issue or current.durable:
+            raise CoreError('not_an_authority', 'miax.core.module/1 instances must be able to issue identities.')
+
+    def _check_module_identity(self, identity) -> None:
+        """A supplied identity must be a live module authority in this registry."""
+        if not isinstance(identity, Identity):
+            raise CoreError('invalid_module', 'A module identity must be an active miax.core.module/1 authority.')
+        try:
+            record = self.identities.resolve(identity)
+            if record.type_id != MODULE_TYPE:
+                raise CoreError('invalid_module', 'A module identity must be an active miax.core.module/1 authority.')
+            if record.state != 'active':
+                raise CoreError('retired', 'A module identity must be an active miax.core.module/1 authority.')
+            if not self.identities.definition(MODULE_TYPE).can_issue:
+                raise CoreError('not_an_authority', 'A module identity must be an active miax.core.module/1 authority.')
+        except IdentityError as error:
+            raise CoreError(error.code, str(error)) from error
 
     def module(self, identifier: str):
         return self._entries[identifier].module
@@ -84,7 +123,7 @@ class Core:
                 for contract in module.requires:
                     if not self.registry.registrations(contract):
                         raise CoreError('missing_dependency', f'No active provider for {contract}.')
-                await module.start(ModuleContext(self.registry, identifier))
+                await module.start(ModuleContext(self.registry, identifier, self.identities))
                 registered = {item.contract for item in self.registry.owned(identifier)[0]}
                 missing = [contract for contract in module.provides if contract not in registered]
                 if missing:
