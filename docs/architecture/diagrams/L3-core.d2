@@ -44,7 +44,7 @@ core: "miax.core" {
 
 identities: "Identity registry\nmiax.identity.IdentityRegistry" {
   class: component
-  tooltip: "Process-local opaque Identity values. Root registers name/N types and issues identities. Subjects cannot issue. Retire is issuer-only and cascades. The durable flag is stored only. Not product or user identity."
+  tooltip: "Opaque Identity values. Root registers name/N types and issues identities. Subjects cannot issue. issued_by lists children. Relations do not change the issuer. Retire is issuer-only and cascades. A path saves issuance; durable types require it. Not product or user identity."
   link: ../../../src/miax/identity/registry.py
 }
 

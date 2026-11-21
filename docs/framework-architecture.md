@@ -137,15 +137,18 @@ consumer code.
   every module that does not bring one. A supplied identity must be an active
   authority of that type in Core's registry. The host-chosen module name
   remains the composition key. Core does not replace the contract registry.
-- **Identity registry** (`miax.identity`) mints process-local opaque identities
-  for an accountable authority. Types use the `name/N` grammar and record the
-  registrar, whether instances may issue further identities, and a durable flag
-  that is stored but not persisted. The constructor creates one root authority,
-  issued by itself. Subjects cannot register types or issue identities. Resolve
-  reports both active and retired identities. Retire is limited to the issuer
-  and cascades to identities that issuer minted. This is component identity
-  for modules, requests, and later daemons or subscribers. It is not product
-  or user identity, and it is not a durable store.
+- **Identity registry** (`miax.identity`) mints opaque identities for an
+  accountable authority. Types use the `name/N` grammar and record the
+  registrar, whether instances may issue further identities, and whether
+  instances must outlive the process. A path saves the root, types, issuances,
+  and named relations; without one, durable types can be registered but not
+  issued. The constructor creates one root authority, or reopens the saved one.
+  Subjects cannot register types or issue identities. `issued_by` lists what an
+  authority issued. `relate` records a link and does not change the issuer.
+  Resolve reports both active and retired identities. Retire is limited to the
+  issuer and cascades to identities that issuer minted. This is component
+  identity for modules, requests, catalog rows, spending grants, and later
+  daemons or subscribers. It is not product or user identity.
 - **Neural Engine** (`miax.neural`, `miax.neural/1`) owns model connections and
   active inference requests. `infer(operation)` submits immediately and returns
   a handle for results, independent snapshot-then-live observation and explicit
@@ -159,6 +162,8 @@ consumer code.
   and provider evidence receipts are implemented, with unknown accounting and
   unconfirmed settings represented honestly. The host can supply a persistent
   SQLite catalog of families/models/variants/offerings with editable IDs/aliases.
+  Generated catalog row ids and spending grant ids are identities when the host
+  passes a saved registry; the catalog identity column remains weight evidence.
   Explicit discovery and preflight resolution preserve exact model/variant and
   constraints; an ordered provider list permits only selection-time provider
   choice. There is no generic strict mode, model substitution or automatic
@@ -220,5 +225,5 @@ There is no preassembled assistant, conversation runner, automatic tool loop,
 chat HTTP app, or assistant database. The application assembles the building
 blocks and owns those choices. `miax.memory` and `miax.context` are placeholders;
 whether they become one capability is open. Component identity is the
-process-local registry in `miax.identity`, not product or user identity.
-Issuance is not durable.
+registry in `miax.identity`, not product or user identity. Pass a path when
+issuance must survive the process.

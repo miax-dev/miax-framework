@@ -44,11 +44,11 @@ are not instructions to implement them.
   interaction policies. Recovery and spending controls are explicit opt-ins.
 - Speech providers and audio processing are reusable without application wiring.
   The host owns resources, device access, playback and live coordination.
-- `miax.identity` issues process-local component identities to an accountable
-  authority. Core owns that registry and mints a module authority on add.
+- `miax.identity` issues component identities to an accountable authority.
+  Core owns that registry and mints a module authority on add. A path saves
+  types, issuances, and named links; durable types can be issued only there.
   Those identifiers name modules, requests, and later daemons or subscribers,
-  not product or user identity. The durable flag is recorded and issuance is
-  not persisted.
+  not product or user identity. Catalog weight evidence stays a separate fact.
 - Memory and context are placeholders, not APIs. They may become one capability.
 - `supervisor/` is the optional Rust workspace. Its `service/` crate supplies
   the Supervisor library and default binary; runtime control, package activation

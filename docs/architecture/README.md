@@ -64,6 +64,7 @@ Each diagram has its own legend.
   [supervised runtime](rendered/state-supervised-runtime.svg)
 - [Neural catalog (SQLite)](rendered/data-neural-catalog.svg)
 - [Scoped spending ledger (SQLite)](rendered/data-spending-ledger.svg)
+- [Identity registry (SQLite when a path is given)](rendered/data-identity-registry.svg)
 - [Exact Neural selection](rendered/flow-neural-selection.svg)
 
 Model matching proposals and their caller-approved, reversible model-only
