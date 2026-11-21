@@ -1,1 +1,1 @@
-"""Conversational continuity and relevance; independent of chat recordings."""
+"""Reserved for future context design; its relationship to memory is open."""

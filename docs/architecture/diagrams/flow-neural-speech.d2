@@ -3,19 +3,19 @@
 direction: right
 title: "Flow: independent speech inference" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 host: "Host composition\nexplicit workers, model IDs and voice profiles" {class: external}
-audio: "Audio subsystem / interface\nprepare PCM; capture and playback stay separate" {class: external; link: ./L4-miax.svg}
-capture: "SpeechTranscription / SpeechSynthesis\ncapture PreparedAudio or text + settings" {class: component; link: ../../../src/miax/neural/speech.py}
+audio: "Audio subsystem / interface\nprepare PCM; capture and playback stay separate" {class: external; link: ./L4-audio.svg}
+capture: "SpeechTranscription / SpeechSynthesis\ncapture PreparedAudio or text + settings" {class: component; link: ../../../src/miax/neural/speech/operations.py}
 handle: "Ordinary RequestHandle\nexact selection, result, observation, cancel" {class: component; link: ./state-inference-request.svg}
-provider: "LocalTranscriptionProvider / LocalSynthesisProvider\nmetadata-only availability; fixed settings" {class: component; link: ../../../src/miax/providers/speech.py}
-backend: "Independent Transcriber / Synthesizer\nWhisper warm worker / Piper per-utterance process" {class: component; link: ./L4-speech.svg}
+provider: "WhisperCppProvider / PiperProvider\nmetadata-only availability; fixed settings" {class: component; link: ../../../src/miax/neural/speech/contracts.py}
+backend: "Whisper warm worker / Piper per-utterance process" {class: component; link: ./L4-neural.svg}
 result: "One immutable final Transcript / AudioClip\nsafe failure if missing, duplicate or malformed" {class: component}
-receipt: "Fixed setting evidence + reported model when available\nundisclosed identity/accounting stays unknown" {class: component}
+receipt: "Fixed setting evidence\nundisclosed identity/accounting stays unknown" {class: component}
 host -> provider: "configured resource mappings; no auto-install" {class: calls}
 audio -> capture: "prepared mono PCM16 (transcription)" {class: calls}
 host -> capture: "text (synthesis); connection/model or ResolvedModel" {class: calls}
 capture -> handle: "one submission" {class: calls}
 handle -> provider: "operation/capability/settings preflight" {class: calls}
-provider -> backend: "transcribe(audio, language) / synthesize(text, profile)" {class: calls}
+provider -> backend: "run configured local process" {class: calls}
 backend -> result: "complete native result; not artificial chunks" {class: calls}
 result -> handle: "validate and accumulate final value" {class: calls}
 provider -> receipt {class: calls}

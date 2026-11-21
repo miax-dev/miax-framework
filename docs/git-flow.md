@@ -70,7 +70,9 @@ include the fix in that release branch so release completion brings it back into
 ## Coordinating Roscoe and the framework
 
 Both repositories follow this workflow independently. Roscoe has one direct
-framework submodule; there is no additional Git nesting.
+framework submodule; there is no additional Git nesting. Framework development
+does not automatically include consumer adoption or validation. Apply the
+coordination steps below only when consumer integration is explicitly in scope.
 
 1. For framework changes, fetch its remote and create a framework feature branch
    from its `origin/develop`; a freshly cloned submodule is normally detached.

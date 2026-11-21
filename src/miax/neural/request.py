@@ -11,8 +11,8 @@ import logging
 from typing import Literal, Protocol
 from uuid import uuid4
 
-from ..providers.errors import ProviderError
-from ..providers.inference import InferenceReceipt
+from miax.neural.errors import ProviderError
+from miax.neural.providers.capabilities import InferenceReceipt
 
 log = logging.getLogger(__name__)
 

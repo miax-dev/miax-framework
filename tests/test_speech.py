@@ -12,8 +12,8 @@ from unittest.mock import patch
 import wave
 
 from miax.audio import AudioClip, AudioError, FFmpegAudioProcessor, PreparedAudio
-from miax.speech.whisper_cpp import WhisperCppTranscriber
-from miax.speech.transcription import TranscriptionError
+from miax.neural.speech.local.whisper_cpp import WhisperCppProvider
+from miax.neural.errors import ProviderError
 
 
 def wav(seconds=1, channels=2, rate=8000):
@@ -67,7 +67,7 @@ class AudioProcessTests(unittest.IsolatedAsyncioTestCase):
                 process = await spawn(executable, "-c", script, **kwargs)
                 return process
 
-            with patch("miax.audio.asyncio.create_subprocess_exec", side_effect=start_controlled):
+            with patch("miax.audio.ffmpeg.asyncio.create_subprocess_exec", side_effect=start_controlled):
                 task = asyncio.create_task(FFmpegAudioProcessor(sys._base_executable).prepare(AudioClip(wav(), "audio/wav")))
                 try:
                     async with asyncio.timeout(5):
@@ -95,18 +95,18 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
             async def start_stub(executable, *args, **kwargs):
                 return await spawn(executable, str(stub), *args, **kwargs)
 
-            self.enterContext(patch("miax.speech.whisper_cpp.asyncio.create_subprocess_exec", side_effect=start_stub))
+            self.enterContext(patch("miax.neural.speech.local.whisper_cpp.asyncio.create_subprocess_exec", side_effect=start_stub))
 
     async def test_segmented_output_warm_worker_binary_upload_and_cleanup(self):
-        worker = WhisperCppTranscriber(self.executable, self.model)
+        worker = WhisperCppProvider(self.executable, self.model)
         try:
-            first = await worker.transcribe(PreparedAudio(b"\x01\x00" * 1600), language="en")
+            first = await worker.transcribe_clip(PreparedAudio(b"\x01\x00" * 1600), language="en")
             process = worker._process
             pid = process.pid
             self.assertEqual(first.text, "A reusable speech module.")
             receipt = Path(worker._directory.name) / "request.bin"
             self.assertIn(b"RIFF", receipt.read_bytes())
-            await worker.transcribe(PreparedAudio(b"\x02\x00" * 1600), language="en")
+            await worker.transcribe_clip(PreparedAudio(b"\x02\x00" * 1600), language="en")
             self.assertEqual(worker._process.pid, pid)
             private = Path(worker._directory.name)
         finally:
@@ -117,8 +117,8 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancel_kills_inference_and_next_explicit_request_restarts(self):
         hanging = self.model.with_name("hang.bin")
         hanging.write_bytes(b"controlled hanging fixture")
-        worker = WhisperCppTranscriber(self.executable, hanging)
-        task = asyncio.create_task(worker.transcribe(PreparedAudio(b"\x01\x00" * 1600), language="en"))
+        worker = WhisperCppProvider(self.executable, hanging)
+        task = asyncio.create_task(worker.transcribe_clip(PreparedAudio(b"\x01\x00" * 1600), language="en"))
         async with asyncio.timeout(5):
             while not worker._directory or not (Path(worker._directory.name) / "request.bin").exists():
                 await asyncio.sleep(.01)
@@ -132,14 +132,14 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(process.returncode)
         worker.model = self.model
         try:
-            self.assertTrue((await worker.transcribe(PreparedAudio(b"\x01\x00" * 1600), language="en")).text)
+            self.assertTrue((await worker.transcribe_clip(PreparedAudio(b"\x01\x00" * 1600), language="en")).text)
             self.assertNotEqual(pid, worker._process.pid)
         finally:
             await worker.close()
 
     async def test_missing_runtime_and_language_fail_without_substitution(self):
-        worker = WhisperCppTranscriber(Path(self.directory.name) / "missing", self.model)
-        with self.assertRaises(TranscriptionError):
-            await worker.transcribe(PreparedAudio(b"\x00\x00"), language="en")
-        with self.assertRaises(TranscriptionError):
-            await worker.transcribe(PreparedAudio(b"\x00\x00"), language="hi")
+        worker = WhisperCppProvider(Path(self.directory.name) / "missing", self.model)
+        with self.assertRaises(ProviderError):
+            await worker.transcribe_clip(PreparedAudio(b"\x00\x00"), language="en")
+        with self.assertRaises(ProviderError):
+            await worker.transcribe_clip(PreparedAudio(b"\x00\x00"), language="hi")

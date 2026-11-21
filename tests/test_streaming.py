@@ -5,12 +5,11 @@ import unittest
 
 import httpx
 
-from miax.providers.openai_compatible import OpenAICompatibleProvider
-from miax.conversation import ConversationRunner
-from miax.messages import Message
-from miax.providers.base import ModelConnection
-from miax.providers.errors import ProviderError
-from miax.providers.ollama import OllamaProvider
+from miax.neural.providers.openai_compatible import OpenAICompatibleProvider
+from miax.neural.text.messages import Message
+from miax.neural.providers.capabilities import ProviderReceipt
+from miax.neural.errors import ProviderError
+from miax.neural.providers.ollama import OllamaProvider
 
 
 class WireStream(httpx.AsyncByteStream):
@@ -44,6 +43,8 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, json={"models": [{"name": "test", "size": 1}]})
             if request.url.path == "/api/show":
                 return httpx.Response(200, json={"capabilities": ["completion"]})
+            if request.url.path == "/v1/models":
+                return httpx.Response(200, json={"data": [{"id": "test"}]})
             return httpx.Response(status, stream=wire)
         client = httpx.AsyncClient(base_url="http://fixture", transport=httpx.MockTransport(handle))
         provider = OllamaProvider(client) if kind == "ollama" else OpenAICompatibleProvider(client, "http://fixture/v1", ("test",), "synthetic-secret")
@@ -56,9 +57,13 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
                 wire = WireStream([ollama("First") if kind == "ollama" else sse("First"), b"unused"], gate)
                 client, provider = self.provider(kind, wire, requests)
                 async with client:
-                    assistant = ConversationRunner({"local": ModelConnection("local", "Fixture", kind, provider)}, "Instructions")
-                    async with aclosing(assistant.stream_reply([Message("user", "Hello")], connection_id="local", model="test")) as stream:
-                        self.assertEqual(await anext(stream), "First")
+                    async with aclosing(provider.generate(
+                        [Message("system", "Instructions"), Message("user", "Hello")], model="test", settings={},
+                    )) as stream:
+                        first = await anext(stream)
+                        while isinstance(first, ProviderReceipt):
+                            first = await anext(stream)
+                        self.assertEqual(first, "First")
                         self.assertFalse(wire.closed)
                         body = json.loads(requests[-1].content)
                         self.assertTrue(body["stream"])
@@ -79,7 +84,7 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             wire = WireStream([bytes([byte]) for chunk in chunks for byte in chunk])
             client, provider = self.provider(kind, wire, [])
             async with client:
-                result = [part async for part in provider.stream([], model="test")]
+                result = [part async for part in provider.generate([], model="test", settings={}) if isinstance(part, str)]
             self.assertEqual("".join(result), "Héllo")
             self.assertTrue(wire.closed)
 
@@ -93,7 +98,7 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(kind=kind, chunks=chunks):
                 wire = WireStream(chunks)
                 client, provider = self.provider(kind, wire, [])
-                async with client, aclosing(provider.stream([], model="test")) as stream:
+                async with client, aclosing(provider.generate([], model="test", settings={})) as stream:
                     with self.assertRaises(ProviderError) as error:
                         async for _ in stream:
                             pass
@@ -107,50 +112,18 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
                 client, provider = self.provider(kind, wire, requests, status)
                 async with client:
                     with self.assertRaises(ProviderError) as error:
-                        async for _ in provider.stream([], model="test"):
+                        async for _ in provider.generate([], model="test", settings={}):
                             pass
                 self.assertNotIn("synthetic-secret", str(error.exception))
                 self.assertEqual(len(requests), 3 if kind == "ollama" else 1)
                 self.assertTrue(wire.closed)
 
-    async def test_stream_preserves_model_guards_and_missing_connection(self):
+    async def test_stream_preserves_model_guards(self):
         for kind in ["ollama", "api"]:
             requests = []
             client, provider = self.provider(kind, WireStream([]), requests)
             async with client:
                 with self.assertRaises(ProviderError):
-                    async for _ in provider.stream([], model="remote:cloud"):
+                    async for _ in provider.generate([], model="remote:cloud", settings={}):
                         pass
                 self.assertEqual(requests, [])
-        with self.assertRaises(ProviderError):
-            async for _ in ConversationRunner({}, "Instructions").stream_reply([], connection_id="missing", model="test"):
-                pass
-
-    async def test_closing_assistant_iterator_closes_provider(self):
-        closed = asyncio.Event()
-        class Provider:
-            async def stream(self, messages, *, model):
-                try:
-                    yield "First"
-                    await asyncio.Event().wait()
-                finally:
-                    closed.set()
-        assistant = ConversationRunner({"local": ModelConnection("local", "Local", "test", Provider())}, "Instructions")
-        stream = assistant.stream_reply([], connection_id="local", model="test")
-        self.assertEqual(await anext(stream), "First")
-        await stream.aclose()
-        self.assertTrue(closed.is_set())
-
-    async def test_selection_is_captured_before_task_scheduling_and_empty_text_fails(self):
-        class Provider:
-            async def stream(self, messages, *, model):
-                yield model
-        assistant = ConversationRunner({"local": ModelConnection("local", "Local", "test", Provider())}, "Instructions")
-        stream = assistant.stream_reply([], connection_id="local", model="original")
-        assistant.connections = {}
-        self.assertEqual([part async for part in stream], ["original"])
-        assistant.connections = {"local": ModelConnection("local", "Local", "test", Provider())}
-        with self.assertRaises(ProviderError) as error:
-            async for _ in assistant.stream_reply([], connection_id="local", model=" "):
-                pass
-        self.assertEqual(error.exception.code, "empty_response")

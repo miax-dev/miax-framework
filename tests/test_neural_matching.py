@@ -8,12 +8,14 @@ import tempfile
 import unittest
 
 from miax.neural import (
-    Capabilities, CatalogEntry, MatchAssessment, MatchEvidence, ModelCatalog,
-    ModelMatcher, ModelReference, NeuralEngine, Offering, ProviderModel, ResolutionError,
+    Capabilities, CatalogEntry, ModelCatalog, ModelReference, NeuralEngine,
+    Offering, ProviderModel, ResolutionError,
 )
-from miax.providers.base import ModelConnection
-from miax.providers.errors import ProviderError
-from miax.providers.inference import ProviderReceipt
+from miax.neural.catalog.matching import ModelMatcher
+from miax.neural.catalog.match_records import MatchAssessment, MatchEvidence
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.errors import ProviderError
+from miax.neural.providers.capabilities import ProviderReceipt
 
 
 CAPABILITIES = Capabilities({'text.generate': 'supported'})
@@ -169,9 +171,15 @@ class MatcherInferenceTests(unittest.IsolatedAsyncioTestCase):
         calls = []
 
         class Provider:
-            async def complete(self, messages, **kwargs):
+            async def discover(self):
+                return ()
+
+            async def capabilities(self, model):
+                return CAPABILITIES
+
+            async def generate(self, messages, **kwargs):
                 calls.append(kwargs['model'])
-                return self.response
+                yield self.response
 
         provider = Provider()
         for response in (
@@ -192,12 +200,19 @@ class MatcherInferenceTests(unittest.IsolatedAsyncioTestCase):
         started, closed = asyncio.Event(), asyncio.Event()
 
         class Provider:
-            async def complete(self, messages, **kwargs):
+            async def discover(self):
+                return ()
+
+            async def capabilities(self, model):
+                return CAPABILITIES
+
+            async def generate(self, messages, **kwargs):
                 started.set()
                 try:
                     await asyncio.Event().wait()
                 finally:
                     closed.set()
+                yield ''
 
         task = asyncio.create_task(self.matcher(Provider()).propose(self.catalog, 'a', 'b'))
         await started.wait()
@@ -210,9 +225,15 @@ class MatcherInferenceTests(unittest.IsolatedAsyncioTestCase):
         catalog = self.catalog
 
         class ChangedProvider:
-            async def complete(self, messages, **kwargs):
+            async def discover(self):
+                return ()
+
+            async def capabilities(self, model):
+                return CAPABILITIES
+
+            async def generate(self, messages, **kwargs):
                 catalog.put(replace(catalog.get('a'), name='Changed during inference'))
-                return '{"verdict":"same","reason":"Publisher confirms revision.","evidence":[0]}'
+                yield '{"verdict":"same","reason":"Publisher confirms revision.","evidence":[0]}'
 
         with self.assertRaises(ProviderError) as caught:
             await self.matcher(ChangedProvider()).propose(self.catalog, 'a', 'b', evidence=(EVIDENCE,))

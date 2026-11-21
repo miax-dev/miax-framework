@@ -17,7 +17,7 @@ miax: "MIAX framework" {
   class: boundary
   runtime: "Runtime library\nPython package miax" {
     class: component
-    tooltip: "Implemented. Kernel (MIAX Core), Neural Engine, Tool Engine, agents, assistant state, speech and provider adapters. Click to see its components."
+    tooltip: "Implemented. Kernel (MIAX Core), Neural Engine, Tool Engine, speech and provider adapters. Click to see its components."
     link: ./L2-miax-runtime.svg
   }
   contracts: "Contracts\nversioned IDs, supervisor protocol" {
@@ -45,7 +45,7 @@ miax: "MIAX framework" {
 
   supervisor <-> packages: "installs and updates components" {class: owns}
   clients -> supervisor: "control socket\n(status, start, stop, update …)" {class: contract-use}
-  runtime -> contracts: "modules connect only\nthrough contracts" {class: contract-use}
+  runtime -> contracts: "module registration\nuses contracts" {class: contract-use}
   dynamic -> runtime: "would load modules into Core" {class: planned-edge}
 }
 
@@ -53,6 +53,6 @@ app -> miax.runtime: "composes modules\nand starts Core" {class: calls}
 app -> miax.clients: "manager UI and CLI\nuse a client" {class: calls}
 os -> miax.supervisor: "starts (via launcher)" {class: calls}
 miax.supervisor -> app: "runs and restarts the\napplication's runtime process" {class: calls}
-miax.runtime -> models: "HTTP chat and tool calls" {class: calls}
+miax.runtime -> models: "HTTP inference" {class: calls}
 miax.runtime -> speech: "child processes" {class: calls}
 miax.packages -> catalog: "reads, verifies signatures" {class: calls}

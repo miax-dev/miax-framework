@@ -3,13 +3,6 @@
 ...@../diagrams/_legend-code
 direction: down
 
-"miax.tools.builtin": "miax.tools.builtin" {class: boundary; link: "../../../src/miax/tools/builtin.py"}
-"miax.tools.builtin"."(module)": {
-  shape: class
-  class: module-members
-  label: "builtin (module level)"
-  "+system_tools()": "NativeTools"
-}
 "miax.tools.engine": "miax.tools.engine" {class: boundary; link: "../../../src/miax/tools/engine.py"}
 "miax.tools.engine"."(module)": {
   shape: class
@@ -22,42 +15,49 @@ direction: down
   "-_missing(spec, arguments)": "list[str]"
   "-_text(value)": "str"
 }
+"miax.tools.engine"."ToolDefinition": {
+  shape: class
+  link: "../../../src/miax/tools/engine.py#L25"
+  "+name": "str"
+  "+description": "str"
+  "+parameters": "Mapping[str, Any]"
+}
 "miax.tools.engine"."ToolResult": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L27"
+  link: "../../../src/miax/tools/engine.py#L34"
   "+content": "str"
   "+is_error": "bool"
 }
 "miax.tools.engine"."ToolProvider": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L32"
+  link: "../../../src/miax/tools/engine.py#L39"
   "+id": "str"
-  "+tools()": "Sequence[ToolSpec]"
+  "+tools()": "Sequence[ToolDefinition]"
   "+async invoke(name, arguments)": "ToolResult | str | Any"
 }
 "miax.tools.engine"."NativeTools": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L41"
+  link: "../../../src/miax/tools/engine.py#L48"
   "+id": "str"
-  "-_tools": "dict[str, tuple[ToolSpec, Callable[..., Any |..."
+  "-_tools": "dict[str, tuple[ToolDefinition, Callable[...,..."
   "+__init__(id)": " "
-  "+add(spec, function)": " "
+  "+add(definition, function)": " "
   "+tool(name, description, parameters)": " "
-  "+tools()": "Sequence[ToolSpec]"
+  "+tools()": "Sequence[ToolDefinition]"
   "+async invoke(name, arguments)": " "
 }
 "miax.tools.engine"."ToolEngine": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L82"
+  link: "../../../src/miax/tools/engine.py#L91"
   "+timeout": "float"
   "-_providers": "list[ToolProvider]"
   "+__init__(timeout)": " "
   "+add_provider(provider)": " "
   "+remove_provider(provider)": " "
   "+providers (property)": "tuple[ToolProvider, ...]"
-  "-_catalog()": "dict[str, tuple[ToolSpec, ToolProvider]]"
-  "+specs()": "tuple[ToolSpec, ...]"
-  "+async invoke(call)": "ToolResult"
+  "-_catalog()": "dict[str, tuple[ToolDefinition, ToolProvider]]"
+  "+specs()": "tuple[ToolDefinition, ...]"
+  "+async invoke(name, arguments)": "ToolResult"
 }
 "miax.tools.module": "miax.tools.module" {class: boundary; link: "../../../src/miax/tools/module.py"}
 "miax.tools.module"."ToolEngineModule": {
@@ -81,10 +81,18 @@ direction: down
   "+__init__(provider, id, version)": " "
   "+async start(context)": "None"
 }
+"miax.tools.system": "miax.tools.system" {class: boundary; link: "../../../src/miax/tools/system.py"}
+"miax.tools.system"."(module)": {
+  shape: class
+  class: module-members
+  label: "system (module level)"
+  "+system_tools()": "NativeTools"
+}
 
 "miax.tools.module"."ToolEngineModule" -> external."Module" {class: inherits}
 "miax.tools.engine"."ToolProvider" -> external."Protocol" {class: inherits}
 "miax.tools.module"."ToolProviderModule" -> external."Module" {class: inherits}
+"miax.tools.engine"."NativeTools" <-> "miax.tools.engine"."ToolDefinition": "_tools" {class: has}
 "miax.tools.engine"."ToolEngine" <-> "miax.tools.engine"."ToolProvider": "_providers" {class: has}
 "miax.tools.module"."ToolEngineModule" <-> "miax.tools.engine"."ToolEngine": "engine" {class: has}
 "miax.tools.module"."ToolProviderModule" <-> "miax.tools.engine"."ToolProvider": "provider" {class: has}

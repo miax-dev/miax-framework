@@ -4,60 +4,14 @@
 direction: right
 
 "miax": "miax" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/__init__.py"}
-"miax.agents": "miax.agents" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/agents/__init__.py"}
-"miax.assistant": "miax.assistant" {class: component; tooltip: "assistant.py"; link: "../../../src/miax/assistant.py"}
-"miax.audio": "miax.audio" {class: component; tooltip: "audio.py"; link: "../../../src/miax/audio.py"}
+"miax.audio": "miax.audio" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/audio/__init__.py"}
 "miax.context": "miax.context" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/context/__init__.py"}
-"miax.conversation": "miax.conversation" {class: component; tooltip: "conversation.py"; link: "../../../src/miax/conversation.py"}
 "miax.core": "miax.core" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/core/__init__.py"}
-"miax.http_api": "miax.http_api" {class: component; tooltip: "http_api.py"; link: "../../../src/miax/http_api.py"}
-"miax.http_status": "miax.http_status" {class: component; tooltip: "http_status.py"; link: "../../../src/miax/http_status.py"}
-"miax.memory": "miax.memory" {class: component; tooltip: "memory.py"; link: "../../../src/miax/memory.py"}
-"miax.messages": "miax.messages" {class: component; tooltip: "messages.py"; link: "../../../src/miax/messages.py"}
-"miax.models": "miax.models" {class: component; tooltip: "models.py"; link: "../../../src/miax/models.py"}
+"miax.identity": "miax.identity" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/identity/__init__.py"}
+"miax.memory": "miax.memory" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/memory/__init__.py"}
 "miax.neural": "miax.neural" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/__init__.py"}
-"miax.providers": "miax.providers" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/providers/__init__.py"}
-"miax.recording": "miax.recording" {class: component; tooltip: "recording.py"; link: "../../../src/miax/recording.py"}
-"miax.speech": "miax.speech" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/speech/__init__.py"}
-"miax.state": "miax.state" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/state/__init__.py"}
-"miax.supervisor": "miax.supervisor" {class: component; tooltip: "supervisor.py"; link: "../../../src/miax/supervisor.py"}
+"miax.supervisor": "miax.supervisor" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/supervisor/__init__.py"}
 "miax.tools": "miax.tools" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/tools/__init__.py"}
-"miax.agents" -> "miax.messages" {class: knows}
-"miax.agents" -> "miax.neural" {class: knows}
-"miax.agents" -> "miax.providers" {class: knows}
-"miax.agents" -> "miax.tools" {class: knows}
-"miax.assistant" -> "miax.agents" {class: knows}
-"miax.assistant" -> "miax.context" {class: knows}
-"miax.assistant" -> "miax.conversation" {class: knows}
-"miax.assistant" -> "miax.memory" {class: knows}
-"miax.assistant" -> "miax.messages" {class: knows}
-"miax.assistant" -> "miax.neural" {class: knows}
-"miax.assistant" -> "miax.providers" {class: knows}
-"miax.assistant" -> "miax.recording" {class: knows}
-"miax.assistant" -> "miax.state" {class: knows}
-"miax.assistant" -> "miax.tools" {class: knows}
-"miax.context" -> "miax.memory" {class: knows}
-"miax.context" -> "miax.messages" {class: knows}
-"miax.context" -> "miax.state" {class: knows}
-"miax.conversation" -> "miax.messages" {class: knows}
-"miax.conversation" -> "miax.providers" {class: knows}
-"miax.http_api" -> "miax.conversation" {class: knows}
-"miax.http_api" -> "miax.http_status" {class: knows}
-"miax.http_api" -> "miax.messages" {class: knows}
-"miax.http_api" -> "miax.providers" {class: knows}
-"miax.http_status" -> "miax.providers" {class: knows}
-"miax.memory" -> "miax.context" {class: knows}
-"miax.memory" -> "miax.state" {class: knows}
 "miax.neural" -> "miax.audio" {class: knows}
 "miax.neural" -> "miax.core" {class: knows}
-"miax.neural" -> "miax.messages" {class: knows}
-"miax.neural" -> "miax.providers" {class: knows}
-"miax.neural" -> "miax.speech" {class: knows}
-"miax.providers" -> "miax.audio" {class: knows}
-"miax.providers" -> "miax.messages" {class: knows}
-"miax.providers" -> "miax.models" {class: knows}
-"miax.providers" -> "miax.speech" {class: knows}
-"miax.recording" -> "miax.state" {class: knows}
-"miax.speech" -> "miax.audio" {class: knows}
 "miax.tools" -> "miax.core" {class: knows}
-"miax.tools" -> "miax.messages" {class: knows}
