@@ -10,7 +10,7 @@ core: "miax.core" {
   class: boundary
   kernel: "Core\nkernel.Core" {
     class: component
-    tooltip: "state: stopped, starting, ready, stopping. add() only while stopped. order() puts providers before consumers (requires and uses), keeps insertion order for ties, rejects missing dependencies and cycles."
+    tooltip: "state: stopped, starting, ready, stopping. add() only while stopped and mints a module authority when the module has none. order() puts providers before consumers (requires and uses), keeps insertion order for ties, rejects missing dependencies and cycles."
     link: ../../../src/miax/core/kernel.py
   }
   entry: "Module entry\n_Entry (one per module)" {class: component; tooltip: "module, state (inactive, starting, active, stopping, stopped, failed) and last error. See state-module."; link: ./state-module.svg}
@@ -24,10 +24,10 @@ core: "miax.core" {
   subscription: "Subscription\ncontract, owner, added, removed" {class: component}
   context: "Module context\nmodule.ModuleContext" {
     class: component
-    tooltip: "Created per module start. Registry access bound to that module's ID: provide, withdraw, require, optional, providers, subscribe."
+    tooltip: "Created per module start. Contract access is bound to that module's ID. identities is Core's identity registry, used by the module to bind its engine."
     link: ../../../src/miax/core/module.py
   }
-  module: "Module protocol\nid, version, provides, requires, uses,\nstart(context), stop()" {class: contract; link: ../../../src/miax/core/module.py}
+  module: "Module protocol\nid, version, identity,\nprovides, requires, uses,\nstart(context), stop()" {class: contract; link: ../../../src/miax/core/module.py}
   function: "Function module\nFunctionModule" {class: component; tooltip: "Adapts plain start/stop functions to the module protocol."}
 
   kernel <-> entry: "tracks state" {class: owns}
@@ -42,12 +42,20 @@ core: "miax.core" {
   function -> module: "implements" {class: contract-use}
 }
 
+identities: "Identity registry\nmiax.identity.IdentityRegistry" {
+  class: component
+  tooltip: "Process-local opaque Identity values. Root registers name/N types and issues identities. Subjects cannot issue. Retire is issuer-only and cascades. The durable flag is stored only. Not product or user identity."
+  link: ../../../src/miax/identity/registry.py
+}
+
 modules: "Any module\n(engine wrappers, application modules)" {class: external}
 dynamic: "Package loader\n(dynamic composition)" {class: planned}
 hot: "Add or remove modules\nwhile Core runs" {class: planned; tooltip: "Registry already notifies subscribers; Core rejects add() unless stopped."}
 handover: "Core hand-over\nbetween versions" {class: planned}
 
 host -> core.kernel: "add(), start(), stop(), status()" {class: calls}
+core.kernel <-> identities: "owns; mints a module authority on add" {class: owns}
+core.context -> identities: "module binds its engine at start" {class: calls}
 core.kernel -> modules: "start(context), stop()" {class: calls}
 modules -> core.context: "provide(), require(), subscribe() …" {class: calls}
 core.registry -> modules: "added / removed callbacks\n(replayed on subscribe)" {class: calls}

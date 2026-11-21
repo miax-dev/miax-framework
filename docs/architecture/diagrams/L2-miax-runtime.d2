@@ -19,6 +19,11 @@ registration: "Kernel and registration" {
     tooltip: "Implemented. Contract ID to implementations; subscriptions replay earlier providers."
     link: ./L3-core.svg
   }
+  identities: "Identity registry\nIdentityRegistry" {
+    class: component
+    tooltip: "Implemented. Opaque process-local identities issued to an authority. Types use name/N. The durable flag is stored only. Not product or user identity."
+    link: ./L3-core.svg
+  }
   modules: "Module wrappers" {
     class: boundary
     nem: "Neural Engine module\nNeuralEngineModule" {class: component; link: ../../../src/miax/neural/module.py}
@@ -32,6 +37,7 @@ registration: "Kernel and registration" {
     provider: "miax.tools.provider/1" {class: contract; tooltip: "Any number of tool providers; ToolEngineModule subscribes."}
   }
   core <-> registry: "owns" {class: owns}
+  core <-> identities: "owns; mints a module authority on add" {class: owns}
   core -> modules: "start(ModuleContext)\nin dependency order" {class: calls}
           contracts -> registry: "registered in" {class: knows}
   modules.nem -> contracts.neural: "provide" {class: contract-use}
@@ -61,12 +67,13 @@ capabilities: "Capabilities" {
   mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would register as another miax.tools.provider/1."}
   supervisor_client: "Supervisor client\nSupervisorClient" {class: component; link: ./L4-supervisor.svg}
   audio: "Audio payloads and FFmpeg preparation" {class: component; link: ./L4-audio.svg}
-  deferred: "Memory, context, component identity" {class: planned; tooltip: "Placeholders only; no implementation or API."}
+  deferred: "Memory, context" {class: planned; tooltip: "Placeholders only. Memory and context may become one capability. No implementation or API."}
   events: "Events and daemons" {class: planned}
 }
 
 
 host -> registration.core: "add(module), start(), stop()" {class: calls}
+host -> registration.identities: "register types, issue authorities" {class: calls}
 registration.modules.nem -> capabilities.neural: "wraps" {class: knows}
 registration.modules.tem -> capabilities.tools: "wraps; add_provider()" {class: calls}
 registration.modules.tpm -> capabilities.native: "wraps" {class: knows}
@@ -74,5 +81,6 @@ capabilities.mcp -> registration.contracts.provider: "would provide" {class: pla
 
 capabilities.tools -> capabilities.native: "invoke(name, arguments)" {class: calls}
 capabilities.neural -> capabilities.providers: "capabilities() / operation-specific inference" {class: calls}
+capabilities.neural -> registration.identities: "mint and retire\nmiax.neural.request/1" {class: calls}
 host -> capabilities.neural: "submit inference" {class: calls}
 host -> capabilities.tools: "list definitions; invoke by name and arguments" {class: calls}

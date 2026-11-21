@@ -3,14 +3,16 @@
 from collections.abc import Awaitable, Callable, Sequence
 import inspect
 
+from miax.identity import Identity, IdentityRegistry
+
 from .registry import ContractRegistry, CoreError, Registration
 
 
 class ModuleContext:
     """A module's view of Core while active. Registrations end when the module stops."""
 
-    def __init__(self, registry: ContractRegistry, module_id: str):
-        self._registry, self.module_id = registry, module_id
+    def __init__(self, registry: ContractRegistry, module_id: str, identities: IdentityRegistry):
+        self._registry, self.module_id, self.identities = registry, module_id, identities
 
     def provide(self, contract: str, implementation: object) -> Registration:
         return self._registry.provide(contract, implementation, owner=self.module_id)
@@ -40,11 +42,14 @@ class Module:
 
     ``requires`` must have an active provider before start; ``uses`` are optional
     but still start first when some module declares them. Start registers every
-    contract in ``provides`` through the context.
+    contract in ``provides`` through the context. ``identity`` is the module's
+    authority in Core's registry. Core mints one when the host does not. The
+    host-chosen ``id`` stays the composition key.
     """
 
     id: str = ''
     version: str = '0'
+    identity: Identity | None = None
     provides: Sequence[str] = ()
     requires: Sequence[str] = ()
     uses: Sequence[str] = ()
@@ -73,11 +78,11 @@ class FunctionModule(Module):
     implementation; these are registered after it succeeds.
     """
 
-    def __init__(self, id: str, *, version: str = '0', provides: Sequence[str] = (),
-                 requires: Sequence[str] = (), uses: Sequence[str] = (),
+    def __init__(self, id: str, *, version: str = '0', identity: Identity | None = None,
+                 provides: Sequence[str] = (), requires: Sequence[str] = (), uses: Sequence[str] = (),
                  start: Callable[[ModuleContext], object | Awaitable[object]] | None = None,
                  stop: Callable[[], object | Awaitable[object]] | None = None):
-        self.id, self.version = id, version
+        self.id, self.version, self.identity = id, version, identity
         self.provides, self.requires, self.uses = tuple(provides), tuple(requires), tuple(uses)
         self._start, self._stop = start, stop
 

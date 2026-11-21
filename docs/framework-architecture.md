@@ -123,8 +123,9 @@ for an initial structural refactor:
   lossless reload or recovery. Handover, interruption, rollback, and failure
   behavior require explicit design.
 
-Do not introduce a full Event Engine, identity system, generic reload mechanism,
-or speculative extension infrastructure merely to reorganize consumer code.
+Do not introduce a full Event Engine, durable product-identity store, generic
+reload mechanism, or speculative extension infrastructure merely to reorganize
+consumer code.
 
 ## Implemented foundation
 
@@ -132,6 +133,19 @@ or speculative extension infrastructure merely to reorganize consumer code.
   IDs (`name/N`) they provide, require and optionally use; a contract registry
   wires implementations; Core starts modules in dependency order, rolls back
   started modules on failure and stops in reverse. Composition is fixed today.
+  Core owns an identity registry and mints a `miax.core.module/1` authority for
+  every module that does not bring one. A supplied identity must be an active
+  authority of that type in Core's registry. The host-chosen module name
+  remains the composition key. Core does not replace the contract registry.
+- **Identity registry** (`miax.identity`) mints process-local opaque identities
+  for an accountable authority. Types use the `name/N` grammar and record the
+  registrar, whether instances may issue further identities, and a durable flag
+  that is stored but not persisted. The constructor creates one root authority,
+  issued by itself. Subjects cannot register types or issue identities. Resolve
+  reports both active and retired identities. Retire is limited to the issuer
+  and cascades to identities that issuer minted. This is component identity
+  for modules, requests, and later daemons or subscribers. It is not product
+  or user identity, and it is not a durable store.
 - **Neural Engine** (`miax.neural`, `miax.neural/1`) owns model connections and
   active inference requests. `infer(operation)` submits immediately and returns
   a handle for results, independent snapshot-then-live observation and explicit
@@ -139,7 +153,9 @@ or speculative extension infrastructure merely to reorganize consumer code.
   captures a provider/model/input and adapts complete or streamed text/tool
   output. Slow observers fail explicitly without stalling execution. Shutdown
   awaits upstream cleanup before closing shared transports. Handles are
-  process-local, not durable jobs or an orchestration system. Lifecycle timing
+  process-local, not durable jobs or an orchestration system. Each `infer`
+  mints a `miax.neural.request/1` identity and retires it when the request
+  reaches a terminal state. Lifecycle timing
   and provider evidence receipts are implemented, with unknown accounting and
   unconfirmed settings represented honestly. The host can supply a persistent
   SQLite catalog of families/models/variants/offerings with editable IDs/aliases.
@@ -203,6 +219,6 @@ or speculative extension infrastructure merely to reorganize consumer code.
 There is no preassembled assistant, conversation runner, automatic tool loop,
 chat HTTP app, or assistant database. The application assembles the building
 blocks and owns those choices. `miax.memory` and `miax.context` are placeholders;
-whether they become one capability is open. `miax.identity` is reserved for
-reusable component IDs (modules, daemons, subscribers), not product or user
-identity. It does not define a representation, persistence, lifecycle or API.
+whether they become one capability is open. Component identity is the
+process-local registry in `miax.identity`, not product or user identity.
+Issuance is not durable.
