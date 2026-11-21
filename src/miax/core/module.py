@@ -38,13 +38,13 @@ class ModuleContext:
 
 
 class Module:
-    """Convenience base. Core relies only on these attributes and methods.
+    """Convenience base. The module manager relies only on these attributes and methods.
 
     ``requires`` must have an active provider before start; ``uses`` are optional
     but still start first when some module declares them. Start registers every
     contract in ``provides`` through the context. ``identity`` is the module's
-    authority in Core's registry. Core mints one when the host does not. The
-    host-chosen ``id`` stays the composition key.
+    authority in Core's registry. The module manager mints one when the host does
+    not. The host-chosen ``id`` stays the composition key.
     """
 
     id: str = ''

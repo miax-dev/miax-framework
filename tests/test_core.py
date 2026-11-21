@@ -5,7 +5,7 @@ import unittest
 
 import httpx
 
-from miax.core import MODULE_TYPE, Core, CoreError, FunctionModule
+from miax.core import MODULE_TYPE, Core, CoreError, FunctionModule, ModuleManager
 from miax.identity import IdentityRegistry
 from miax.neural.text.messages import Message, ToolCall, ToolSpec
 from miax.neural.providers.capabilities import ProviderReceipt
@@ -105,6 +105,20 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(CoreError) as retired:
             core.add(FunctionModule('retired', identity=authority))
         self.assertEqual(retired.exception.code, 'retired')
+
+    def test_module_manager_holds_the_entries(self):
+        core = Core()
+        module = FunctionModule('kept')
+        self.assertIsInstance(core.modules, ModuleManager)
+        self.assertIs(core.modules._registry, core.registry)
+        self.assertIs(core.modules._identities, core.identities)
+        self.assertFalse(hasattr(core, '_entries'))
+        core.add(module)
+        self.assertIs(core.modules._entries['kept'].module, module)
+        self.assertIs(core.module('kept'), module)
+        self.assertEqual(core.state, core.modules.state)
+        core.modules.state = 'ready'
+        self.assertEqual(core.state, 'ready')
 
 
 class ProviderToolTests(unittest.IsolatedAsyncioTestCase):

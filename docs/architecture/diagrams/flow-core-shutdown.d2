@@ -1,21 +1,24 @@
-# Flow 5: Core.stop() during normal shutdown.
+# Flow 5: Core.stop() delegates shutdown to the module manager.
 ...@_style
 title: "Flow: Core shutdown" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 flow: "" {
   shape: sequence_diagram
   host: "Composition root" {class: external}
   core: "Core" {class: component; link: ./L3-core.svg}
+  manager: "ModuleManager" {class: component; link: ./L3-core.svg}
   registry: "ContractRegistry" {class: component}
   module: "Module\n(reverse start order)" {class: external}
 
   host -> core: "stop()" {class: calls}
-  core -> core: "state = stopping" {class: calls}
+  core -> manager: "stop()" {class: calls}
+  manager -> manager: "state = stopping" {class: calls}
   "while _started is not empty (last started first)": {
-    core -> core: "entry = stopping" {class: calls}
-    core -> registry: "_release(id): unsubscribe(), withdraw()" {class: calls}
+    manager -> manager: "entry = stopping" {class: calls}
+    manager -> registry: "release(id): unsubscribe(), withdraw()" {class: calls}
     registry -> module: "subscribers of withdrawn contracts get removed callbacks" {class: returns}
-    core -> module: "stop()" {class: calls}
-    module -> core: "ok → entry stopped; error → entry failed, remembered, continue" {class: returns}
+    manager -> module: "stop()" {class: calls}
+    module -> manager: "ok → entry stopped; error → entry failed, remembered, continue" {class: returns}
   }
-  core -> host: "state = stopped; the first stop error, if any, is raised" {class: returns}
+  manager -> core: "state = stopped" {class: returns}
+  core -> host: "the first stop error, if any, is raised" {class: returns}
 }

@@ -30,10 +30,16 @@ it issued. Each identity has one issuer, that issuer must be active, and a
 cycle in the issuer chain is rejected.
 
 Core owns an identity registry the same way it owns the contract registry.
-`core.module('miax.neural')` stays a string lookup. On `add`, Core mints a
-`miax.core.module/1` authority when the module has none. A supplied identity
-must already be an active authority of that type in Core's registry. Core does
-not replace the contract registry.
+It constructs a `ModuleManager` with both and keeps that manager as
+`core.modules`. The manager holds the module entries and the composition
+state (`stopped`, `starting`, `ready`, `stopping`). `Core.add`, `Core.module`,
+`Core.start`, `Core.stop`, `Core.status`, and `Core.state` delegate to it, so
+there is one module table and one composition state. The manager is not a
+module and does not replace either registry.
+`core.module('miax.neural')` stays a string lookup. On `add`, the manager mints
+a `miax.core.module/1` authority when the module has none. A supplied identity
+must already be an active authority of that type in Core's registry. On stop,
+the manager releases that module's contract registrations and subscriptions.
 
 `NeuralEngineModule.start` binds the engine to that registry and to the
 module authority. `infer` then mints `miax.neural.request/1` (`REQUEST_TYPE`;

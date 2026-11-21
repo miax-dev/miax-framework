@@ -4,28 +4,43 @@
 direction: down
 
 "miax.core.kernel": "miax.core.kernel" {class: boundary; link: "../../../src/miax/core/kernel.py"}
-"miax.core.kernel"."(module)": {
+"miax.core.kernel"."Core": {
+  shape: class
+  link: "../../../src/miax/core/kernel.py#L15"
+  "+registry": " "
+  "+identities": "IdentityRegistry | None"
+  "+modules": " "
+  "+__init__(identities)": " "
+  "+add(module)": "None"
+  "+module(identifier)": " "
+  "+async start()": "None"
+  "+async stop()": "None"
+  "+status()": "dict"
+  "+state (property)": "str"
+}
+"miax.core.manager": "miax.core.manager" {class: boundary; link: "../../../src/miax/core/manager.py"}
+"miax.core.manager"."(module)": {
   shape: class
   class: module-members
-  label: "kernel (module level)"
+  label: "manager (module level)"
   "+MODULE_TYPE": "constant"
 }
-"miax.core.kernel"."_Entry": {
+"miax.core.manager"."_Entry": {
   shape: class
-  link: "../../../src/miax/core/kernel.py#L23"
+  link: "../../../src/miax/core/manager.py#L24"
   "+module": "object"
   "+state": "str"
   "+error": "str | None"
 }
-"miax.core.kernel"."Core": {
+"miax.core.manager"."ModuleManager": {
   shape: class
-  link: "../../../src/miax/core/kernel.py#L29"
-  "+registry": " "
-  "+identities": "IdentityRegistry | None"
+  link: "../../../src/miax/core/manager.py#L30"
+  "-_registry": " "
+  "-_identities": " "
   "-_entries": "dict[str, _Entry]"
   "-_started": "list[str]"
   "+state": " "
-  "+__init__(identities)": " "
+  "+__init__(registry, identities)": " "
   "+add(module)": "None"
   "-_ensure_module_type()": "None"
   "-_check_module_identity(identity)": "None"
@@ -135,9 +150,9 @@ direction: down
 "miax.core.module"."FunctionModule" -> "miax.core.module"."Module" {class: inherits}
 "miax.core.registry"."ContractRegistry" <-> "miax.core.registry"."Registration": "_registrations" {class: has}
 "miax.core.registry"."ContractRegistry" <-> "miax.core.registry"."Subscription": "_subscriptions" {class: has}
-"miax.core.kernel"."Core" <-> "miax.core.kernel"."_Entry": "_entries" {class: has}
 "miax.core.module"."FunctionModule" <-> "miax.core.module"."ModuleContext": "_start" {class: has}
 "miax.core.module"."ModuleContext" <-> "miax.core.registry"."ContractRegistry": "_registry" {class: has}
+"miax.core.manager"."ModuleManager" <-> "miax.core.manager"."_Entry": "_entries" {class: has}
 "miax.core.registry"."Subscription" <-> "miax.core.registry"."Registration": "added" {class: has}
 external: "Defined elsewhere" {class: boundary}
 external."Exception": "Exception" {class: external}

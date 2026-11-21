@@ -47,8 +47,8 @@ flowchart TB
    as schemas and protocols so components in different languages implement the
    same contracts. Each component's language follows its role.
 2. **The same modules support two composition modes.** Fixed composition lists
-   modules in application code; dynamic composition loads packages into MIAX
-   Core. Dynamic loading is an optional layer, not a requirement.
+   modules in application code; dynamic composition loads packages into the
+   module manager. Dynamic loading is an optional layer, not a requirement.
 3. **The runtime belongs to the framework.** It hosts whatever composition the
    application supplies.
 4. **Operations parts can be used separately.** A supervisor can run without an
@@ -106,7 +106,8 @@ for an initial structural refactor:
   by another instance or version.
 - The contract registry already offers scoped registration/withdrawal
   subscriptions and replays existing providers. Active module loading,
-  replacement, and a complete handover protocol remain unimplemented.
+  replacement, and a complete handover protocol remain unimplemented. They
+  stay the module manager's future responsibility.
 - Product classifications such as mandatory, essential, optional, or fundamental
   do not alone establish lifecycle ownership, reload eligibility, continuity
   requirements, or the need for tighter Core integration.
@@ -129,14 +130,23 @@ consumer code.
 
 ## Implemented foundation
 
-- **MIAX Core** (`miax.core`) is the kernel: modules declare versioned contract
+- **MIAX Core** (`miax.core`) is the kernel. Modules declare versioned contract
   IDs (`name/N`) they provide, require and optionally use; a contract registry
-  wires implementations; Core starts modules in dependency order, rolls back
-  started modules on failure and stops in reverse. Composition is fixed today.
-  Core owns an identity registry and mints a `miax.core.module/1` authority for
-  every module that does not bring one. A supplied identity must be an active
-  authority of that type in Core's registry. The host-chosen module name
-  remains the composition key. Core does not replace the contract registry.
+  wires implementations. Core constructs a module manager that owns the module
+  table and the composition state (`stopped`, `starting`, `ready`, `stopping`).
+  `Core.add`, `Core.module`, `Core.start`, `Core.stop`, `Core.status`, and
+  `Core.state` delegate to that manager, so Core does not keep a second copy.
+  The manager starts modules in dependency order, rolls back started modules
+  on failure, and stops in reverse. It is not itself a module. Composition is
+  fixed today. Package loading, adding or removing a module while the
+  composition is ready, and module hand-over stay the manager's future work
+  and are not implemented.
+  Core owns an identity registry and a contract registry. The manager uses
+  both. It mints a `miax.core.module/1` authority for every module that does
+  not bring one, and it releases that module's registrations on stop. A
+  supplied identity must be an active authority of that type in Core's
+  registry. The host-chosen module name remains the composition key. The
+  manager does not replace either registry.
 - **Identity registry** (`miax.identity`) mints opaque identities for an
   accountable authority. Types use the `name/N` grammar and record the
   registrar, whether instances may issue further identities, and whether

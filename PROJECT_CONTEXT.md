@@ -33,8 +33,9 @@ are not instructions to implement them.
 ## Implementation orientation
 
 - `miax.core` provides fixed module composition, dependency-ordered lifecycle
-  and contract registration. Active package loading and module replacement
-  are not implemented.
+  and contract registration. Core constructs a module manager that owns the
+  module table and composition state. Active package loading and module
+  replacement are not implemented; they stay the manager's future work.
 - `miax.neural` owns connections and inference requests, not conversation,
   memory, model-choice policy, budgets or agent orchestration.
 - Model-facing tool messages are inference data, not execution instructions.
@@ -45,8 +46,9 @@ are not instructions to implement them.
 - Speech providers and audio processing are reusable without application wiring.
   The host owns resources, device access, playback and live coordination.
 - `miax.identity` issues component identities to an accountable authority.
-  Core owns that registry and mints a module authority on add. A path saves
-  types, issuances, and named links; durable types can be issued only there.
+  Core owns that registry. The module manager uses it and mints a module
+  authority on add. A path saves types, issuances, and named links; durable
+  types can be issued only there.
   Those identifiers name modules, requests, and later daemons or subscribers,
   not product or user identity. Catalog weight evidence stays a separate fact.
 - Memory and context are placeholders, not APIs. They may become one capability.

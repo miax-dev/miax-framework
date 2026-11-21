@@ -40,13 +40,13 @@ miax: "MIAX framework" {
     tooltip: "Implemented. Speak the supervisor protocol over the Unix-domain socket."
     link: ../../../supervisor/client/src/lib.rs
   }
-  dynamic: "Dynamic composition\npackage-loaded modules" {class: planned; tooltip: "Planned. Core uses fixed composition today."}
+  dynamic: "Dynamic composition\npackage-loaded modules" {class: planned; tooltip: "Planned. The module manager uses fixed composition today."}
   session: "Session helper" {class: planned; tooltip: "Planned. Per-user helper for user-session work."}
 
   supervisor <-> packages: "installs and updates components" {class: owns}
   clients -> supervisor: "control socket\n(status, start, stop, update …)" {class: contract-use}
   runtime -> contracts: "module registration\nuses contracts" {class: contract-use}
-  dynamic -> runtime: "would load modules into Core" {class: planned-edge}
+  dynamic -> runtime: "would load modules into\nthe module manager" {class: planned-edge}
 }
 
 app -> miax.runtime: "composes modules\nand starts Core" {class: calls}

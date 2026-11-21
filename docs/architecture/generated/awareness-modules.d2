@@ -11,6 +11,7 @@ direction: right
 "miax.context": "miax.context" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/context/__init__.py"}
 "miax.core": "miax.core" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/core/__init__.py"}
 "miax.core"."miax.core.kernel": "miax.core.kernel" {class: component; tooltip: "kernel.py"; link: "../../../src/miax/core/kernel.py"}
+"miax.core"."miax.core.manager": "miax.core.manager" {class: component; tooltip: "manager.py"; link: "../../../src/miax/core/manager.py"}
 "miax.core"."miax.core.module": "miax.core.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/core/module.py"}
 "miax.core"."miax.core.registry": "miax.core.registry" {class: component; tooltip: "registry.py"; link: "../../../src/miax/core/registry.py"}
 "miax.identity": "miax.identity" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/identity/__init__.py"}
@@ -69,11 +70,15 @@ direction: right
 "miax.audio"."miax.audio.ffmpeg" -> "miax.audio"."miax.audio._process" {class: knows}
 "miax.audio"."miax.audio.ffmpeg" -> "miax.audio"."miax.audio.clip" {class: knows}
 "miax.core" -> "miax.core"."miax.core.kernel" {class: knows}
+"miax.core" -> "miax.core"."miax.core.manager" {class: knows}
 "miax.core" -> "miax.core"."miax.core.module" {class: knows}
 "miax.core" -> "miax.core"."miax.core.registry" {class: knows}
-"miax.core"."miax.core.kernel" -> "miax.core"."miax.core.module" {class: knows}
+"miax.core"."miax.core.kernel" -> "miax.core"."miax.core.manager" {class: knows}
 "miax.core"."miax.core.kernel" -> "miax.core"."miax.core.registry" {class: knows}
 "miax.core"."miax.core.kernel" -> "miax.identity" {class: knows}
+"miax.core"."miax.core.manager" -> "miax.core"."miax.core.module" {class: knows}
+"miax.core"."miax.core.manager" -> "miax.core"."miax.core.registry" {class: knows}
+"miax.core"."miax.core.manager" -> "miax.identity" {class: knows}
 "miax.core"."miax.core.module" -> "miax.core"."miax.core.registry" {class: knows}
 "miax.core"."miax.core.module" -> "miax.identity" {class: knows}
 "miax.identity" -> "miax.identity"."miax.identity.registry" {class: knows}
