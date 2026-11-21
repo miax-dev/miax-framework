@@ -1,215 +1,80 @@
 # MIAX framework context
 
-Read README.md for modules, setup, tests, and packaging.
+## Purpose and ownership
 
-Read [the framework architecture](docs/framework-architecture.md) before adding
-or placing reusable parts. [The architecture diagrams](docs/architecture/README.md) show
-what is implemented, what each part knows and how calls flow. MIAX assumes no single assistant shape: it provides
-layered, optional building blocks for general-purpose and single-purpose
-assistants, ships mechanisms rather than product choices, and keeps contracts
-language-neutral so each component's language follows its role.
+MIAX provides reusable, optional building blocks for general-purpose and
+single-purpose assistants. It ships mechanisms, not a required assistant shape
+or product policy. Consumers own product identity, instructions, configuration, selected
+components, runtime assembly, interfaces and distribution.
 
-Own the reusable Python functionality consumed by Roscoe: shared types and
-contracts, conversation composition, provider adapters, and common HTTP handling,
-plus the MIAX Core kernel (`miax.core`), Neural Engine, Tool Engine and the
-reusable tool agent (`miax.agents`); see the architecture's implemented
-foundation section.
-Keep assistant-specific instructions, environment configuration, runtime assembly,
-and interface applications in the consuming repository.
+Core and the Supervisor must be usable with defaults and customizable through
+language-appropriate mechanisms. Inheritance, composition and traits are options,
+not a requirement to introduce another application controller.
 
-Python components require Python 3.12+. MIAX may use different languages for
-independently composed components when they meet through language-neutral
-contracts; the optional Rust supervisor protocol defines a JSON wire contract.
-The `miax-supervisor` binary is application-neutral: the application supplies
-its TOML configuration (see docs/supervisor.md); runtime process state and
-supervisor lifecycle are separate status layers (docs/supervisor-protocol.md).
-Supervisor package catalogs are Ed25519-signed JSON with per-artifact SHA-256,
-staged installs and journaled rollback; read [the package catalog](docs/package-catalog.md)
-before changing package installation. An explicit `local_bundle_directory`
-instead selects a portable unsigned local build manifest with relative files
-and verified sizes/checksums; it is mutually exclusive with `catalog_url` and
-never falls back to a remote source. Applications own local trust consent and
-copying builds into service-readable installation storage. Local rebuild
-metadata distinguishes activation, launcher health and rollback even when the
-product version is unchanged. Package commands travel over the
-control protocol (request `params`, pushed operation progress); the
-`[packages] runtime_package` is suspended and readiness-checked around its
-activation, and activating a `supervisor` package hands over to the launcher.
-The service manager starts `miax-launcher` (supervisor/launcher), which runs the
-current supervisor version and performs health-checked hand-over with rollback
-for supervisor self-update (exit code 75 + `supervisor-switch.json`); keep the
-launcher minimal and independent of the runtime (docs/supervisor.md).
-`miax.conversation` stays independent of FastAPI; the HTTP adapter is an
-optional `http` extra. Provider HTTP clients are owned by the application and
-closed through its lifecycle.
+Read [the framework architecture](docs/framework-architecture.md) for layers,
+ownership, extension direction and unresolved lifecycle questions. Planned parts
+are not instructions to implement them.
 
-The current implementation includes text conversation. Configured OpenAI-compatible
-HTTP endpoints, OpenRouter and native Gemini are supported alongside local-only Ollama. No routers, implicit paid calls,
-workflow engines, or multi-assistant host is required.
-Add repositories or abstractions when a concrete need establishes their boundary.
-Do not add nested submodules.
+## Development boundaries
 
-Run `python -m unittest discover -s tests -v` in an environment with this package
-and its `http` extra installed. Test the actual consuming application after
-changes to the shared API or packaging. A controlled provider is not evidence
-of real-model inference.
+- Develop the framework independently. Consumer adoption, validation and
+  submodule-pin updates are separately scoped work; do not automatically modify
+  a consuming repository when framework code changes.
+- During architectural development, establish responsibilities and boundaries
+  before compatibility or API polish. Consumers may temporarily be out of sync.
+  Do not preserve misplaced wiring or add compatibility layers merely to keep
+  them operational.
+- Add abstractions or repositories only when a concrete need establishes their
+  boundary. Do not add nested submodules or speculative extension infrastructure.
+- Do not infer permanent module membership, lifecycle ownership or reload safety
+  from a component's product importance. Startup ordering is not runtime
+  replacement; handover, rebinding and specialized management remain open work.
 
-## Neural Engine request lifecycle
+## Implementation orientation
 
-`NeuralEngine.infer(operation)` immediately submits a captured invocation and
-returns a handle. The generic operation contract owns initial output, execution
-and accumulation; text generation is its first implementation, not a modality
-branch in the core. Result waiting, independent snapshot-then-live observers,
-and explicit cancellation share that single execution. Detaching an observer
-or cancelling a result waiter never cancels inference. Bounded observer queues
-fail explicitly on lag and allow resubscription; no replay log or durable jobs
-are implied. Engine shutdown cancels active work before host transports close.
-Terminal snapshots preserve partial output, safe errors, lifecycle timing and
-provider-reported identity/settings/usage/cost evidence. Unknown stays unknown;
-sent parameters are not proof they were honored. Catalog selection IDs are
-not actual-weight attestation.
-See README.md for the API and resource-lifetime contract.
+- `miax.core` provides fixed module composition, dependency-ordered lifecycle
+  and contract registration. Active package loading and module replacement
+  are not implemented.
+- `miax.neural` owns connections and inference requests, not conversation,
+  memory, model-choice policy, budgets or agent orchestration.
+- Model-facing tool messages are inference data, not execution instructions.
+  Neither engine depends on the other; the caller connects them when needed.
+- MIAX does not ship an assistant runtime, chat server, assistant database, or
+  automatic tool loop. Hosts compose inference, tool execution, and their own
+  interaction policies. Recovery and spending controls are explicit opt-ins.
+- Speech providers and audio processing are reusable without application wiring.
+  The host owns resources, device access, playback and live coordination.
+- Memory, context and component identity are placeholders, not APIs. Memory
+  and context may become one capability. Component identity means identifiers
+  for things like modules, daemons or subscribers, not product or user identity.
+- `supervisor/` is the optional Rust workspace. Its `service/` crate supplies
+  the Supervisor library and default binary; runtime control, package activation
+  and shutdown share the `ManagedRuntime` contract.
 
-`TextEmbedding` (`text.embed`) and native `Reranking` (`text.rerank`) are
-additional operations on the same handles. Embeddings preserve input indexes
-and finite consistent dimensions; reranking preserves original document indexes
-and real provider scores without chat/similarity fallbacks. Ollama and native
-Gemini support batch embeddings; configured compatible endpoints can explicitly
-declare `/embeddings` and native `/rerank` support. OpenRouter embedding discovery
-is opt-in through `embedding_models`, retaining provider constraints/accounting.
-Metadata discovery is independent of chat generation, so a non-chat provider
-need not implement fake chat methods. No new named hosted provider, memory/tool
-engine, automatic model choice or non-text budget/recovery workflow is implied.
+## Behavioral guardrails
 
-`SpeechTranscription` (`speech.transcribe`) and `SpeechSynthesis` (`speech.speak`)
-adapt the existing independent speech contracts to those same handles.
-`LocalTranscriptionProvider` and `LocalSynthesisProvider` expose explicit
-host-configured workers/profiles through metadata-only discovery. Transcription
-takes captured `PreparedAudio`; synthesis returns an `AudioClip`. Complete
-immutable results, fixed language/profile settings, safe failures, cancellation
-cleanup and evidence are implemented. They do not claim streaming, infer
-weight identity, store audio in the catalog or take over resource installation,
-device access, playback or live voice coordination. The host stops the engine
-before closing shared speech resources; standalone speech APIs remain usable.
+- Keep selection explicit. Do not silently substitute models, drop requested
+  settings, retry inference or enable paid services.
+- Keep unknown capability, identity, applied-setting and accounting evidence
+  unknown. Names and sent parameters are not proof.
+- Hosts own credentials, resource locations and shared transport lifetime.
+  Stop active inference before closing its provider resources; never expose keys
+  or upstream error bodies in public errors.
+- Keep the Supervisor application-neutral and its launcher minimal. Package
+  verification, explicit local-build trust and activation/rollback are defined
+  in the operations documentation.
+- Follow the accepted [speech/audio boundaries](docs/speech-and-audio.md).
+  Discuss proposed architectural or terminology changes rather than silently
+  replacing agreed boundaries.
 
-The host can supply a `ModelCatalog` at an explicit SQLite path. Families,
-models, variants and offerings have stable locally generated, externally
-editable IDs and namespaced aliases. Discovery is explicit, metadata-only,
-per-connection and transactional; failures do not erase prior catalog state.
-Canonical model evidence can join models; names and quantization labels alone
-cannot join variants. Original-variant resolution fails on uncertainty or
-unavailability instead of selecting another variant.
+## Documentation and workflow
 
-Selection has no strict/non-strict mode. An ordered allowed-provider list
-expresses exact selection (one provider) or permitted selection-time fallback
-(several), always preserving model, variant and every explicit requirement.
-Unspecified provider means any configured eligible offering. Unknown capability,
-setting or required property is not evidence of compatibility. Authentication,
-rate-limit and malformed-response errors surface without trying another
-connection. There is no post-submission retry or fallback; agents own recovery.
-The engine implements inference, not model tradeoff policy, spending policy,
-continuous health monitoring or catalog synchronization.
+- [README.md](README.md): repository layout, setup and validation entry points.
+- [Python API reference](docs/python-api.md): detailed contracts and examples.
+- [Framework architecture](docs/framework-architecture.md) and
+  [diagrams](docs/architecture/README.md): design and implemented structure.
+- [Supervisor](docs/supervisor.md), [control protocol](docs/supervisor-protocol.md)
+  and [package catalog](docs/package-catalog.md): operations contracts.
+- [AGENTS.md](AGENTS.md) and [Git workflow](docs/git-flow.md): contribution rules.
 
-The separate caller-owned `miax.agents.TextRecovery` now implements explicit
-opt-in, bounded recovery across an ordered allowlist of connections. Only
-transient unavailable/timeout/busy failures before any text/tool-call output
-can advance; every attempt preserves the captured model/variant, input and
-requirements. An exact offering cannot switch offerings. No connection starts
-generation twice; cancellation, partial output, identity changes, authentication,
-rate limits and malformed responses are terminal. Each attempt retains its
-normal request handle and receipt. The caller owns the workflow, authorization
-and budget policy; this does not add retries to `infer`, providers, ToolAgent,
-AssistantRuntime or Roscoe.
-
-Caller-owned spending mechanisms live in `miax.agents.spending`, not the
-engine or model catalog. `SpendingLedger` stores explicit bounded task/session
-grants per exact offering, sourced expiring per-operation quotes, atomic cost
-reservations and declared request-count quotas in a separate private host-selected
-SQLite file. Known-zero bounds need no paid grant; unknown price/unit is not
-free. `BudgetedText` guards one quoted operation without changing request-handle
-semantics; TextRecovery can opt in per attempt through its `authorize` callback.
-Unknown accounting holds the bound, known actual cost reconciles it, and quote
-violations retain actual evidence and block further scoped calls pending review.
-The host collects approval, supplies credible bounds/quota metadata and owns
-model-choice policy. No global paid-service permission, remote billing guarantee,
-automatic free-model substitution or Roscoe product integration is implied.
-
-Inference-assisted model matching is explicit and caller-reviewed.
-`ModelMatcher` uses a caller-selected inference target and supplied dated
-evidence to persist same/different/uncertain proposals, never to change identity
-automatically. Acceptance records a reversible model-only canonical link;
-stable IDs and variant/offering links remain intact. Discovery stays
-inference-free. Candidate snapshots must still match at proposal persistence
-and acceptance. Unknown or ambiguous variants remain unresolved, even for
-approved model matches. The host owns research/tool access, source freshness,
-review policy and spending authorization. Catalog schema 2 adds proposals and
-approved links without discarding schema-1 records.
-
-Ollama, configurable compatible endpoints, OpenRouter and native Gemini expose
-rich discovery/capability/generation contracts. Native Gemini keeps function-call
-signatures with calls for round trips. Compatible endpoint settings/tools require
-explicit per-model capability configuration when not reported; Gemini tool
-capability likewise remains unknown unless configured. OpenRouter disables its
-implicit provider retry chain and requests parameter support; host configuration
-can pin its upstream provider, quantization and data policy.
-
-The old `InferenceTarget` API is replaced, not wrapped for compatibility.
-The framework tool agent uses request handles; assistant runtime can accept an
-injected engine. Roscoe's module-level injection and wider product integration
-are separate work. Conversation, memory, agent coordination and synchronization
-remain outside the Neural Engine.
-
-## Approved speech and audio architecture
-
-Before speech or audio work, read [the accepted architecture](docs/speech-and-audio.md).
-It separates Speech Transcriber, Speech Synthesizer, Audio subsystem, and the
-future Voice Interaction Engine. Use speech for language capabilities, audio for
-signal handling, and sound for effects. The audio subsystem must provide a portable
-processing baseline; device/browser enhancements can supplement it through an explicit
-processing configuration. Dictation comes first, independent read-aloud follows,
-and live conversation remains a later feature. `miax.audio` now provides portable
-audio preparation; `miax.speech` provides transcription with an owned local
-Whisper worker. Independent synthesis uses `Synthesizer`/`VoiceProfile` and a cancellable local
-Piper adapter returning portable WAV audio. Hosts install resources explicitly;
-interfaces own playback. Optional Neural operations adapt these contracts without
-moving their ownership into the inference engine. Live voice remains planned. Discuss and agree proposed boundary or terminology changes
-before replacing them; update the architecture record with an agreed replacement.
-
-
-## Git workflow
-
-Use `master` for the release line and `develop` for integration and the GitHub
-default branch. Normal work starts on `feature/<name>` from `develop`; release
-preparation uses `release/<version>`, and released hotfixes use `hotfix/<name>`
-from `master`. Preserve individual commits with normal merge commits (`--no-ff`),
-not squash merges. Do not rewrite shared history or force-push. Read
-AGENTS.md and docs/git-flow.md for the full lifecycle and submodule coordination.
-The initial bootstrap commits remain preserved; no release/tag is implied.
-
-
-## Explicit model selection
-
-`ModelProvider` supplies discovery plus generation with a model argument.
-`Assistant.reply` takes a per-request connection ID plus model selection.
-`ModelConnection` identifies the provider independently of the model name.
-`miax.http_api` exposes per-connection discovery/status in /models and requires
-both identities in /chat. Discovery failures do not hide healthy connections.
-The host owns configuration/persistence and can atomically replace the mapping;
-an in-flight reply retains its captured provider. The Ollama adapter filters cloud entries
-and verifies installed availability/metadata before generation. Do not infer
-readiness from configuration, install/pull models, silently substitute a model,
-or add a process-wide mutable selection. Preferences are a consumer/UI concern.
-The compatible API adapter requires /models and /chat/completions, scopes keys to
-its own requests, and exposes only explicitly enabled chat IDs. Never return
-upstream error bodies or keys in public errors. No fallback or retry is automatic.
-
-
-## Streaming text
-
-Providers expose `stream` and Assistant exposes `stream_reply` as cancellable text
-iterators. Clean exhaustion alone means completion; malformed/truncated streams
-and non-stop finish reasons raise safe errors. Always close iterators on early
-exit; cancellation closes the upstream HTTP response without closing the shared
-client. Capture connection identity before scheduling work. Hosts own persistence,
-partial history policy, generation deadlines, and observation/reconnection. Keep
-complete-response contracts available; never retry/fallback automatically.
+Keep detailed behavior in those documents instead of repeating it here.

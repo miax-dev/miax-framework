@@ -3,7 +3,7 @@
 direction: right
 title: "Data: caller-owned scoped spending ledger" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 host: "Host collects approval\nsupplies pricing/quota evidence" {class: external}
-ledger: "SpendingLedger\nseparate explicit private SQLite file" {class: store; link: ../../../src/miax/agents/spending.py}
+ledger: "SpendingLedger\nseparate explicit private SQLite file" {class: store; link: ../../../src/miax/neural/budget/spending.py}
 grant: "Grant\nscope + exact offering + currency/unit\nfinite cap, expiry, revoked flag" {class: component}
 quote: "One captured text operation\nsourced, dated, expiring cost upper bound\napplicable shared request-quota IDs" {class: component}
 quotas: "Declared request quotas\nsourced remaining allowance + expiry\nno hard-coded provider limits" {class: component}

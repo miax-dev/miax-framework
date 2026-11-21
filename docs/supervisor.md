@@ -1,6 +1,6 @@
 # Supervisor service
 
-`miax-supervisor` (crate `supervisor/supervisor`) is the optional MIAX
+`miax-supervisor` (crate at `supervisor/service`) is the optional MIAX
 supervisor binary. It runs one application-configured runtime process, recovers
 it after crashes, keeps bounded logs and incident bundles, and serves the
 [control protocol](supervisor-protocol.md) over a Unix-domain socket. It is
@@ -14,6 +14,30 @@ miax-supervisor --version
 
 SIGTERM or SIGINT stops the control server, stops the runtime gracefully, and
 records a clean shutdown.
+
+## Library composition
+
+The binary is a minimal CLI over `miax_supervisor::service::run(config_path)`.
+Consumers can instead implement `service::Supervisor` and call
+`service::run_with(config_path, &supervisor)`. Both methods have defaults:
+
+- `start_runtime(config, state, supervisor_log, runtime_log)` returns an
+  `Arc<dyn ManagedRuntime>`. The default starts `RuntimeManager`; a consumer can
+  compose, wrap or replace runtime behavior, returning startup failures explicitly.
+- `controller(runtime, packages)` returns an `Arc<dyn RuntimeController>`.
+  The default routes runtime commands and optional package commands.
+
+`ManagedRuntime` extends the control contract with `shutdown`, `suspend` and
+`resume(trial)`. Package activation and service cleanup use that same supplied
+runtime. Custom implementations must preserve trial activation/rollback and
+complete their shutdown before returning. `DefaultSupervisor` uses both defaults;
+no separate forwarding factory is needed.
+
+The shared runner retains instance locking, session/incident records, logging,
+signal handling, package recovery, runtime startup/shutdown, socket authorization
+and launcher-aware status. It returns `Exit::Stopped` or `Exit::HandOver`; the
+host maps handover to `HANDOVER_EXIT_CODE` so `miax-launcher` can switch versions.
+This is a composition seam, not a dynamic module-replacement API.
 
 ## Configuration
 

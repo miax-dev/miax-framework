@@ -5,7 +5,7 @@ import shutil
 import unittest
 from uuid import uuid4
 
-from miax.supervisor import SupervisorClient, SupervisorError
+from miax.supervisor.client import SupervisorClient, SupervisorError
 
 
 class SupervisorClientTests(unittest.IsolatedAsyncioTestCase):

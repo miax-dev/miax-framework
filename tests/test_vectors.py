@@ -5,18 +5,18 @@ import unittest
 
 import httpx
 
-from miax.conversation import ConversationRunner
 from miax.neural import (
-    Capabilities, EmbeddingVector, ModelCatalog, ModelReference, NeuralEngine,
-    ProviderModel, ProviderReceipt, RankedDocument, Reranking, SettingCapability,
-    TextEmbedding,
+    Capabilities, ModelCatalog, ModelReference, NeuralEngine, ProviderModel,
+    ProviderReceipt, SettingCapability, TextGeneration,
 )
-from miax.providers.base import ModelConnection
-from miax.providers.errors import ProviderError
-from miax.providers.gemini import GeminiProvider
-from miax.providers.ollama import OllamaProvider
-from miax.providers.openai_compatible import OpenAICompatibleProvider
-from miax.providers.openrouter import OpenRouterProvider
+from miax.neural.vectors.contracts import EmbeddingVector, RankedDocument
+from miax.neural.vectors.operations import Reranking, TextEmbedding
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.errors import ProviderError
+from miax.neural.providers.gemini import GeminiProvider
+from miax.neural.providers.ollama import OllamaProvider
+from miax.neural.providers.openai_compatible import OpenAICompatibleProvider
+from miax.neural.providers.openrouter import OpenRouterProvider
 
 
 EMBED = Capabilities({'text.embed': 'supported'}, {'dimensions': SettingCapability('configurable')})
@@ -30,6 +30,38 @@ class VectorTests(unittest.IsolatedAsyncioTestCase):
 
     def connection(self, provider):
         return ModelConnection('c', 'Fixture', 'test', provider)
+
+    async def test_vector_operations_accept_declared_provider_settings_only(self):
+        received = []
+        vector, rank = EmbeddingVector(0, (1.0,)), RankedDocument(0, 0.9)
+
+        class Provider:
+            async def discover(self):
+                return ()
+
+            async def capabilities(self, model):
+                return Capabilities({'text.embed': 'supported', 'text.rerank': 'supported'},
+                                    {'task': SettingCapability('configurable')})
+
+            async def embed(self, inputs, *, model, settings):
+                received.append(settings)
+                yield vector
+
+            async def rerank(self, query, documents, *, model, settings):
+                received.append(settings)
+                yield rank
+
+        connection = self.connection(Provider())
+        for operation, inputs, expected in (
+            (TextEmbedding, (('text',),), vector),
+            (Reranking, ('query', ('text',)), rank),
+        ):
+            request = self.engine.infer(operation(connection, 'm', *inputs, settings={'task': 'search'}))
+            self.assertEqual(await request.result(), (expected,))
+            with self.assertRaises(ProviderError) as caught:
+                await self.engine.infer(operation(connection, 'm', *inputs, settings={'undeclared': True})).result()
+            self.assertEqual(caught.exception.code, 'setting_unknown')
+        self.assertEqual(received, [{'task': 'search'}] * 2)
 
     async def test_ollama_embedding_only_discovery_capture_and_local_guard(self):
         posts = []
@@ -46,7 +78,6 @@ class VectorTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(base_url='http://fixture', transport=httpx.MockTransport(handler)) as client:
             provider = OllamaProvider(client)
-            self.assertEqual(await provider.list_models(), [])
             self.assertEqual((await provider.discover())[0].capabilities.operations['text.embed'], 'supported')
             inputs, settings = ['first', 'second'], {'dimensions': 2}
             request = self.engine.infer(TextEmbedding(self.connection(provider), 'm', inputs, settings))
@@ -74,7 +105,6 @@ class VectorTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             provider = OpenAICompatibleProvider(client, 'https://fixture/v1', ('m',), model_capabilities={'m': EMBED})
             connection = self.connection(provider)
-            self.assertEqual(await provider.list_models(), [])
             request = self.engine.infer(TextEmbedding(connection, 'm', ('a', 'b'), {'dimensions': 2}))
             self.assertEqual([v.index for v in await request.result()], [0, 1])
             self.assertEqual(request.snapshot.receipt.inference.provider.model, 'revision')
@@ -183,9 +213,6 @@ class VectorTests(unittest.IsolatedAsyncioTestCase):
         started, closed = asyncio.Event(), asyncio.Event()
 
         class EmbeddingsOnly:
-            async def list_models(self):
-                return []
-
             async def discover(self):
                 return (ProviderModel('m', EMBED),)
 
@@ -215,7 +242,7 @@ class VectorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(request.snapshot.receipt.inference.offering_id, offered.id)
             self.assertEqual(request.snapshot.receipt.inference.provider.request_id, 'vector-request')
             with self.assertRaises(ProviderError) as caught:
-                await ConversationRunner({'c': connection}, '').reply((), connection_id='c', model='m')
+                await self.engine.infer(TextGeneration(connection, 'm', (), stream=False)).result()
             self.assertEqual(caught.exception.code, 'capability_unsupported')
 
     async def test_requested_dimensions_are_not_silently_ignored(self):

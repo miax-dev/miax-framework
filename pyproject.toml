@@ -7,10 +7,10 @@ name = "miax-framework"
 version = "0.1.0"
 description = "Reusable modular foundations for conversational assistants."
 requires-python = ">=3.12"
-dependencies = ["httpx>=0.28,<1"]
+dependencies = []
 
 [project.optional-dependencies]
-http = ["fastapi>=0.115,<1"]
+network = ["httpx>=0.28,<1"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

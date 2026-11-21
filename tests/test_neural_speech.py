@@ -11,15 +11,15 @@ from unittest.mock import patch
 from miax.audio import AudioClip, PreparedAudio
 from miax.neural import (
     Capabilities, ModelCatalog, ModelReference, NeuralEngine, ProviderReceipt,
-    SettingCapability, SpeechSynthesis, SpeechTranscription,
+    SettingCapability,
 )
-from miax.providers.base import ModelConnection
-from miax.providers.errors import ProviderError
-from miax.providers.speech import LocalSynthesisProvider, LocalTranscriptionProvider
-from miax.speech.piper import PiperSynthesizer
-from miax.speech.synthesis import SynthesisError, VoiceProfile
-from miax.speech.transcription import Transcript, TranscriptionError
-from miax.speech.whisper_cpp import WhisperCppTranscriber
+from miax.neural.speech.operations import SpeechSynthesis, SpeechTranscription
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.errors import ProviderError
+from miax.neural.speech.local.piper import PiperProvider
+from miax.neural.speech.synthesis import VoiceProfile
+from miax.neural.speech.transcription import Transcript
+from miax.neural.speech.local.whisper_cpp import WhisperCppProvider
 
 
 class NeuralSpeechTests(unittest.IsolatedAsyncioTestCase):
@@ -30,20 +30,49 @@ class NeuralSpeechTests(unittest.IsolatedAsyncioTestCase):
     def connection(self, provider):
         return ModelConnection('speech', 'Local speech', 'local-speech', provider)
 
+    async def test_speech_accepts_provider_settings_and_rejects_undeclared_settings(self):
+        received = []
+        transcript, clip = Transcript('text', 'en', 'm'), AudioClip(b'RIFF', 'audio/wav')
+
+        class Provider:
+            async def discover(self):
+                return ()
+
+            async def capabilities(self, model):
+                return Capabilities({'speech.transcribe': 'supported', 'speech.speak': 'supported'},
+                                    {'quality': SettingCapability('configurable')})
+
+            async def transcribe(self, audio, *, model, settings):
+                received.append(settings)
+                yield transcript
+
+            async def synthesize(self, text, *, model, settings):
+                received.append(settings)
+                yield clip
+
+        connection = self.connection(Provider())
+        for operation, payload, expected in (
+            (SpeechTranscription, PreparedAudio(b'\x01\x00'), transcript),
+            (SpeechSynthesis, 'text', clip),
+        ):
+            request = self.engine.infer(operation(connection, 'm', payload, {'quality': 'high'}))
+            self.assertEqual(await request.result(), expected)
+            with self.assertRaises(ProviderError) as caught:
+                await self.engine.infer(operation(connection, 'm', payload, {'undeclared': True})).result()
+            self.assertEqual(caught.exception.code, 'setting_unknown')
+        self.assertEqual(received, [{'quality': 'high'}] * 2)
+
     async def test_metadata_selection_capture_fixed_settings_and_unknown_accounting(self):
         received = []
 
-        class Worker:
+        class Worker(WhisperCppProvider):
             available = True
 
-            async def transcribe(self, audio, *, language):
+            async def transcribe_clip(self, audio, *, language='en'):
                 received.append((audio, language))
-                return Transcript('', language, 'reported-model')
+                return Transcript('', language, 'recognizer')
 
-        worker = Worker()
-        resources = {'recognizer': worker}
-        provider = LocalTranscriptionProvider(resources)
-        resources.clear()
+        worker = provider = Worker(Path('whisper'), Path('weights'), model_name='recognizer')
         connection = self.connection(provider)
         with ModelCatalog(':memory:') as catalog:
             engine = NeuralEngine({'speech': connection}, catalog=catalog)
@@ -55,12 +84,12 @@ class NeuralSpeechTests(unittest.IsolatedAsyncioTestCase):
                 selected, PreparedAudio(b'\x01\x00', processing=processing), settings=settings))
             settings['language'] = 'fr'
             processing.clear()
-            self.assertEqual(await request.result(), Transcript('', 'en', 'reported-model'))
+            self.assertEqual(await request.result(), Transcript('', 'en', 'recognizer'))
             self.assertEqual(received[0][0].processing, ('decode', 'pcm16'))
             self.assertEqual(received[0][1], 'en')
             receipt = request.snapshot.receipt.inference
             self.assertEqual(receipt.offering_id, offered.id)
-            self.assertEqual(receipt.provider.model, 'reported-model')
+            self.assertIsNone(receipt.provider.model)
             self.assertIsNone(receipt.provider.cost.amount)
             self.assertIsNone(receipt.provider.usage.total_tokens)
             setting = receipt.provider.settings[0]
@@ -90,12 +119,12 @@ class NeuralSpeechTests(unittest.IsolatedAsyncioTestCase):
                 async def start_stub(executable, *args, **kwargs):
                     return await spawn(executable, str(stub), *args, **kwargs)
 
-                self.enterContext(patch('miax.speech.whisper_cpp.asyncio.create_subprocess_exec',
+                self.enterContext(patch('miax.neural.speech.local.whisper_cpp.asyncio.create_subprocess_exec',
                                         side_effect=start_stub))
-            worker = WhisperCppTranscriber(executable, hanging)
+            worker = WhisperCppProvider(executable, hanging, model_name="recognizer")
             self.addAsyncCleanup(worker.close)
             self.addAsyncCleanup(self.engine.aclose)
-            connection = self.connection(LocalTranscriptionProvider({'recognizer': worker}))
+            connection = self.connection(worker)
             request = self.engine.infer(SpeechTranscription(connection, 'recognizer', PreparedAudio(b'\x01\x00')))
             async with asyncio.timeout(5):
                 while not worker._directory or not (Path(worker._directory.name) / 'request.bin').exists():
@@ -130,12 +159,13 @@ with wave.open(sys.argv[sys.argv.index("--output-file")+1],"wb") as audio:
  audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(22050)
  audio.writeframes(b"\\x01\\x10" * 100)
 ''')
-            synth = PiperSynthesizer(Path(sys.executable))
+            profile = VoiceProfile('selected-voice', model, length_scale=1.2)
+            profiles = {'voice-model': profile}
+            synth = PiperProvider(Path(sys.executable), profiles)
+            profiles.clear()
             self.addAsyncCleanup(synth.close)
             self.addAsyncCleanup(self.engine.aclose)
-            profile = VoiceProfile('selected-voice', model, length_scale=1.2)
-            connection = self.connection(LocalSynthesisProvider(synth, {'voice-model': profile}))
-            self.assertEqual(await connection.provider.list_models(), ())
+            connection = self.connection(synth)
             self.assertEqual([m.id for m in await connection.provider.discover()], ['voice-model'])
             self.assertIsNone(synth._process)
             request = self.engine.infer(SpeechSynthesis(connection, 'voice-model', 'hello',
@@ -169,9 +199,6 @@ with wave.open(sys.argv[sys.argv.index("--output-file")+1],"wb") as audio:
         events, closed = [], []
 
         class Provider:
-            async def list_models(self):
-                return ()
-
             async def discover(self):
                 return ()
 
@@ -209,28 +236,3 @@ with wave.open(sys.argv[sys.argv.index("--output-file")+1],"wb") as audio:
             self.assertEqual(caught.exception.code, code)
             self.assertEqual(request.snapshot.receipt.inference.provider.request_id, 'controlled-speech')
         self.assertEqual(len(closed), 8)
-
-    async def test_local_backend_failures_keep_safe_codes_without_exposing_messages(self):
-        class Worker:
-            available = True
-
-            async def transcribe(self, *args, **kwargs):
-                raise TranscriptionError('transcription_failed', 'private backend detail')
-
-        class Speaker:
-            def available(self, profile):
-                return True
-
-            async def synthesize(self, *args, **kwargs):
-                raise SynthesisError('synthesis_timeout', 'private backend detail')
-
-        for operation, code in (
-            (SpeechTranscription(self.connection(LocalTranscriptionProvider({'m': Worker()})),
-                                 'm', PreparedAudio(b'\x01\x00')), 'transcription_failed'),
-            (SpeechSynthesis(self.connection(LocalSynthesisProvider(
-                Speaker(), {'m': VoiceProfile('v', Path('fixture'))})), 'm', 'text'), 'synthesis_timeout'),
-        ):
-            with self.assertRaises(ProviderError) as caught:
-                await self.engine.infer(operation).result()
-            self.assertEqual(caught.exception.code, code)
-            self.assertNotIn('private backend detail', str(caught.exception))

@@ -4,7 +4,7 @@
 direction: down
 title: "MIAX runtime library: components (L2)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 
-host: "Application module or host\n(composition root)" {class: external; tooltip: "Builds engines and modules, adds them to Core, starts Core. In Roscoe: app.py and RoscoeModule."}
+host: "Consuming Core or host\n(composition root)" {class: external; tooltip: "Builds engines and modules, adds them to Core, starts Core. In Roscoe: RoscoeCore."}
 
 registration: "Kernel and registration" {
   class: boundary
@@ -30,7 +30,6 @@ registration: "Kernel and registration" {
     neural: "miax.neural/1" {class: contract; tooltip: "Implemented by NeuralEngineModule (provides the NeuralEngine)."}
     tools: "miax.tools/1" {class: contract; tooltip: "Implemented by ToolEngineModule (provides the ToolEngine)."}
     provider: "miax.tools.provider/1" {class: contract; tooltip: "Any number of tool providers; ToolEngineModule subscribes."}
-    assistant: "miax.assistant/1" {class: contract; tooltip: "Provided by an application module (Roscoe: RoscoeModule). Not a MIAX module."}
   }
   core <-> registry: "owns" {class: owns}
   core -> modules: "start(ModuleContext)\nin dependency order" {class: calls}
@@ -51,36 +50,21 @@ capabilities: "Capabilities" {
   providers: "Provider adapters\nOllama / compatible / OpenRouter / Gemini / local speech" {
     class: component
     tooltip: "Text/tool generation, embeddings, native reranking and complete local speech operations. Discovery, capabilities and available evidence. Unknown remains unknown. Clients, credentials and speech resources belong to the host."
-    link: ./L4-providers.svg
+    link: ./L4-neural.svg
   }
   tools: "Tool Engine\nToolEngine" {
     class: component
     tooltip: "Implemented. Catalog across providers, argument check, 30 s timeout, failures returned as results. Click for internals."
     link: ./L3-tool-engine.svg
   }
-  native: "Native tools\nNativeTools, system_tools()" {class: component; tooltip: "Implemented. Python functions as tools; system_tools() offers get_current_time."; link: ../../../src/miax/tools/builtin.py}
+  native: "Native tools\nNativeTools, system_tools()" {class: component; tooltip: "Implemented. Python functions as tools; system_tools() offers get_current_time."; link: ../../../src/miax/tools/system.py}
   mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would register as another miax.tools.provider/1."}
-  agent: "Tool agent\nToolAgent" {
-    class: component
-    tooltip: "Implemented. Inference and tool loop, at most 8 rounds; emits TextDelta, ToolStarted, ToolFinished, Completed."
-    link: ./L4-agents.svg
-  }
-  tasks: "Task agents, sub-agents" {class: planned}
-  assistant: "Assistant runtime\nAssistantRuntime, PreparedInteraction" {
-    class: component
-    tooltip: "Implemented. Prepares one interaction: validates history, builds context, runs the agent, commits context notes and recordings. Click for internals."
-    link: ./L3-assistant.svg
-  }
-  conversation: "Conversation runner\nConversationRunner" {class: component; tooltip: "Implemented. Instructions plus the shared connection mapping; plain replies without tools."; link: ./L4-miax.svg}
-  speech: "Speech adapters\nPiperSynthesizer, WhisperCppTranscriber" {class: component; tooltip: "Implemented, independently usable. Optional Neural providers adapt these host-owned resources; capture, playback and live coordination remain separate."; link: ./L4-speech.svg}
-  http: "HTTP chat adapter\ncreate_chat_app" {class: component; tooltip: "Implemented, optional FastAPI adapter over ConversationRunner. Roscoe does not use it."; link: ./L4-miax.svg}
-  supervisor_client: "Supervisor client\nSupervisorClient" {class: component; link: ./L4-miax.svg}
+  supervisor_client: "Supervisor client\nSupervisorClient" {class: component; link: ./L4-supervisor.svg}
+  audio: "Audio payloads and FFmpeg preparation" {class: component; link: ./L4-audio.svg}
+  deferred: "Memory, context, component identity" {class: planned; tooltip: "Placeholders only; no implementation or API."}
   events: "Events and daemons" {class: planned}
 }
 
-store: "Assistant state store\nSQLiteStateStore" {class: store; tooltip: "Assistants, memories, contexts, interactions, recordings."; link: ./data-assistant-state.svg}
-
-g1: "G1: Roscoe has not injected its module-provided engine\ninto AssistantRuntime(neural=...); replies use a\nstandalone Neural Engine instead." {class: note}
 
 host -> registration.core: "add(module), start(), stop()" {class: calls}
 registration.modules.nem -> capabilities.neural: "wraps" {class: knows}
@@ -88,16 +72,7 @@ registration.modules.tem -> capabilities.tools: "wraps; add_provider()" {class: 
 registration.modules.tpm -> capabilities.native: "wraps" {class: knows}
 capabilities.mcp -> registration.contracts.provider: "would provide" {class: planned-edge}
 
-capabilities.assistant <-> capabilities.agent: "creates per interaction" {class: owns}
-capabilities.assistant -> capabilities.conversation: "connections, instructions" {class: calls}
-capabilities.assistant -> capabilities.neural: "injected or standalone engine" {class: knows}
-capabilities.assistant -> store: "commit_interaction()" {class: calls}
-capabilities.agent -> capabilities.neural: "infer(TextGeneration), events(), result()\nexplicit aclose() on early exit" {class: calls}
-capabilities.agent -> capabilities.tools: "specs(), invoke()" {class: calls}
 capabilities.tools -> capabilities.native: "invoke(name, arguments)" {class: calls}
 capabilities.neural -> capabilities.providers: "capabilities() / operation-specific inference" {class: calls}
-capabilities.providers -> capabilities.speech: "optional local speech bindings;\nno resource-ownership transfer" {class: calls}
-capabilities.http -> capabilities.conversation: "reply()" {class: calls}
-capabilities.tasks -> capabilities.agent: "" {class: planned-edge}
-host -> registration.contracts.assistant: "provides (application module)" {class: contract-use}
-g1 -> capabilities.assistant {class: note-link}
+host -> capabilities.neural: "submit inference" {class: calls}
+host -> capabilities.tools: "list definitions; invoke by name and arguments" {class: calls}

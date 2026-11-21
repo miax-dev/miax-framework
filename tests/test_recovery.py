@@ -4,17 +4,17 @@ from dataclasses import replace
 from decimal import Decimal
 import unittest
 
-from miax.agents import (
+from miax.neural.recovery import (
     RecoveryCompleted, RecoveryError, RecoveryFinished, RecoveryStarted, TextRecovery,
 )
-from miax.messages import Message, ToolCall, ToolSpec
+from miax.neural.text.messages import Message, ToolCall, ToolSpec
 from miax.neural import (
     Capabilities, CatalogEntry, ModelCatalog, ModelReference, NeuralEngine,
     Offering, SettingCapability,
 )
-from miax.providers.base import ModelConnection
-from miax.providers.errors import ProviderError
-from miax.providers.inference import Cost, ProviderReceipt
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.errors import ProviderError
+from miax.neural.providers.capabilities import Cost, ProviderReceipt
 
 
 CAPABILITIES = Capabilities(
@@ -71,6 +71,32 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             async for event in stream:
                 events.append(event)
         return events
+
+    async def test_caller_supplied_guard_runs_once_for_each_attempt(self):
+        self.provider('a', failure='provider_timeout')
+        self.provider('b', output=('Answer',))
+        checks = []
+
+        class Guard:
+            def __init__(self, operation):
+                self.operation = operation
+
+            def initial_output(self):
+                return self.operation.initial_output()
+
+            def accumulate(self, output, delta):
+                return self.operation.accumulate(output, delta)
+
+            async def run(self):
+                checks.append(self.operation.connection.id)
+                async with aclosing(self.operation.run()) as events:
+                    async for event in events:
+                        yield event
+
+        events = await self.consume(TextRecovery(max_attempts=2), ModelReference('m', ('a', 'b')),
+                                    authorize=Guard)
+        self.assertEqual(checks, ['a', 'b'])
+        self.assertEqual(events[-1].output.content, 'Answer')
 
     async def test_opt_in_preserves_inputs_exact_identity_and_individual_attempt_receipts(self):
         self.provider('a', failure='provider_timeout')

@@ -6,11 +6,16 @@ flow: "" {
   os: "Service manager\n(launchd)" {class: external}
   launcher: "miax-launcher" {class: component; link: ../../supervisor.md}
   supervisor: "miax-supervisor" {class: component; link: ../../supervisor.md}
+  composition: "Supervisor trait\n(default or host supplied)" {class: component; link: ../../../supervisor/service/src/service.rs}
   runtime: "Application runtime\nprocess" {class: external}
   client: "Client\n(CLI, manager)" {class: external}
 
   os -> launcher: "start at boot (service definition)" {class: calls}
   launcher -> supervisor: "run current installed version; forward signals" {class: calls}
+  supervisor -> composition: "start_runtime(config, state, logs)" {class: calls}
+  composition -> supervisor: "ManagedRuntime (default: RuntimeManager)" {class: returns}
+  supervisor -> composition: "controller(runtime, optional packages)" {class: calls}
+  composition -> supervisor: "RuntimeController; runner retains launcher decoration" {class: returns}
   launcher -> supervisor: "health probe over the control socket" {class: calls}
   supervisor -> supervisor: "serve control socket; restore persisted\nflags (disabled, failure count)" {class: calls}
   "autostart and not disabled (or a client sends start)": {

@@ -6,14 +6,14 @@ import unittest
 
 import httpx
 
-from miax.messages import Message, ToolCall, ToolSpec
+from miax.neural.text.messages import Message, ToolCall, ToolSpec
 from miax.neural import Capabilities, NeuralEngine, SettingCapability, TextGeneration
-from miax.providers.base import ModelConnection
-from miax.providers.errors import ProviderError
-from miax.providers.gemini import GeminiProvider
-from miax.providers.ollama import OllamaProvider
-from miax.providers.openai_compatible import OpenAICompatibleProvider
-from miax.providers.openrouter import OpenRouterProvider
+from miax.neural.providers.contracts import ModelConnection
+from miax.neural.errors import ProviderError
+from miax.neural.providers.gemini import GeminiProvider
+from miax.neural.providers.ollama import OllamaProvider
+from miax.neural.providers.openai_compatible import OpenAICompatibleProvider
+from miax.neural.providers.openrouter import OpenRouterProvider
 
 
 CAPABILITIES = Capabilities(
