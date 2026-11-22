@@ -70,11 +70,11 @@ capabilities: "Capabilities" {
   }
   tools: "Tool Engine\nToolEngine" {
     class: component
-    tooltip: "Implemented. Catalog across providers, argument check, 30 s timeout, failures returned as results. Click for internals."
+    tooltip: "Implemented. Registers miax.tools.tool/1, checks arguments, and runs a named tool when the host calls invoke. An optional host gate may deny the call. Hints are data. Click for internals."
     link: ./L3-tool-engine.svg
   }
-  native: "Native tools\nNativeTools, system_tools()" {class: component; tooltip: "Implemented. Python functions as tools; system_tools() offers get_current_time."; link: ../../../src/miax/tools/system.py}
-  mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would register as another miax.tools.provider/1."}
+  native: "Native tools\nNativeTools, system_tools()" {class: component; tooltip: "Implemented. Python functions as tools. system_tools() offers get_current_time, marked read-only."; link: ../../../src/miax/tools/system.py}
+  mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would implement the provider protocol and register as another miax.tools.provider/1. Remote annotations stay untrusted data."}
   supervisor_client: "Supervisor client\nSupervisorClient" {class: component; link: ./L4-supervisor.svg}
   audio: "Audio payloads and FFmpeg preparation" {class: component; link: ./L4-audio.svg}
   events: "Event Engine\nEventEngine, Subscription" {
@@ -91,7 +91,7 @@ host -> registration.manager: "add(module), start(), stop()" {class: calls}
 host -> registration.identities: "register types, issue authorities" {class: calls}
 registration.modules.nem -> capabilities.neural: "wraps" {class: knows}
 registration.modules.eem -> capabilities.events: "wraps" {class: knows}
-registration.modules.tem -> capabilities.tools: "wraps; add_provider()" {class: calls}
+registration.modules.tem -> capabilities.tools: "wraps; bind and register providers" {class: calls}
 registration.modules.tpm -> capabilities.native: "wraps" {class: knows}
 capabilities.mcp -> registration.contracts.provider: "would provide" {class: planned-edge}
 
@@ -99,6 +99,7 @@ capabilities.tools -> capabilities.native: "invoke(name, arguments)" {class: cal
 capabilities.neural -> capabilities.providers: "capabilities() / operation-specific inference" {class: calls}
 capabilities.neural -> registration.identities: "mint and retire\nmiax.neural.request/1" {class: calls}
 capabilities.events -> registration.identities: "mint and retire\nmiax.event.subscription/1" {class: calls}
+capabilities.tools -> registration.identities: "mint and retire\nmiax.tools.tool/1 and miax.tools.call/1" {class: calls}
 host -> capabilities.neural: "submit inference" {class: calls}
 host -> capabilities.events: "publish; owning module pulls" {class: calls}
-host -> capabilities.tools: "list definitions; invoke by name and arguments" {class: calls}
+host -> capabilities.tools: "list specs; invoke by name; optional gate" {class: calls}

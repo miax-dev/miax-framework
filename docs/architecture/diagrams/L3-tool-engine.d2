@@ -4,45 +4,74 @@
 direction: right
 title: "Tool Engine internals (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 
-host: "Application orchestration" {class: external}
+host: "Application orchestration" {class: external; tooltip: "Decides whether a model's ToolCall becomes invoke. May supply a gate. There is no agent loop."}
 core: "MIAX Core registry" {class: external; link: ./L3-core.svg}
+identities: "Identity registry" {class: external; tooltip: "Composition registry after module start. Direct use keeps a private registry."; link: ./data-identity-registry.svg}
 
 tools: "miax.tools" {
   class: boundary
   module: "Tool Engine module\nToolEngineModule (miax.tools)" {
     class: component
-    tooltip: "start(): subscribe to miax.tools.provider/1 (earlier providers replayed), then provide miax.tools/1. stop(): remove every provider."
+    tooltip: "start(): bind the composition identity registry, subscribe to miax.tools.provider/1, then provide miax.tools/1. stop(): remove every provider and retire its tool identities."
     link: ../../../src/miax/tools/module.py
   }
   engine: "Tool Engine\nToolEngine" {
     class: component
-    tooltip: "Keeps an ordered provider list. No state per call; nothing is cached."
+    tooltip: "Keeps the registered tools. specs() reads that registry. refresh re-reads one provider. Timeout defaults to 30 seconds and result text to 16000 characters."
     link: ../../../src/miax/tools/engine.py
   }
-  catalog: "Catalog\n_catalog()" {class: component; tooltip: "Rebuilt on every specs() and invoke(): asks each provider for tools(). Invalid names are skipped; a name already taken is shadowed (first provider wins). A provider that fails to list is skipped."}
-  invoke: "Invocation\ninvoke(name, arguments)" {class: component; tooltip: "Unknown tool, missing required arguments, TypeError, timeout (30 s) and exceptions all become ToolResult(is_error=True). Results longer than 16000 characters are truncated."}
-  provider: "Tool provider protocol\nToolProvider: id, tools(), invoke()" {class: contract}
-  pmodule: "Tool provider module\nToolProviderModule" {class: component; tooltip: "Provides one ToolProvider under miax.tools.provider/1."}
-  native: "Native tools\nNativeTools" {class: component; tooltip: "In-process Python functions. tool() decorator or add(definition, function); sync or async."}
-  system: "System tools\nsystem_tools(): get_current_time" {class: component; link: ../../../src/miax/tools/system.py}
+  registry: "Registered tools\nmiax.tools.tool/1" {
+    class: component
+    tooltip: "Issued by the provider authority. can_issue is false and the identity is not durable. The record holds description, input schema, optional output schema, and hints. The name is the invocation key. The same definition keeps its identity. A changed definition retires the old identity and issues a new one. Two providers using one name is a conflict; the first stays."
+  }
+  gate: "Host gate" {
+    class: component
+    tooltip: "Optional. Sees the registered tool, the checked arguments, and the call identity. Return True to run the tool. Denial is an error result and does not run it. No gate means the host already decided by calling invoke. The engine does not open a dialog. Hints are data, not a permission decision."
+  }
+  call: "Call identity\nmiax.tools.call/1" {
+    class: component
+    tooltip: "Minted for every attempt on a known tool, issued by the provider authority, and linked to the tool with invokes. The result carries it. It is retired when the attempt finishes, including denial, invalid arguments, timeout, and a tool exception. can_issue is false and the identity is not durable."
+  }
+  invoke: "Invocation\ninvoke(name, arguments)" {
+    class: component
+    tooltip: "Checks arguments before the function runs. Missing required fields, wrong types, and unexpected fields when additionalProperties is false are invalid_arguments and do not call the function. Result codes are ok, unknown_tool, invalid_arguments, denied, timed_out, and failed. Ordinary failures stay results."
+  }
+  provider: "Tool provider protocol\nToolProvider" {
+    class: contract
+    tooltip: "id, authority, tools(), and invoke(). The provider module sets the module authority before providing the provider."
+  }
+  pmodule: "Tool provider module\nToolProviderModule" {
+    class: component
+    tooltip: "Sets the provider authority to the module identity and provides it under miax.tools.provider/1."
+    link: ../../../src/miax/tools/module.py
+  }
+  native: "Native tools\nNativeTools" {
+    class: component
+    tooltip: "In-process Python functions. tool() decorator or add(definition, function). Sync or async."
+  }
+  system: "System tools\nsystem_tools(): get_current_time" {
+    class: component
+    tooltip: "get_current_time is marked read-only. The hint is data."
+    link: ../../../src/miax/tools/system.py
+  }
 
-  module <-> engine: "add_provider() / remove_provider()" {class: owns}
-  engine -> catalog: "" {class: calls}
+  module -> engine: "bind(identities);\nadd_provider() / remove_provider()" {class: calls}
+  engine -> registry: "issue, refresh, retire" {class: owns}
   engine -> invoke: "" {class: calls}
-  catalog -> provider: "tools()" {class: contract-use}
-  invoke -> provider: "invoke(name, arguments)" {class: contract-use}
+  invoke -> gate: "allow before run" {class: calls}
+  invoke -> call: "mint, link invokes, retire" {class: owns}
+  registry -> provider: "tools() on refresh" {class: contract-use}
+  invoke -> provider: "invoke checked arguments" {class: contract-use}
   native -> provider: "implements" {class: contract-use}
   system -> native: "builds" {class: calls}
-  pmodule -> native: "wraps" {class: knows}
+  pmodule -> provider: "sets authority, then provides" {class: calls}
 }
 
-mcp: "MCP tool provider" {class: planned}
-permissions: "Permissions and\nconfirmation for tools" {class: planned}
-identity: "Tool identity and\nrelationships" {class: planned}
+mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would implement the provider protocol. Remote annotations stay untrusted data. No client in this engine."}
 
-host -> tools.engine: "specs() → ToolDefinition records\ninvoke(name, arguments) → ToolResult" {class: calls}
+host -> tools.engine: "specs() → ToolSpec\ninvoke(name, arguments) → ToolResult" {class: calls}
+host -> tools.gate: "optional allow or deny" {class: calls}
 tools.module -> core: "subscribe(miax.tools.provider/1),\nprovide(miax.tools/1)" {class: contract-use}
 tools.pmodule -> core: "provide(miax.tools.provider/1)" {class: contract-use}
+tools.engine -> identities: "mint and retire\ntool and call identities" {class: calls}
 mcp -> tools.provider: "would implement" {class: planned-edge}
-permissions -> tools.invoke: "" {class: planned-edge}
-identity -> tools.catalog: "" {class: planned-edge}

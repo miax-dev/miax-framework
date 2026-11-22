@@ -7,8 +7,8 @@ Implemented Python contracts, examples and resource-lifetime rules. See the
 ## Identity registry
 
 `miax.identity.IdentityRegistry` mints opaque `Identity` values for component
-instances such as module authorities, inference requests, and event
-subscriptions. Callers compare,
+instances such as module authorities, inference requests, event
+subscriptions, tools, and calls. Callers compare,
 hash, and store `str(identity)`. They do not choose the identifier. The text
 is a UUID and is the only form that crosses a storage or log boundary.
 
@@ -139,18 +139,113 @@ engine.publish(Event('sensor.reading/1', {'value': 1}, authority))
 reading = subscription.pull()
 ```
 
-## Composing inference and tools
+## Tool Engine
 
-The framework does not provide a conversation runner, agent loop or chat server.
-A host provides the message history and tool definitions to `TextGeneration`,
-and gets text and structured tool calls back. `Message`, `ToolSpec` and
-`ToolCall` live in `miax.neural.text.messages`. Separately, `ToolEngine.specs()`
-lists registered `ToolDefinition` records. The host can select definitions and
-turn them into model-facing `ToolSpec` values. If the host approves a model's
-request, it calls `await tool_engine.invoke(call.name, call.arguments)`; the
-call ID and provider metadata stay on the inference side of the boundary.
-The host decides whether to feed the result back to the model. Neither engine
-needs the other, and inference never invokes tools on its own.
+The framework does not provide a conversation runner, agent loop, or chat server.
+A host provides the message history and tool definitions to `TextGeneration`
+and gets text and structured tool calls back. `Message`, `ToolSpec`, and
+`ToolCall` live in `miax.neural.text.messages`. The Neural Engine does not
+invoke tools. The Tool Engine does not submit inference.
+
+`ToolEngine.specs()` reads the tools already registered with the engine. It
+does not ask providers again. A host selects from those records and can send
+`RegisteredTool.spec()` to a model as a `ToolSpec`. If the host approves a
+model's request, it calls `await engine.invoke(call.name, call.arguments)`.
+The model call id and provider metadata stay on the inference side. The host
+decides whether to feed the result back to the model.
+
+`ToolEngineModule` provides `miax.tools/1` (`TOOL_ENGINE`) and subscribes to
+`miax.tools.provider/1` (`TOOL_PROVIDER`). On start it binds Core's identity
+registry when no tool or call from the engine's current registry is still
+active. `ToolEngine()` keeps a private registry until then. `ToolProviderModule`
+sets the provider's `authority` to the module authority before providing it.
+The engine then issues each accepted tool as `miax.tools.tool/1` (`TOOL_TYPE`)
+from that authority. A tool name is the invocation key: 1-64 characters of
+letters, digits, `_`, and `-`. A tool identity is minted separately.
+
+The stored definition holds the description, input schema, optional output
+schema, and hints. Hints are `read_only`, `destructive`, `idempotent`, and
+`open_world`. They are data. The engine does not treat them as permission.
+`miax.tools.system.system_tools()` offers `get_current_time`, marked read-only.
+`NativeTools` hosts in-process functions, synchronous or asynchronous.
+
+The same provider may register the same name and definition again, and that
+identity stays. A changed definition retires the old identity and issues a new
+one. `refresh` re-reads one provider: new names are issued and removed names
+are retired. Two providers using one name is a conflict. The second tool is
+refused, the first stays, and `add_provider` or `refresh` returns that
+`ToolRefusal`. Later `engine.refusals` still lists it. Removing the first
+provider does not adopt the second tool until that provider is refreshed.
+
+A definition is refused when a schema uses `$ref`, `anyOf`, `oneOf`, `allOf`,
+or `not`. Accepted schemas are object schemas whose properties use `string`,
+`number`, `integer`, `boolean`, `array`, and `object`, plus `required`,
+`enum`, and boolean `additionalProperties`. `ToolRefusal.code` is
+`invalid_name`, `invalid_schema`, or `conflict`.
+
+`invoke` checks the arguments before the function runs. A missing required
+field, a wrong type, or an unexpected field when `additionalProperties` is
+false becomes `invalid_arguments` and does not call the function or the gate.
+The host may set `engine.gate` to a function of `(tool, arguments, call)`.
+Return `True` to run the tool. Any other result is `denied` and does not call
+the function. With no gate, calling `invoke` is the host's decision. The
+engine does not open a dialog.
+
+Every attempt on a known tool mints `miax.tools.call/1` (`CALL_TYPE`), issued
+by the same provider authority, and links it to the tool with `invokes`. The
+`ToolResult` carries that identity. The identity is retired when the attempt
+finishes, including denial, invalid arguments, timeout, and a tool exception.
+An unknown tool returns `unknown_tool` and does not mint an identity. Timeout
+defaults to 30 seconds (`timeout`) and result text to 16,000 characters
+(`max_result`).
+
+`ToolResult.code` is `ok`, `unknown_tool`, `invalid_arguments`, `denied`,
+`timed_out`, or `failed`. `is_error` is false only for `ok`. Ordinary failures
+stay results and are not raised. `ToolResult(message, True)` remains a failure
+when the caller does not choose a code.
+
+`miax.tools.tool/1` and `miax.tools.call/1` cannot issue identities and are
+not durable. If either type is already registered with those flags, the first
+registrar remains, even when that registrar is a different identity. A
+registration that can issue identities or is durable is refused. When the type
+is missing, the engine registers it with the registry root. Provider
+authorities issue the tool and call instances.
+
+No MCP client is included. A later adapter implements the provider protocol:
+list tools, invoke one by name, and map content plus an error flag onto
+`ToolResult`. Remote annotations stay untrusted data. The tool engine does not
+publish events. A host that wants a call event can publish it from the result.
+
+```python
+from miax.core import Core
+from miax.tools import (
+    NativeTools, ToolDefinition, ToolEngine, ToolEngineModule, ToolHints, ToolProviderModule,
+)
+
+def echo(text: str) -> str:
+    return text
+
+tools = NativeTools("app.tools")
+tools.add(ToolDefinition(
+    "echo", "Repeat text",
+    {"type": "object", "properties": {"text": {"type": "string"}},
+     "required": ["text"], "additionalProperties": False},
+    hints=ToolHints(read_only=True),
+), echo)
+engine = ToolEngine()
+engine.gate = lambda tool, arguments, call: tool.definition.hints.read_only
+core = Core()
+core.modules.add(ToolProviderModule(tools))
+core.modules.add(ToolEngineModule(engine))
+await core.modules.start()
+offered = engine.specs()[0].spec()
+result = await engine.invoke("echo", {"text": "hi"})
+```
+
+`ToolError` codes for refused engine operations include `conflict`,
+`not_an_authority`, `unknown_provider`, and `failed`. Identity failures keep
+their registry codes. A refused definition is a `ToolRefusal`, not a raised
+`ToolError`.
 
 ## Speech and audio
 
