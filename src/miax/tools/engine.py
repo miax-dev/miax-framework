@@ -126,6 +126,16 @@ class ToolRefusal:
     message: str
 
 
+@dataclass(frozen=True)
+class ProviderFailure:
+    """A provider whose latest registration or refresh failed."""
+
+    provider: object
+    provider_id: str | None
+    code: str
+    message: str
+
+
 class RegisteredTool:
     """A registered definition and the identity given to it.
 
@@ -399,6 +409,7 @@ class ToolEngine:
         self._providers: dict[str, ToolProvider] = {}
         self._tools: dict[_Key, _LiveTool] = {}
         self._refusals: dict[str, tuple[ToolRefusal, ...]] = {}
+        self._provider_failures: list[ProviderFailure] = []
 
     def add_provider(self, provider: ToolProvider) -> tuple[ToolRefusal, ...]:
         """Register a provider and read its tools. Adding the same provider refreshes it.
@@ -407,10 +418,14 @@ class ToolEngine:
         """
         provider_id = getattr(provider, 'id', None)
         if not isinstance(provider_id, str) or not provider_id:
-            raise ToolError('invalid_provider', 'A tool provider needs a non-empty string id.')
+            error = ToolError('invalid_provider', 'A tool provider needs a non-empty string id.')
+            self._record_provider_failure(provider, error)
+            raise error
         existing = self._providers.get(provider_id)
         if existing is not None and existing is not provider:
-            raise ToolError('conflict', f'Another tool provider already uses the id {provider_id}.')
+            error = ToolError('conflict', f'Another tool provider already uses the id {provider_id}.')
+            self._record_provider_failure(provider, error)
+            raise error
         self._providers[provider_id] = provider
         return self.refresh(provider)
 
@@ -425,7 +440,11 @@ class ToolEngine:
             listed = tuple(provider.tools())
         except Exception as error:
             log.exception('Tool provider %s could not list tools', provider_id)
-            raise ToolError('failed', f'Tool provider {provider_id} could not list tools: {error}') from error
+            self._tools = {key: live for key, live in self._tools.items() if key[0] != provider_id}
+            self._refusals.pop(provider_id, None)
+            failure = ToolError('failed', f'Tool provider {provider_id} could not list tools: {error}')
+            self._record_provider_failure(provider, failure)
+            raise failure from error
         refusals: list[ToolRefusal] = []
         accepted: dict[str, tuple[ToolDefinition, dict[str, Any], str | None, str]] = {}
         for item in listed:
@@ -452,10 +471,12 @@ class ToolEngine:
         tools.update(updated)
         self._tools = tools
         self._refusals[provider_id] = tuple(refusals)
+        self._clear_provider_failure(provider)
         return tuple(refusals)
 
     def remove_provider(self, provider: ToolProvider) -> None:
         """Drop a provider and the tools it registered."""
+        self._clear_provider_failure(provider)
         provider_id = getattr(provider, 'id', None)
         if self._providers.get(provider_id) is not provider:
             return
@@ -471,6 +492,20 @@ class ToolEngine:
     def refusals(self) -> tuple[ToolRefusal, ...]:
         """Definitions refused by the latest refresh of each provider."""
         return tuple(refusal for refusals in self._refusals.values() for refusal in refusals)
+
+    @property
+    def provider_failures(self) -> tuple[ProviderFailure, ...]:
+        """Latest provider registration or listing failures, until retried or removed."""
+        return tuple(self._provider_failures)
+
+    def _record_provider_failure(self, provider: object, error: ToolError) -> None:
+        self._clear_provider_failure(provider)
+        provider_id = getattr(provider, 'id', None)
+        self._provider_failures.append(ProviderFailure(
+            provider, provider_id if isinstance(provider_id, str) else None, error.code, str(error)))
+
+    def _clear_provider_failure(self, provider: object) -> None:
+        self._provider_failures = [item for item in self._provider_failures if item.provider is not provider]
 
     def specs(self) -> tuple[RegisteredTool, ...]:
         """Registered tools by provider, then listing order. This does not ask providers again."""

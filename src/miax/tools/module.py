@@ -1,7 +1,11 @@
 """Tool Engine and tool providers as MIAX modules."""
 
+import logging
+
 from ..core.module import Module, ModuleContext
-from .engine import TOOL_ENGINE, TOOL_PROVIDER, ToolEngine, ToolProvider
+from .engine import TOOL_ENGINE, TOOL_PROVIDER, ToolEngine, ToolError, ToolProvider
+
+log = logging.getLogger(__name__)
 
 
 class ToolEngineModule(Module):
@@ -13,13 +17,21 @@ class ToolEngineModule(Module):
         self.engine = engine or ToolEngine()
 
     async def start(self, context: ModuleContext) -> None:
-        context.subscribe(TOOL_PROVIDER, lambda item: self.engine.add_provider(item.implementation),
+        def add(item):
+            try:
+                self.engine.add_provider(item.implementation)
+            except ToolError as error:
+                log.error('Tool provider registration failed (%s): %s', item.owner, error)
+
+        context.subscribe(TOOL_PROVIDER, add,
                           lambda item: self.engine.remove_provider(item.implementation))
         context.provide(TOOL_ENGINE, self.engine)
 
     async def stop(self) -> None:
         for provider in self.engine.providers:
             self.engine.remove_provider(provider)
+        for failure in self.engine.provider_failures:
+            self.engine.remove_provider(failure.provider)
 
 
 class ToolProviderModule(Module):

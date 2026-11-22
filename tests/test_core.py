@@ -82,6 +82,64 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
                 await core.modules.stop()
                 self.assertEqual(engine.specs(), ())
 
+    async def test_provider_failure_is_scoped_visible_and_retryable(self):
+        class Unavailable(NativeTools):
+            def __init__(self):
+                super().__init__('weather')
+                self.available = False
+
+            def tools(self):
+                if not self.available:
+                    raise RuntimeError('unavailable')
+                return super().tools()
+
+        for engine_first in (False, True):
+            with self.subTest(engine_first=engine_first):
+                weather = Unavailable()
+                weather.add(ToolDefinition('forecast', 'Forecast'), lambda: 'sunny')
+                working = NativeTools('working')
+                working.add(ToolDefinition('ping', 'Ping'), lambda: 'pong')
+                engine = ToolEngine()
+                core = Core()
+                modules = [ToolEngineModule(engine), ToolProviderModule(weather),
+                           ToolProviderModule(working)]
+                if not engine_first:
+                    modules = [modules[1], modules[2], modules[0]]
+                for module in modules:
+                    core.modules.add(module)
+                with self.assertLogs('miax.tools', level='ERROR'):
+                    await core.modules.start()
+                self.assertEqual(core.modules.state, 'ready')
+                self.assertEqual((await engine.invoke('ping', {})).content, 'pong')
+                self.assertEqual([(item.provider_id, item.code) for item in engine.provider_failures],
+                                 [('weather', 'failed')])
+                weather.available = True
+                engine.refresh(weather)
+                self.assertEqual(engine.provider_failures, ())
+                self.assertEqual((await engine.invoke('forecast', {})).content, 'sunny')
+                weather.available = False
+                with self.assertLogs('miax.tools', level='ERROR'), self.assertRaises(ToolError):
+                    engine.refresh(weather)
+                self.assertEqual((await engine.invoke('forecast', {})).code, 'unknown_tool')
+                self.assertEqual((await engine.invoke('ping', {})).content, 'pong')
+                await core.modules.stop()
+                self.assertEqual(engine.provider_failures, ())
+
+    async def test_runtime_provider_conflict_is_visible_and_can_be_retried(self):
+        engine = ToolEngine()
+        first, second = NativeTools('shared'), NativeTools('shared')
+        first.add(ToolDefinition('one', 'One'), lambda: 'one')
+        second.add(ToolDefinition('two', 'Two'), lambda: 'two')
+        engine.add_provider(first)
+        with self.assertRaises(ToolError):
+            engine.add_provider(second)
+        self.assertIs(engine.provider_failures[0].provider, second)
+        self.assertEqual((await engine.invoke('one', {})).content, 'one')
+        engine.remove_provider(first)
+        engine.add_provider(second)
+        self.assertEqual(engine.provider_failures, ())
+        self.assertEqual((await engine.invoke('two', {})).content, 'two')
+
     async def test_module_id_is_the_only_module_identifier(self):
         core = Core()
         seen = []
