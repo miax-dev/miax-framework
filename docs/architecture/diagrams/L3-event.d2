@@ -11,7 +11,7 @@ event: "miax.event" {
   class: boundary
   module: "Event Engine module\nEventEngineModule (miax.event)" {
     class: component
-    tooltip: "start(): provide miax.event/1. stop(): close the engine. Core does not construct it."
+    tooltip: "start(): provide miax.event/1. stop(): close the engine unless the host chooses close_on_stop=false. Core does not construct it."
     link: ../../../src/miax/event/module.py
   }
   engine: "EventEngine" {
@@ -37,7 +37,7 @@ event: "miax.event" {
     tooltip: "One queue per subscription. Overflow clears that queue, leaves one lag error, and ends that subscription. Other subscribers and the publisher continue. pull is synchronous and does not block."
   }
 
-  module -> engine: "close() on stop" {class: calls}
+  module -> engine: "close() on stop by default" {class: calls}
   engine -> types: "exact type match" {class: calls}
   engine <-> subscription: "holds active subscriptions only" {class: owns}
   subscription <-> queue: "stores accepted events" {class: owns}
@@ -51,6 +51,6 @@ publisher -> event.engine: "publish(event)" {class: calls}
 owner -> event.subscription: "pull() or receive()" {class: calls}
 event.queue -> owner: "next event, or lagged" {class: calls}
 event.module -> contract: "provide" {class: contract-use}
-manager: "Module manager\n(miax.core.modules)" {class: external; tooltip: "Registers miax.core.module.state/1 and publishes each module state change: module, state, error. See L3-core."; link: ./L3-core.svg}
+manager: "Module manager\n(miax.core.modules)" {class: external; tooltip: "Registers miax.core.module.state/1 and publishes subsequent state changes to provided or host-attached engines. See L3-core."; link: ./L3-core.svg}
 manager -> event.engine: "publish(miax.core.module.state/1)" {class: calls}
 daemon -> event.engine: "would run subscribers" {class: planned-edge}

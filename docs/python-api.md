@@ -49,12 +49,35 @@ released or stopped; the error propagates and the host may retry `stop()`.
 
 When an Event Engine is provided under `miax.event/1`, the manager registers
 `miax.core.module.state/1` (registrar `Identity('miax.core.modules')`) and
-publishes every module state change: `starting`, `active`, `failed`,
+publishes subsequent module state changes: `starting`, `active`, `failed`,
 `stopping`, and `stopped`. The payload is `{"module": id, "state": state,
-"error": message or None}`. Changes before the Event Engine module is active
-are not published, and none are published without one. A publication failure
-is logged and never changes the lifecycle. To see every change, register the
-same type and subscribe before `start()`.
+"error": message or None}`. Changes before the Event Engine is available are
+not replayed. A publication failure is logged and never changes the lifecycle.
+To observe from the first transition, attach a host-owned engine and subscribe
+before startup:
+
+```python
+from miax.core import Core
+from miax.event import EventEngine
+from miax.event.module import EventEngineModule
+from miax.identity import Identity
+
+core = Core()
+events = EventEngine()
+core.modules.attach_event_engine(events)  # registers the event type
+subscription = events.subscribe("miax.core.module.state/1", subscriber=Identity("observer"))
+core.modules.add(EventEngineModule(events, close_on_stop=False))
+await core.modules.start()
+await core.modules.stop()
+core.modules.detach_event_engine(events)
+events.close()  # the host owns this engine
+```
+
+An attached engine need not be a module. When the same engine is also provided
+under the contract, it receives each event only once. Attachment does not
+transfer ownership or close the engine; `close_on_stop=False` keeps the
+module from closing a host-owned engine before the final transition.
+With no attached or provided engine, nothing is published.
 
 Each inference handle's `id` is a new `Identity`.
 `InferenceSnapshot.request_id` and `InferenceDelta.request_id` carry it.

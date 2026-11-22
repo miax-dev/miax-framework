@@ -9,11 +9,15 @@ class EventEngineModule(Module):
     version = '1'
     provides = (EVENT_ENGINE,)
 
-    def __init__(self, engine: EventEngine | None = None):
+    def __init__(self, engine: EventEngine | None = None, *, close_on_stop: bool = True):
+        if type(close_on_stop) is not bool:
+            raise ValueError('close_on_stop must be a boolean.')
         self.engine = engine or EventEngine()
+        self.close_on_stop = close_on_stop
 
     async def start(self, context: ModuleContext) -> None:
         context.provide(EVENT_ENGINE, self.engine)
 
     async def stop(self) -> None:
-        self.engine.close()
+        if self.close_on_stop:
+            self.engine.close()

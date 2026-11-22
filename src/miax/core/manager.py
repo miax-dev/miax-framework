@@ -4,9 +4,9 @@ Core constructs one manager with the contract registry. The host adds, starts,
 and stops modules here. The manager uses the registry and does not replace it. It is not a module. Package loading, hot
 add/remove, and module hand-over are future manager work and are not implemented.
 
-When an Event Engine is provided under ``miax.event/1``, the manager publishes
-each module state change as ``miax.core.module.state/1``. Without one, nothing
-is published. A failed publication is logged and never affects the lifecycle.
+When an Event Engine is provided under ``miax.event/1`` or attached by the
+host, the manager publishes module state changes as ``miax.core.module.state/1``.
+A failed publication is logged and never affects the lifecycle.
 """
 
 from dataclasses import dataclass
@@ -39,6 +39,7 @@ class ModuleManager:
         self._entries: dict[str, _Entry] = {}
         self._started: list[str] = []
         self._events: list[object] = []
+        self._attached_events: list[object] = []
         self.state = 'stopped'
         registry.subscribe(EVENT_ENGINE, self._event_engine_added, self._event_engine_removed, owner=MANAGER)
 
@@ -56,6 +57,16 @@ class ModuleManager:
 
     def module(self, identifier: str):
         return self._entries[identifier].module
+
+    def attach_event_engine(self, engine) -> None:
+        """Publish subsequent state changes to a host-owned Event Engine."""
+        engine.register_type(MODULE_STATE, registrar=Identity(MANAGER))
+        if not any(item is engine for item in self._attached_events):
+            self._attached_events.append(engine)
+
+    def detach_event_engine(self, engine) -> None:
+        """Stop publishing to the host-attached engine; do not close it."""
+        self._attached_events = [item for item in self._attached_events if item is not engine]
 
     def order(self) -> list[str]:
         """Providers start before consumers; ties keep insertion order."""
@@ -147,11 +158,15 @@ class ModuleManager:
         entry.state = state
         if error is not None:
             entry.error = error
-        if not self._events:
+        if not self._events and not self._attached_events:
             return
         from miax.event.engine import Event
         event = Event(MODULE_STATE, {'module': identifier, 'state': state, 'error': error}, Identity(MANAGER))
-        for engine in tuple(self._events):
+        engines = []
+        for engine in (*self._attached_events, *self._events):
+            if not any(item is engine for item in engines):
+                engines.append(engine)
+        for engine in engines:
             try:
                 engine.publish(event)
             except Exception:  # noqa: BLE001 - events report the lifecycle; they never change it

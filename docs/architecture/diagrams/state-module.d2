@@ -17,6 +17,6 @@ starting -> failed: "missing_dependency, start() raised,\ncontract_not_provided"
 active -> stopping: "stop() (reverse order)" {class: transition}
 stopping -> stopped: "stop() ok" {class: transition}
 stopping -> failed: "stop() raised" {class: transition}
-note: "Each change except inactive is published as\nmiax.core.module.state/1 when miax.event/1 is provided." {shape: text; near: bottom-center}
+note: "Each change except inactive is published as\nmiax.core.module.state/1 when an engine is provided or attached." {shape: text; near: bottom-center}
 stopped -> inactive: "next start()" {class: transition}
 failed -> inactive: "next start()" {class: transition}

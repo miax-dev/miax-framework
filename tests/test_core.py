@@ -261,6 +261,46 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
         ])
         self.assertEqual(core.modules.status()['modules']['miax.event']['state'], 'stopped')
 
+    async def test_attached_event_engine_observes_start_and_stop_without_duplicates(self):
+        from miax.event import EventEngine
+        from miax.event.module import EventEngineModule
+        engine = EventEngine()
+        core = Core()
+        core.modules.attach_event_engine(engine)
+        core.modules.attach_event_engine(engine)
+        seen = engine.subscribe('miax.core.module.state/1', subscriber=Identity('test'))
+        core.modules.add(EventEngineModule(engine, close_on_stop=False))
+        core.modules.add(FunctionModule('worker'))
+        await core.modules.start()
+        await core.modules.stop()
+        events = []
+        while (event := seen.pull()) is not None:
+            events.append((event.payload['module'], event.payload['state']))
+        self.assertEqual(events, [
+            ('miax.event', 'starting'), ('miax.event', 'active'),
+            ('worker', 'starting'), ('worker', 'active'),
+            ('worker', 'stopping'), ('worker', 'stopped'),
+            ('miax.event', 'stopping'), ('miax.event', 'stopped'),
+        ])
+        self.assertTrue(seen.active)
+        core.modules.detach_event_engine(engine)
+        engine.close()
+
+    async def test_detaching_attached_engine_does_not_remove_contract_delivery(self):
+        from miax.event import EventEngine
+        from miax.event.module import EventEngineModule
+        engine = EventEngine()
+        core = Core()
+        core.modules.attach_event_engine(engine)
+        seen = engine.subscribe('miax.core.module.state/1', subscriber=Identity('test'))
+        core.modules.add(EventEngineModule(engine, close_on_stop=False))
+        await core.modules.start()
+        core.modules.detach_event_engine(engine)
+        await core.modules.stop()
+        self.assertEqual([(event.payload['state']) for event in iter(seen.pull, None)],
+                         ['starting', 'active', 'stopping'])
+        engine.close()
+
     def test_module_manager_holds_the_entries(self):
         core = Core()
         module = FunctionModule('kept')
