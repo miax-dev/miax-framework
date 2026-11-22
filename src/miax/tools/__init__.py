@@ -6,10 +6,11 @@ from .engine import (
     ToolEngine, ToolError, ToolGate, ToolHints, ToolProvider, ToolRefusal, ToolResult,
 )
 from .module import ToolEngineModule, ToolProviderModule
+from .scoped import ScopedTools
 
 __all__ = [
     'MAX_RESULT', 'TOOL_ENGINE', 'TOOL_PROVIDER', 'BasicSchemaValidator', 'NativeTools', 'ProviderFailure', 'RegisteredTool',
     'SchemaValidator',
     'ToolDefinition', 'ToolEngine', 'ToolEngineModule', 'ToolError', 'ToolGate', 'ToolHints', 'ToolProvider',
-    'ToolProviderModule', 'ToolRefusal', 'ToolResult',
+    'ScopedTools', 'ToolProviderModule', 'ToolRefusal', 'ToolResult',
 ]
