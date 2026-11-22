@@ -476,10 +476,11 @@ must already exist; there is no hidden default data directory. The caller owns
 and closes the catalog independently of `NeuralEngine.aclose()`. It stores
 families, models, variants and connection-specific offerings, capabilities,
 availability observations, aliases and caller-supplied offering properties.
-It stores neither credentials nor conversations. Pass a saved
-`IdentityRegistry` to mint generated discovery and match row ids as
-`miax.neural.catalog/1`. Caller-supplied ids stay host keys. The `identity`
-column remains weight evidence, not a registry identity.
+It stores neither credentials nor conversations. The catalog generates its own
+row ids in the same SQLite transaction as the row, so a row and its id are
+never saved separately. It does not use an `IdentityRegistry`. Caller-supplied
+ids stay host keys. The `identity` column remains weight evidence, not a
+registry identity.
 
 ```python
 from miax.neural import ModelCatalog, ModelReference, NeuralEngine, TextGeneration
@@ -659,9 +660,9 @@ user approval or choose models. The host calls `approve(scope_id, offering_id,
 amount=..., currency=..., expires_at=...)` only after approval for that exact
 model/connection offering within a bounded task/session. Reapproving a cap never
 resets existing charges or reservations; revocation blocks new paid reservations
-without pretending outstanding remote work was refunded. Pass the same saved
-`IdentityRegistry` to require each quote id to be an active `miax.neural.grant/1`
-identity. The reservation stores `str(identity)`.
+without pretending outstanding remote work was refunded. Each quote generates
+its own id, and the ledger stores it with the reservation in its own SQLite
+transaction. The ledger does not use an `IdentityRegistry`.
 
 ```python
 from miax.neural.budget.spending import BudgetedText, SpendingLedger, SpendingQuote
