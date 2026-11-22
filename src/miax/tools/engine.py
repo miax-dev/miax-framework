@@ -27,14 +27,15 @@ _TYPES = frozenset({'string', 'number', 'integer', 'boolean', 'array', 'object'}
 _KEYWORDS = frozenset({'type', 'properties', 'required', 'enum', 'additionalProperties', 'items'})
 _ANNOTATIONS = frozenset({'description', 'title', 'default', 'examples', '$comment', 'deprecated'})
 _RESULT_CODES = frozenset({
-    'ok', 'unknown_tool', 'ambiguous_tool', 'invalid_arguments', 'denied', 'changed', 'timed_out', 'failed'})
+    'ok', 'unknown_tool', 'ambiguous_tool', 'invalid_arguments', 'denied', 'changed', 'timed_out', 'failed',
+    'unavailable'})
 _TYPE_LABEL = {
     'string': 'a string', 'number': 'a number', 'integer': 'an integer',
     'boolean': 'a boolean', 'array': 'an array', 'object': 'an object',
 }
 _INVALID = object()
 ResultCode = Literal['ok', 'unknown_tool', 'ambiguous_tool', 'invalid_arguments', 'denied', 'changed',
-                     'timed_out', 'failed']
+                     'timed_out', 'failed', 'unavailable']
 RefusalCode = Literal['invalid_name', 'invalid_schema']
 
 
@@ -410,6 +411,10 @@ class ToolEngine:
         self._tools: dict[_Key, _LiveTool] = {}
         self._refusals: dict[str, tuple[ToolRefusal, ...]] = {}
         self._provider_failures: list[ProviderFailure] = []
+        self._accepting = True
+        self._active: dict[asyncio.Task, int] = {}
+        self._idle = asyncio.Event()
+        self._idle.set()
 
     def add_provider(self, provider: ToolProvider) -> tuple[ToolRefusal, ...]:
         """Register a provider and read its tools. Adding the same provider refreshes it.
@@ -518,6 +523,37 @@ class ToolEngine:
         their own copy of the checked value. If the registration changes while
         the gate decides, the call is not run and the result code is ``changed``.
         """
+        if not self._accepting:
+            return ToolResult('The Tool Engine is stopping or stopped.', code='unavailable')
+        task = asyncio.current_task()
+        assert task is not None
+        self._active[task] = self._active.get(task, 0) + 1
+        self._idle.clear()
+        try:
+            return await self._invoke(name, arguments, provider=provider)
+        finally:
+            remaining = self._active[task] - 1
+            if remaining:
+                self._active[task] = remaining
+            else:
+                del self._active[task]
+            if not self._active:
+                self._idle.set()
+
+    async def aclose(self) -> None:
+        """Reject new calls and wait for accepted calls, including pending gates."""
+        if asyncio.current_task() in self._active:
+            raise ToolError('busy', 'A tool invocation cannot wait for itself to finish.')
+        self._accepting = False
+        await self._idle.wait()
+
+    def open(self) -> None:
+        """Allow calls again after a completed shutdown."""
+        if self._active:
+            raise ToolError('busy', 'Cannot open the Tool Engine while calls are draining.')
+        self._accepting = True
+
+    async def _invoke(self, name: str, arguments: Mapping[str, Any], *, provider: str | None) -> ToolResult:
         matches = [live for (owner, tool_name), live in self._tools.items()
                    if tool_name == name and (provider is None or owner == provider)]
         if not matches:

@@ -14,7 +14,7 @@ import logging
 
 from miax.identity import Identity
 
-from .module import ModuleContext
+from .module import ModuleContext, call
 from .registry import ContractRegistry, CoreError, Registration, validate_contract
 
 log = logging.getLogger(__name__)
@@ -122,6 +122,9 @@ class ModuleManager:
         if self.state == 'stopped' and not self._started:
             return
         self.state = 'stopping'
+        # Drain consumers before any provider resources are released.
+        for identifier in reversed(self._started):
+            await call(getattr(self._entries[identifier].module, 'prepare_stop', None))
         failure: BaseException | None = None
         while self._started:
             identifier = self._started.pop()

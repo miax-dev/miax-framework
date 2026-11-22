@@ -15,7 +15,7 @@ core: "miax.core" {
   }
   manager: "Module manager\nmanager.ModuleManager" {
     class: component
-    tooltip: "Owns the module table and composition state: stopped, starting, ready, stopping. add() only while stopped; the module id is the only module identifier. order() puts providers before consumers (requires and uses), keeps insertion order for ties, rejects missing dependencies and cycles. Not itself a module. Uses the contract registry and does not replace it. Subscribes to miax.event/1 as miax.core.modules; when an Event Engine is provided it registers miax.core.module.state/1 and publishes every module state change. A failed publication is logged and never changes the lifecycle."
+    tooltip: "Owns module table and composition state. Modules start in dependency order. Before stopping any module, optional prepare_stop hooks drain work in reverse order; then modules stop in reverse. Subscribes to miax.event/1 and publishes module state changes when available."
     link: ../../../src/miax/core/manager.py
   }
   entry: "Module entry\n_Entry (one per module)" {class: component; tooltip: "module, state (inactive, starting, active, stopping, stopped, failed) and last error. See state-module."; link: ./state-module.svg}
