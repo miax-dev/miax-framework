@@ -245,9 +245,13 @@ stay results and are not raised. `ToolResult(message, True)` remains a failure
 when the caller does not choose a code.
 
 `await engine.aclose()` rejects new calls with `unavailable` and waits for
-accepted calls, including any waiting at a gate. It does not impose a gate
-timeout or cancel calls, so a gate or provider that does not finish can delay
-shutdown. `engine.open()` allows calls again after draining. The module
+accepted calls, including gates, for `shutdown_timeout` seconds (default 30).
+It then cancels remaining calls and waits up to `cancellation_timeout`
+seconds (default 5) for cleanup. If calls ignore cancellation, it raises
+`ToolError('shutdown_timeout')`, leaving provider resources in place so the
+host can resolve the problem and retry. Cancellation cannot undo tool side
+effects or interrupt synchronous code blocking the event loop.
+`engine.open()` allows calls again after draining. The module
 manager drains the Tool Engine before stopping any provider modules, regardless
 of their start order. Hosts managing providers directly must keep their
 resources alive until their calls finish; removing a provider while a gate is
@@ -285,7 +289,7 @@ result = await engine.invoke("echo", {"text": "hi"})
 ```
 
 `ToolError` codes for refused engine operations include `invalid_provider`,
-`conflict`, `unknown_provider`, `failed`, and `busy`. A refused definition is a `ToolRefusal`, not a raised
+`conflict`, `unknown_provider`, `failed`, `busy`, and `shutdown_timeout`. A refused definition is a `ToolRefusal`, not a raised
 `ToolError`.
 
 ## Speech and audio

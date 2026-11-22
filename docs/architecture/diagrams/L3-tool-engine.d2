@@ -11,7 +11,7 @@ tools: "miax.tools" {
   class: boundary
   module: "Tool Engine module\nToolEngineModule (miax.tools)" {
     class: component
-    tooltip: "start(): open, subscribe to miax.tools.provider/1, and provide miax.tools/1. prepare_stop(): reject new calls and drain active calls before providers stop. stop(): remove providers and their tools."
+    tooltip: "start(): open, subscribe to miax.tools.provider/1, and provide miax.tools/1. prepare_stop(): reject new calls, drain then cancel overdue calls; report cancellation failures before providers stop. stop(): remove providers and their tools."
     link: ../../../src/miax/tools/module.py
   }
   engine: "Tool Engine\nToolEngine" {
