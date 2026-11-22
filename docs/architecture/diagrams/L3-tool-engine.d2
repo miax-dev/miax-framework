@@ -16,12 +16,12 @@ tools: "miax.tools" {
   }
   engine: "Tool Engine\nToolEngine" {
     class: component
-    tooltip: "Keeps the registered tools. specs() reads that registry. refresh re-reads one provider. Timeout defaults to 30 seconds and result text to 16000 characters."
+    tooltip: "Keeps the registered tools. specs() reads that registry. refresh re-reads one provider. Schemas are checked by a replaceable SchemaValidator (default BasicSchemaValidator, which refuses keywords it does not enforce). Timeout defaults to 30 seconds and result text to 16000 characters."
     link: ../../../src/miax/tools/engine.py
   }
   registry: "Registered tools\none Identity per tool" {
     class: component
-    tooltip: "Each tool has its own Identity. The record holds description, input schema, optional output schema, and hints. The name is the invocation key. The same definition keeps its identity. A changed definition gets a new identity. Two providers using one name is a conflict; the first stays."
+    tooltip: "Each tool has its own Identity. The record holds description, input schema, optional output schema, and hints. Keyed by provider id and name; two providers may share a name. Records are immutable and return schema copies. The same definition keeps its identity. A changed definition gets a new identity."
   }
   gate: "Host gate" {
     class: component
@@ -33,7 +33,7 @@ tools: "miax.tools" {
   }
   invoke: "Invocation\ninvoke(name, arguments)" {
     class: component
-    tooltip: "Checks arguments before the function runs. Missing required fields, wrong types, and unexpected fields when additionalProperties is false are invalid_arguments and do not call the function. Result codes are ok, unknown_tool, invalid_arguments, denied, timed_out, and failed. Ordinary failures stay results."
+    tooltip: "Validates a detached copy of the arguments with the SchemaValidator before the function runs; the gate and the function each get their own copy. A name offered by several providers is ambiguous_tool unless provider= selects one. A tool replaced while the gate waits is changed and does not run. Result codes are ok, unknown_tool, ambiguous_tool, invalid_arguments, denied, changed, timed_out, and failed. Ordinary failures stay results."
   }
   provider: "Tool provider protocol\nToolProvider" {
     class: contract
@@ -68,7 +68,7 @@ tools: "miax.tools" {
 
 mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would implement the provider protocol. Remote annotations stay untrusted data. No client in this engine."}
 
-host -> tools.engine: "specs() → ToolSpec\ninvoke(name, arguments) → ToolResult" {class: calls}
+host -> tools.engine: "specs() → RegisteredTool\ninvoke(name, arguments, provider) → ToolResult" {class: calls}
 host -> tools.gate: "optional allow or deny" {class: calls}
 tools.module -> core: "subscribe(miax.tools.provider/1),\nprovide(miax.tools/1)" {class: contract-use}
 tools.pmodule -> core: "provide(miax.tools.provider/1)" {class: contract-use}

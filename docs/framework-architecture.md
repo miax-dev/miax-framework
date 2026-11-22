@@ -219,22 +219,26 @@ extension infrastructure merely to reorganize consumer code.
 - **Tool Engine** (`miax.tools`, `miax.tools/1`) discovers and executes a named
   tool. The host decides whether a model's tool call becomes `invoke`. There is
   no agent loop, and neither engine calls the other. Providers register under
-  `miax.tools.provider/1`. Each accepted tool gets a new `Identity`. The tool
-  name is the invocation key, 1-64 characters of letters, digits, `_`, and `-`.
-  A tool identity is minted separately. The same provider may register the same
-  definition again and keep that identity. A changed definition gets a new one. Two providers using one name is a conflict:
-  the second tool is refused and the first stays. `specs()` reads this
-  registry. Schemas that use `$ref`, `anyOf`, `oneOf`, `allOf`, or `not` are
-  refused. Accepted schemas are objects whose properties are string, number,
-  integer, boolean, array, or object, with required, enum, and
-  additionalProperties. A registered tool can produce a `ToolSpec` from the
-  shared message type. `invoke` checks arguments before the function runs. The
-  host may set a gate that sees the registered tool, the checked arguments, and
-  the call identity. Denial is an error result. With no gate, calling `invoke`
+  `miax.tools.provider/1`. Each accepted tool gets a new `Identity`. Tools are
+  keyed by provider id and name (1-64 characters of letters, digits, `_`, and
+  `-`), so providers such as MCP servers may reuse names; an ambiguous name
+  needs `provider=` at invocation. The same provider may register the same
+  definition again and keep that identity. A changed definition gets a new one.
+  `specs()` reads this registry and returns immutable records whose schemas are
+  copies. Schemas go through a replaceable `SchemaValidator`; the default
+  `BasicSchemaValidator` enforces a small subset and refuses every keyword it
+  does not enforce. The Tool Engine does not import the Neural Engine;
+  converting a registered tool into a model-facing `ToolSpec` is the host's
+  job. `invoke` validates a detached copy of the arguments before the function
+  runs. The host may set a gate that sees the registered tool, its own copy of
+  the checked arguments, and the call identity. Denial is an error result. If
+  the tool is replaced or removed while the gate waits, the result is
+  `changed` and nothing runs. With no gate, calling `invoke`
   is the host's decision. The engine does not open a dialog. Hints
   (`read_only`, `destructive`, `idempotent`, `open_world`) are data. The engine
   does not treat them as permission. Every attempt has its own call identity. Results use a code: `ok`, `unknown_tool`,
-  `invalid_arguments`, `denied`, `timed_out`, or `failed`. Ordinary failures
+  `ambiguous_tool`, `invalid_arguments`, `denied`, `changed`, `timed_out`, or
+  `failed`. Ordinary failures
   are results. Timeout defaults to 30 seconds and result text to 16,000
   characters. `NativeTools` hosts in-process functions. `get_current_time` is
   marked read-only. An MCP adapter remains a later provider. The tool engine

@@ -131,16 +131,23 @@ and gets text and structured tool calls back. `Message`, `ToolSpec`, and
 invoke tools. The Tool Engine does not submit inference.
 
 `ToolEngine.specs()` reads the tools already registered with the engine. It
-does not ask providers again. A host selects from those records and can send
-`RegisteredTool.spec()` to a model as a `ToolSpec`. If the host approves a
-model's request, it calls `await engine.invoke(call.name, call.arguments)`.
+does not ask providers again. The Tool Engine does not import the Neural
+Engine. A host that offers tools to a model converts each `RegisteredTool`
+itself, for example `ToolSpec(tool.name, tool.description, tool.parameters)`.
+If the host approves a model's request, it calls
+`await engine.invoke(call.name, call.arguments)`.
 The model call id and provider metadata stay on the inference side. The host
 decides whether to feed the result back to the model.
 
 `ToolEngineModule` provides `miax.tools/1` (`TOOL_ENGINE`) and subscribes to
 `miax.tools.provider/1` (`TOOL_PROVIDER`). Each accepted tool gets a new
-`Identity`. A tool name is the invocation key: 1-64 characters of
-letters, digits, `_`, and `-`. A tool identity is minted separately.
+`Identity`. A tool name is 1-64 characters of letters, digits, `_`, and `-`.
+A tool is keyed by provider id and name, so two providers may offer the same
+name. A tool identity is minted separately.
+
+`RegisteredTool` is immutable. `parameters`, `output`, and `definition` return
+copies, so changing what `specs()` returned cannot change validation or
+execution.
 
 The stored definition holds the description, input schema, optional output
 schema, and hints. Hints are `read_only`, `destructive`, `idempotent`, and
@@ -150,33 +157,46 @@ schema, and hints. Hints are `read_only`, `destructive`, `idempotent`, and
 
 The same provider may register the same name and definition again, and that
 identity stays. A changed definition gets a new identity. `refresh` re-reads
-one provider: new names are added and removed names are dropped. Two providers using one name is a conflict. The second tool is
-refused, the first stays, and `add_provider` or `refresh` returns that
-`ToolRefusal`. Later `engine.refusals` still lists it. Removing the first
-provider does not adopt the second tool until that provider is refreshed.
+one provider: new names are added, removed names are dropped, and existing
+tools keep their position in `specs()`. A provider id must be a non-empty
+string. Adding a different provider object with an id already in use raises
+`ToolError('conflict')`. `add_provider` and `refresh` return the refused
+definitions as `ToolRefusal`s; `engine.refusals` keeps the latest per provider.
 
-A definition is refused when a schema uses `$ref`, `anyOf`, `oneOf`, `allOf`,
-or `not`. Accepted schemas are object schemas whose properties use `string`,
-`number`, `integer`, `boolean`, `array`, and `object`, plus `required`,
-`enum`, and boolean `additionalProperties`. `ToolRefusal.code` is
-`invalid_name`, `invalid_schema`, or `conflict`.
+Schemas are checked by a `SchemaValidator` (`check_schema(schema)` returns a
+refusal message or `None`; `errors(schema, value)` returns argument errors).
+Pass one as `ToolEngine(validator=...)` to use a full JSON Schema library. The
+default `BasicSchemaValidator` enforces `type` (`string`, `number`, `integer`,
+`boolean`, `array`, `object`), `properties`, `required`, `enum`, boolean
+`additionalProperties`, and `items`, and allows the annotations `description`,
+`title`, `default`, `examples`, `$comment`, and `deprecated`. Any other keyword,
+such as `minimum`, `pattern`, or `$ref`, is refused rather than silently
+ignored. `ToolRefusal.code` is `invalid_name` or `invalid_schema`.
 
-`invoke` checks the arguments before the function runs. A missing required
+`invoke(name, arguments, *, provider=None)` finds the tool by name. If more
+than one provider offers that name, the result is `ambiguous_tool` unless
+`provider` selects one. The arguments must be a JSON object; the engine takes a
+detached copy before validation, gives the gate its own copy, and passes the
+function another, so neither the caller nor the gate can change validated
+arguments. A missing required
 field, a wrong type, or an unexpected field when `additionalProperties` is
 false becomes `invalid_arguments` and does not call the function or the gate.
 The host may set `engine.gate` to a function of `(tool, arguments, call)`.
 Return `True` to run the tool. Any other result is `denied` and does not call
 the function. With no gate, calling `invoke` is the host's decision. The
-engine does not open a dialog.
+engine does not open a dialog. If the provider refreshes or is removed while
+the gate is pending so the approved tool is no longer the registered one, the
+result is `changed` and the function does not run.
 
 Every attempt on a known tool gets its own call `Identity`, which the
 `ToolResult` carries, including denial, invalid arguments, timeout, and a tool
-exception. An unknown tool returns `unknown_tool` without a call identity. Timeout
+exception. `ToolResult.tool` holds the identity of the tool that was checked.
+An unknown or ambiguous name returns without a call identity. Timeout
 defaults to 30 seconds (`timeout`) and result text to 16,000 characters
 (`max_result`).
 
-`ToolResult.code` is `ok`, `unknown_tool`, `invalid_arguments`, `denied`,
-`timed_out`, or `failed`. `is_error` is false only for `ok`. Ordinary failures
+`ToolResult.code` is `ok`, `unknown_tool`, `ambiguous_tool`,
+`invalid_arguments`, `denied`, `changed`, `timed_out`, or `failed`. `is_error` is false only for `ok`. Ordinary failures
 stay results and are not raised. `ToolResult(message, True)` remains a failure
 when the caller does not choose a code.
 
@@ -207,12 +227,12 @@ core = Core()
 core.modules.add(ToolProviderModule(tools))
 core.modules.add(ToolEngineModule(engine))
 await core.modules.start()
-offered = engine.specs()[0].spec()
+offered = [(tool.name, tool.description, tool.parameters) for tool in engine.specs()]
 result = await engine.invoke("echo", {"text": "hi"})
 ```
 
-`ToolError` codes for refused engine operations include `conflict`,
-`unknown_provider`, and `failed`. A refused definition is a `ToolRefusal`, not a raised
+`ToolError` codes for refused engine operations include `invalid_provider`,
+`conflict`, `unknown_provider`, and `failed`. A refused definition is a `ToolRefusal`, not a raised
 `ToolError`.
 
 ## Speech and audio
