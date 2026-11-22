@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from miax.identity import IdentityRegistry
 from miax.neural.providers.contracts import ModelConnection
 from miax.neural.errors import ProviderError
 from miax.neural.providers.capabilities import (
@@ -17,7 +16,6 @@ from miax.neural.providers.capabilities import (
 from miax.neural.catalog.match_records import MatchAssessment, MatchContext, MatchEvidence, ModelMatch
 
 type CatalogKind = Literal['family', 'model', 'variant']
-CATALOG_ROW_TYPE = 'miax.neural.catalog/1'
 
 
 @dataclass(frozen=True)
@@ -107,13 +105,10 @@ def _read_capabilities(data: str) -> Capabilities:
 class ModelCatalog:
     """One explicit SQLite file (or :memory:), no background discovery or sync."""
 
-    def __init__(self, path: str | Path, identities: IdentityRegistry | None = None):
+    def __init__(self, path: str | Path):
         import sqlite3
 
-        if identities is not None and identities.path is None:
-            raise ValueError('Catalog row identities require a saved registry.')
         self.path = str(path)
-        self.identities = identities
         self._db = sqlite3.connect(self.path)
         self._db.row_factory = sqlite3.Row
         self._db.execute('PRAGMA foreign_keys = ON')
@@ -152,21 +147,6 @@ class ModelCatalog:
                 ON model_matches(source_model_id) WHERE state='accepted';
             PRAGMA user_version = 2;
         ''')
-        if identities is not None:
-            try:
-                identities.register_type(CATALOG_ROW_TYPE, authority=identities.root, can_issue=False, durable=True)
-            except Exception:
-                self._db.close()
-                raise
-
-    def _new_id(self) -> str:
-        """Mint a durable row identity, or a local key when no registry was supplied.
-
-        The catalog ``identity`` column is weight evidence and is not this key.
-        """
-        if self.identities is None:
-            return uuid4().hex
-        return str(self.identities.issue(CATALOG_ROW_TYPE, issuer=self.identities.root))
 
     def close(self) -> None:
         self._db.close()
@@ -317,7 +297,7 @@ class ModelCatalog:
             'connection_id': assessment.connection_id, 'requested_model': assessment.requested_model,
             'reported_model': assessment.reported_model,
         }
-        identifier, now = self._new_id(), datetime.now(UTC).isoformat()
+        identifier, now = uuid4().hex, datetime.now(UTC).isoformat()
         with self._db:
             self._db.execute('BEGIN IMMEDIATE')
             self._check_match_context(context)
@@ -422,10 +402,10 @@ class ModelCatalog:
                         # Keep a unique advertised identity's original owner so revocation also covers later discovery.
                         model_id = matches[0]['id'] if len(matches) == 1 else next(iter(roots))
                     else:
-                        family_id, model_id = self._new_id(), self._new_id()
+                        family_id, model_id = uuid4().hex, uuid4().hex
                         self._put(CatalogEntry(family_id, 'family', model.family or canonical or model.id))
                         self._put(CatalogEntry(model_id, 'model', model.id, family_id, canonical))
-                    variant_id, offering_id, properties = self._new_id(), self._new_id(), {}
+                    variant_id, offering_id, properties = uuid4().hex, uuid4().hex, {}
                     self._put(CatalogEntry(variant_id, 'variant', model.variant or 'Unspecified variant', model_id,
                                            original=model.original))
                 self._put_offering(Offering(offering_id, variant_id, connection_id, model.id,

@@ -12,7 +12,6 @@ import sqlite3
 from typing import Literal
 from uuid import uuid4
 
-from miax.identity import Identity, IdentityError, IdentityRegistry
 from miax.neural.text.messages import Message, ToolCall
 from miax.neural.errors import ProviderError
 from miax.neural.providers.capabilities import Cost, InferenceReceipt, Usage
@@ -24,9 +23,6 @@ def _time(value: datetime) -> str:
     if not isinstance(value, datetime) or value.utcoffset() is None:
         raise ValueError('Spending metadata requires timezone-aware timestamps.')
     return value.astimezone(UTC).isoformat()
-
-
-GRANT_TYPE = 'miax.neural.grant/1'
 
 
 def _cost(cost: Cost) -> None:
@@ -47,13 +43,9 @@ class SpendingQuote:
     observed_at: datetime
     expires_at: datetime
     quota_ids: tuple[str, ...] = ()
-    id: str = field(default_factory=lambda: uuid4().hex)
+    id: str = field(default_factory=lambda: uuid4().hex, init=False)
 
     def __post_init__(self):
-        identifier = str(self.id) if isinstance(self.id, Identity) else self.id
-        if not isinstance(identifier, str) or not identifier:
-            raise ValueError('A spending quote needs an identifier.')
-        object.__setattr__(self, 'id', identifier)
         operation = replace(self.operation)
         selection = operation.selection
         if (selection is None or selection.offering_id is None or selection.variant_id is None
@@ -105,10 +97,7 @@ class SpendingError(ProviderError):
 class SpendingLedger:
     """One explicit private SQLite store; never share budget state via catalog sync."""
 
-    def __init__(self, path: str | Path, identities: IdentityRegistry | None = None):
-        if identities is not None and identities.path is None:
-            raise ValueError('Grant identities require a saved registry.')
-        self.identities = identities
+    def __init__(self, path: str | Path):
         self._db = sqlite3.connect(str(path))
         self._db.row_factory = sqlite3.Row
         application = self._db.execute('PRAGMA application_id').fetchone()[0]
@@ -136,12 +125,6 @@ class SpendingLedger:
             PRAGMA application_id=1296646483;
             PRAGMA user_version=1;
         ''')
-        if identities is not None:
-            try:
-                identities.register_type(GRANT_TYPE, authority=identities.root, can_issue=False, durable=True)
-            except Exception:
-                self._db.close()
-                raise
 
     def close(self) -> None:
         self._db.close()
@@ -203,13 +186,6 @@ class SpendingLedger:
                              (identifier, remaining, expiry, source, observed))
 
     def _check(self, scope_id: str, quote: SpendingQuote) -> None:
-        if self.identities is not None:
-            try:
-                record = self.identities.resolve(quote.id)
-            except IdentityError as error:
-                raise SpendingError('invalid_identity', 'A reservation needs an active grant identity.') from error
-            if record.type_id != GRANT_TYPE or record.state != 'active':
-                raise SpendingError('invalid_identity', 'A reservation needs an active grant identity.')
         if not isinstance(scope_id, str) or not scope_id:
             raise ValueError('A spending scope must be a nonempty string.')
         now = _time(datetime.now(UTC))

@@ -4,54 +4,49 @@ Implemented Python contracts, examples and resource-lifetime rules. See the
 [root README](../README.md) for setup and the
 [framework architecture](framework-architecture.md) for ownership and design.
 
-## Identity registry
+## Identity
 
-`miax.identity.IdentityRegistry` mints opaque `Identity` values for component
-instances such as module authorities, inference requests, event
-subscriptions, tools, and calls. Callers compare,
-hash, and store `str(identity)`. They do not choose the identifier. The text
-is a UUID and is the only form that crosses a storage or log boundary.
+`miax.identity.Identity` is an immutable, hashable value that names a component
+instance: a module, an inference request, an event subscription, a tool or a
+call. `Identity.new()` wraps a random UUID; `Identity('miax.neural')` wraps a
+caller-chosen name of 1-256 characters without surrounding whitespace.
+`.uuid` returns the wrapped UUID or `None`. `str(identity)` is the form that
+crosses a storage, log or wire boundary. An identity equals only another
+`Identity` with the same text. Creating one needs no registry and no shared
+state; the object that owns a lifecycle owns its state.
 
-`IdentityRegistry()` keeps issuance in memory. `IdentityRegistry(path)` saves
-the root, types, issuances, and relations in SQLite and reopens that same root.
-An authority may register types and issue identities. A subject identity cannot.
-Type IDs use the same `name/N` grammar as contracts. Registration records the
-registrar, whether instances may issue further identities, and whether those
-instances must be saved. A durable type cannot be issued on a memory-only
-registry.
+`IdentityRegistry` is optional. Use it only for identities that must be
+tracked, saved or linked. `record(identity, type_id)` tracks an existing
+identity under a `name/N` type (recording it again with the same type
+succeeds; another type is a `conflict`), and `issue(type_id)` is
+`record(Identity.new(), type_id)`. `resolve` accepts an `Identity` or its text
+and returns a `Record` for both active and retired identities. `records`
+filters by type and state. `retire` is idempotent and does not cascade.
+`forget` deletes the record and its relations. `relate`, `unrelate` and
+`related` manage named links (`[a-z][a-z0-9_.-]*`). The registry grants no
+permissions.
 
-Registering the same type ID with the same definition succeeds again. A
-different definition raises `IdentityError` (`conflict`). `resolve` returns
-the issuance for both active and retired identities. `issued_by` lists the
-identities an authority issued. `relate(source, name, target)` records a link
-and does not change who issued either identity. Operations that need a live
-identity use different errors for `unknown_identity` and `retired`. Retire is
-allowed only for the issuer, and retiring an authority retires the identities
-it issued. Each identity has one issuer, that issuer must be active, and a
-cycle in the issuer chain is rejected.
+`IdentityRegistry()` keeps records in memory. `IdentityRegistry(path)` owns
+that SQLite file exclusively until `close` (it is also a context manager); a
+second open raises `IdentityError` (`in_use`). Each change commits before
+memory changes, so a failed write leaves both unchanged. Error codes are
+`invalid_type`, `invalid_relation`, `unknown_identity`, `conflict`, `in_use`
+and `closed`.
 
-Core owns an identity registry the same way it owns the contract registry.
-It constructs a `ModuleManager` with both and keeps that manager as
+## Core
+
+Core owns the contract registry and constructs a `ModuleManager` as
 `core.modules`. The host adds, looks up, starts, and stops modules on the
 manager. Core does not forward those calls. The manager holds the module
 entries and the composition state (`stopped`, `starting`, `ready`,
-`stopping`). It is not a module and does not replace either registry.
-`core.modules.module('miax.neural')` stays a string lookup. On `add`, the
-manager mints a `miax.core.module/1` authority when the module has none. A
-supplied identity must already be an active authority of that type in Core's
-registry. On stop, the manager releases that module's contract registrations
-and subscriptions.
+`stopping`). It is not a module. The host-chosen module id is the module's only
+identifier: `core.modules.module('miax.neural')` looks it up and
+`ModuleContext.identity` is `Identity(module_id)`. On stop, the manager
+releases that module's contract registrations and subscriptions.
 
-`NeuralEngineModule.start` binds the engine to that registry and to the
-module authority. `infer` then mints `miax.neural.request/1` (`REQUEST_TYPE`;
-instances cannot issue and are not durable) and retires it when the request
-reaches a terminal state. `InferenceSnapshot.request_id` and
-`InferenceDelta.request_id` are that `Identity`. Upstream provider request IDs
-stay provider strings. An engine used without Core keeps a private registry
-until it is started as a module; start replaces that registry when no request
-is still active. `EventEngineModule.start` binds that same registry when no
-event subscription is still open. Subscription issuance is described under
-Event Engine.
+Each inference handle's `id` is a new `Identity`.
+`InferenceSnapshot.request_id` and `InferenceDelta.request_id` carry it.
+Upstream provider request IDs stay provider strings.
 
 ```python
 from miax.core import Core
@@ -72,52 +67,39 @@ wait for `pull`. Publishing needs no running event loop. The engine is
 optional. Core does not construct it. The host adds `EventEngineModule`, which
 provides `miax.event/1` (`EVENT_ENGINE`), through `core.modules`.
 
-An event type uses the `name/N` grammar. An active authority registers it on
-the engine. The definition is the type id and that registrar. Registering the
-same definition again succeeds. A different registrar raises `EventError`
+An event type uses the `name/N` grammar. `register_type(type_id,
+registrar=identity)` records the type and its registrar. Registering the same
+definition again succeeds. A different registrar raises `EventError`
 (`conflict`). Delivery matches the type exactly. There is no type hierarchy
 and no prefix filter.
 
 An `Event` carries its type, schema version `1`, a JSON-compatible payload,
 and an origin `Identity`. The payload is copied for each subscription and
 cannot hold live objects. Tuples, non-string keys, non-finite numbers, and
-identities are refused. The origin must already exist and be active. It does
-not have to be an authority. The engine does not mint a publisher identity.
+identities are refused.
 
-`subscribe(type_id, subscriber=...)` mints `miax.event.subscription/1`
-(`SUBSCRIPTION_TYPE`) with that subscriber as issuer. Instances cannot issue
-identities and are not durable. The subscriber must already be an active
-authority. `cancel` retires only that subscription. Events already accepted
-remain available to `pull`. Retiring the subscriber cascades through the
-identity registry, so every subscription it issued is retired and later
-publishes are not delivered there.
+`subscribe(type_id, subscriber=identity)` returns a `Subscription` with its
+own new `identity`, plus `subscriber`, `type_id` and `active`.
+`engine.subscriptions(type_id=None)` lists the active ones. The subscription
+owns its lifecycle. `cancel` is idempotent, removes it from the engine, and
+wakes a waiting `receive`. Events already accepted remain available to `pull`.
 
 Each subscription has its own bounded queue, 64 events by default
 (`queue_size`). `publish` returns when every matching active subscription has
 accepted the event. A full queue is cleared, one lag marker is left, and that
-subscription is retired. Other subscribers still receive the event, and the
+subscription ends. Other subscribers still receive the event, and the
 publisher is not failed. The owner subscribes again to continue. `pull`
 returns the next event, or `None` when the queue is empty, including after the
-subscription has been retired. The lag marker raises `EventError` (`lagged`).
-`receive` waits for the next event on a running loop. It raises `lagged` for
-that marker, `retired` when the subscription is retired and the queue is
-empty, and `closed` when the engine is closed and the queue is empty.
+subscription has ended. The lag marker raises `EventError` (`lagged`).
+`receive` waits for the next event on a running loop. Once the queue is empty
+it raises `cancelled` after `cancel` and `closed` after the engine closes.
 
-`close` stops new registration, subscription, and publication, and retires
+`close` stops new registration, subscription, and publication, and ends
 subscriptions that are still open. Stopping `EventEngineModule` closes the
 engine.
 
 `EventError` codes are `invalid_type`, `unknown_type`, `conflict`,
-`invalid_event`, `not_an_authority`, `unknown_identity`, `retired`, `lagged`,
-and `closed`.
-
-An engine constructed with an identity registry keeps that registry.
-`EventEngine()` keeps a private one. `bind(identities)` switches to another
-registry only when no subscription is still open. If
-`miax.event.subscription/1` is already registered with `can_issue` false and
-`durable` false, the first registrar remains, even when that registrar is a
-different identity. A registration that can issue identities or is durable is
-refused.
+`invalid_event`, `cancelled`, `lagged`, and `closed`.
 
 Neural observation stays on the request handle. This engine does not carry
 inference events. It has no daemon, callback, acknowledgement, retry, replay,
@@ -127,15 +109,16 @@ or cross-process transport.
 from miax.core import Core
 from miax.event import Event, EventEngine
 from miax.event.module import EventEngineModule
+from miax.identity import Identity
 
 engine = EventEngine()
 core = Core()
 core.modules.add(EventEngineModule(engine))
 await core.modules.start()
-authority = core.modules.module('miax.event').identity
-engine.register_type('sensor.reading/1', authority=authority)
-subscription = engine.subscribe('sensor.reading/1', subscriber=authority)
-engine.publish(Event('sensor.reading/1', {'value': 1}, authority))
+sensor = Identity('app.sensor')
+engine.register_type('sensor.reading/1', registrar=sensor)
+subscription = engine.subscribe('sensor.reading/1', subscriber=sensor)
+engine.publish(Event('sensor.reading/1', {'value': 1}, sensor))
 reading = subscription.pull()
 ```
 
@@ -155,12 +138,8 @@ The model call id and provider metadata stay on the inference side. The host
 decides whether to feed the result back to the model.
 
 `ToolEngineModule` provides `miax.tools/1` (`TOOL_ENGINE`) and subscribes to
-`miax.tools.provider/1` (`TOOL_PROVIDER`). On start it binds Core's identity
-registry when no tool or call from the engine's current registry is still
-active. `ToolEngine()` keeps a private registry until then. `ToolProviderModule`
-sets the provider's `authority` to the module authority before providing it.
-The engine then issues each accepted tool as `miax.tools.tool/1` (`TOOL_TYPE`)
-from that authority. A tool name is the invocation key: 1-64 characters of
+`miax.tools.provider/1` (`TOOL_PROVIDER`). Each accepted tool gets a new
+`Identity`. A tool name is the invocation key: 1-64 characters of
 letters, digits, `_`, and `-`. A tool identity is minted separately.
 
 The stored definition holds the description, input schema, optional output
@@ -170,9 +149,8 @@ schema, and hints. Hints are `read_only`, `destructive`, `idempotent`, and
 `NativeTools` hosts in-process functions, synchronous or asynchronous.
 
 The same provider may register the same name and definition again, and that
-identity stays. A changed definition retires the old identity and issues a new
-one. `refresh` re-reads one provider: new names are issued and removed names
-are retired. Two providers using one name is a conflict. The second tool is
+identity stays. A changed definition gets a new identity. `refresh` re-reads
+one provider: new names are added and removed names are dropped. Two providers using one name is a conflict. The second tool is
 refused, the first stays, and `add_provider` or `refresh` returns that
 `ToolRefusal`. Later `engine.refusals` still lists it. Removing the first
 provider does not adopt the second tool until that provider is refreshed.
@@ -191,11 +169,9 @@ Return `True` to run the tool. Any other result is `denied` and does not call
 the function. With no gate, calling `invoke` is the host's decision. The
 engine does not open a dialog.
 
-Every attempt on a known tool mints `miax.tools.call/1` (`CALL_TYPE`), issued
-by the same provider authority, and links it to the tool with `invokes`. The
-`ToolResult` carries that identity. The identity is retired when the attempt
-finishes, including denial, invalid arguments, timeout, and a tool exception.
-An unknown tool returns `unknown_tool` and does not mint an identity. Timeout
+Every attempt on a known tool gets its own call `Identity`, which the
+`ToolResult` carries, including denial, invalid arguments, timeout, and a tool
+exception. An unknown tool returns `unknown_tool` without a call identity. Timeout
 defaults to 30 seconds (`timeout`) and result text to 16,000 characters
 (`max_result`).
 
@@ -203,13 +179,6 @@ defaults to 30 seconds (`timeout`) and result text to 16,000 characters
 `timed_out`, or `failed`. `is_error` is false only for `ok`. Ordinary failures
 stay results and are not raised. `ToolResult(message, True)` remains a failure
 when the caller does not choose a code.
-
-`miax.tools.tool/1` and `miax.tools.call/1` cannot issue identities and are
-not durable. If either type is already registered with those flags, the first
-registrar remains, even when that registrar is a different identity. A
-registration that can issue identities or is durable is refused. When the type
-is missing, the engine registers it with the registry root. Provider
-authorities issue the tool and call instances.
 
 No MCP client is included. A later adapter implements the provider protocol:
 list tools, invoke one by name, and map content plus an error flag onto
@@ -243,8 +212,7 @@ result = await engine.invoke("echo", {"text": "hi"})
 ```
 
 `ToolError` codes for refused engine operations include `conflict`,
-`not_an_authority`, `unknown_provider`, and `failed`. Identity failures keep
-their registry codes. A refused definition is a `ToolRefusal`, not a raised
+`unknown_provider`, and `failed`. A refused definition is a `ToolRefusal`, not a raised
 `ToolError`.
 
 ## Speech and audio
@@ -311,9 +279,8 @@ finally:
 `infer(operation)` is synchronous and requires a running asyncio event loop. It
 immediately submits exactly one execution and returns its `RequestHandle`.
 `InferenceSnapshot.request_id` and `InferenceDelta.request_id` are the
-`Identity` minted for that submission and retired at a terminal state. Logs
-and stored provenance use `str(identity)`. Provider receipt request IDs remain
-provider strings; see [Identity registry](#identity-registry).
+handle's `Identity`. Logs and stored provenance use `str(identity)`. Provider
+receipt request IDs remain provider strings; see [Identity](#identity).
 Waiting for a result or subscribing never starts or restarts execution. The
 operation captures its provider, model and input; text generation copies message
 and tool inputs on construction. Catalog selection is explicit preparation, not inferred from

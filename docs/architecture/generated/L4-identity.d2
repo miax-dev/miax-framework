@@ -10,96 +10,85 @@ direction: down
   label: "registry (module level)"
   "-_TYPE_ID": "constant"
   "-_RELATION": "constant"
-  "-_MINT": "constant"
-  "-_ROOT_TYPE": "constant"
   "+validate_type_id(type_id)": "str"
+  "-_identity(value)": "Identity"
+  "-_relation(value)": "str"
 }
 "miax.identity.registry"."IdentityError": {
   shape: class
-  link: "../../../src/miax/identity/registry.py#L22"
+  link: "../../../src/miax/identity/registry.py#L27"
   "+code": "str"
   "+__init__(code, message)": " "
 }
-"miax.identity.registry"."Identity": {
+"miax.identity.registry"."Record": {
   shape: class
-  link: "../../../src/miax/identity/registry.py#L35"
-  "+__slots__": " "
-  "-_text": " "
-  "+__init__(text, _mint)": " "
-  "+__str__()": "str"
-  "+__repr__()": "str"
-  "+__eq__(other)": "bool"
-  "+__hash__()": "int"
-}
-"miax.identity.registry"."TypeRegistration": {
-  shape: class
-  link: "../../../src/miax/identity/registry.py#L59"
-  "+type_id": "str"
-  "+registrar": "Identity"
-  "+can_issue": "bool"
-  "+durable": "bool"
-}
-"miax.identity.registry"."Issuance": {
-  shape: class
-  link: "../../../src/miax/identity/registry.py#L69"
+  link: "../../../src/miax/identity/registry.py#L43"
   "+identity": "Identity"
   "+type_id": "str"
-  "+issuer": "Identity"
-  "+generation": "int"
-  "+state": "Literal['active', 'retired']"
+  "+state": "State"
 }
 "miax.identity.registry"."Relation": {
   shape: class
-  link: "../../../src/miax/identity/registry.py#L84"
+  link: "../../../src/miax/identity/registry.py#L52"
   "+source": "Identity"
   "+relation": "str"
   "+target": "Identity"
 }
 "miax.identity.registry"."IdentityRegistry": {
   shape: class
-  link: "../../../src/miax/identity/registry.py#L92"
+  link: "../../../src/miax/identity/registry.py#L60"
   "+path": "str | Path | None"
   "-_db": "sqlite3.Connection | None"
-  "-_records": "dict[Identity, Issuance]"
-  "-_by_text": "dict[str, Identity]"
-  "-_types": "dict[str, TypeRegistration]"
-  "-_issued": "dict[Identity, list[Identity]]"
-  "-_relations": "list[Relation]"
+  "-_records": "dict[Identity, Record]"
+  "-_relations": "dict[Relation, None]"
+  "-_closed": " "
   "+__init__(path)": " "
   "+close()": "None"
   "+__enter__()": " "
   "+__exit__(*_)": " "
-  "-_install_root(root)": "None"
-  "-_ensure_schema()": "None"
-  "-_load()": "None"
-  "-_persist_all()": "None"
-  "-_save_issuance(record)": "None"
-  "+root (property)": "Identity"
-  "+register_type(type_id, authority, can_issue, durable)": "TypeRegistration"
-  "+remove_type(type_id, authority)": "None"
-  "+definition(type_id)": "TypeRegistration"
-  "+issue(type_id, issuer)": "Identity"
-  "+resolve(identity)": "Issuance"
-  "+issued_by(issuer, type_id, state)": "tuple[Issuance, ...]"
+  "+issue(type_id)": "Identity"
+  "+record(identity, type_id)": "Record"
+  "+resolve(identity)": "Record"
+  "+records(type_id, state)": "tuple[Record, ...]"
+  "+retire(identity)": "Record"
+  "+forget(identity)": "None"
   "+relate(source, relation, target)": "Relation"
+  "+unrelate(source, relation, target)": "None"
   "+related(identity, relation)": "tuple[Relation, ...]"
-  "+retire(identity, issuer)": "None"
-  "-_record(identity)": "Issuance"
-  "-_require_active_authority(identity)": "Issuance"
-  "-_is_authority(record)": "bool"
-  "-_reject_cycle(start)": "None"
-  "-_has_active_instances(type_id)": "bool"
-  "-_cascade(identity)": "None"
-  "-_mark_retired(identity, changed)": "None"
+  "-_write(statement, parameters)": "None"
+  "-_require_open()": "None"
+}
+"miax.identity.value": "miax.identity.value" {class: boundary; link: "../../../src/miax/identity/value.py"}
+"miax.identity.value"."(module)": {
+  shape: class
+  class: module-members
+  label: "value (module level)"
+  "+MAX_LENGTH": "constant"
+}
+"miax.identity.value"."Identity": {
+  shape: class
+  link: "../../../src/miax/identity/value.py#L13"
+  "+__slots__": " "
+  "+__init__(text)": " "
+  "+new()": "'Identity'"
+  "+text (property)": "str"
+  "+uuid (property)": "UUID | None"
+  "+__setattr__(name, value)": " "
+  "+__delattr__(name)": " "
+  "+__reduce__()": " "
+  "+__copy__()": " "
+  "+__deepcopy__(memo)": " "
+  "+__str__()": "str"
+  "+__repr__()": "str"
+  "+__eq__(other)": "bool"
+  "+__hash__()": "int"
 }
 
 "miax.identity.registry"."IdentityError" -> external."Exception" {class: inherits}
-"miax.identity.registry"."IdentityRegistry" <-> "miax.identity.registry"."Identity": "_by_text" {class: has}
-"miax.identity.registry"."IdentityRegistry" <-> "miax.identity.registry"."Issuance": "_records" {class: has}
+"miax.identity.registry"."IdentityRegistry" <-> "miax.identity.value"."Identity": "_records" {class: has}
+"miax.identity.registry"."IdentityRegistry" <-> "miax.identity.registry"."Record": "_records" {class: has}
 "miax.identity.registry"."IdentityRegistry" <-> "miax.identity.registry"."Relation": "_relations" {class: has}
-"miax.identity.registry"."IdentityRegistry" <-> "miax.identity.registry"."TypeRegistration": "_types" {class: has}
-"miax.identity.registry"."Issuance" <-> "miax.identity.registry"."Identity": "identity" {class: has}
-"miax.identity.registry"."Relation" <-> "miax.identity.registry"."Identity": "source" {class: has}
-"miax.identity.registry"."TypeRegistration" <-> "miax.identity.registry"."Identity": "registrar" {class: has}
+"miax.identity.registry"."Record" <-> "miax.identity.value"."Identity": "identity" {class: has}
+"miax.identity.registry"."Relation" <-> "miax.identity.value"."Identity": "source" {class: has}
 external: "Defined elsewhere" {class: boundary}
 external."Exception": "Exception" {class: external}

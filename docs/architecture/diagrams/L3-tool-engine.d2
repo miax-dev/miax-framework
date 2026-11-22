@@ -6,13 +6,12 @@ title: "Tool Engine internals (L3)" {near: top-center; shape: text; style: {font
 
 host: "Application orchestration" {class: external; tooltip: "Decides whether a model's ToolCall becomes invoke. May supply a gate. There is no agent loop."}
 core: "MIAX Core registry" {class: external; link: ./L3-core.svg}
-identities: "Identity registry" {class: external; tooltip: "Composition registry after module start. Direct use keeps a private registry."; link: ./data-identity-registry.svg}
 
 tools: "miax.tools" {
   class: boundary
   module: "Tool Engine module\nToolEngineModule (miax.tools)" {
     class: component
-    tooltip: "start(): bind the composition identity registry, subscribe to miax.tools.provider/1, then provide miax.tools/1. stop(): remove every provider and retire its tool identities."
+    tooltip: "start(): subscribe to miax.tools.provider/1, then provide miax.tools/1. stop(): remove every provider and its tools."
     link: ../../../src/miax/tools/module.py
   }
   engine: "Tool Engine\nToolEngine" {
@@ -20,17 +19,17 @@ tools: "miax.tools" {
     tooltip: "Keeps the registered tools. specs() reads that registry. refresh re-reads one provider. Timeout defaults to 30 seconds and result text to 16000 characters."
     link: ../../../src/miax/tools/engine.py
   }
-  registry: "Registered tools\nmiax.tools.tool/1" {
+  registry: "Registered tools\none Identity per tool" {
     class: component
-    tooltip: "Issued by the provider authority. can_issue is false and the identity is not durable. The record holds description, input schema, optional output schema, and hints. The name is the invocation key. The same definition keeps its identity. A changed definition retires the old identity and issues a new one. Two providers using one name is a conflict; the first stays."
+    tooltip: "Each tool has its own Identity. The record holds description, input schema, optional output schema, and hints. The name is the invocation key. The same definition keeps its identity. A changed definition gets a new identity. Two providers using one name is a conflict; the first stays."
   }
   gate: "Host gate" {
     class: component
     tooltip: "Optional. Sees the registered tool, the checked arguments, and the call identity. Return True to run the tool. Denial is an error result and does not run it. No gate means the host already decided by calling invoke. The engine does not open a dialog. Hints are data, not a permission decision."
   }
-  call: "Call identity\nmiax.tools.call/1" {
+  call: "Call identity\nIdentity.new()" {
     class: component
-    tooltip: "Minted for every attempt on a known tool, issued by the provider authority, and linked to the tool with invokes. The result carries it. It is retired when the attempt finishes, including denial, invalid arguments, timeout, and a tool exception. can_issue is false and the identity is not durable."
+    tooltip: "Created for every attempt on a known tool. The result carries it, including denial, invalid arguments, timeout, and a tool exception."
   }
   invoke: "Invocation\ninvoke(name, arguments)" {
     class: component
@@ -38,11 +37,11 @@ tools: "miax.tools" {
   }
   provider: "Tool provider protocol\nToolProvider" {
     class: contract
-    tooltip: "id, authority, tools(), and invoke(). The provider module sets the module authority before providing the provider."
+    tooltip: "id, tools(), and invoke()."
   }
   pmodule: "Tool provider module\nToolProviderModule" {
     class: component
-    tooltip: "Sets the provider authority to the module identity and provides it under miax.tools.provider/1."
+    tooltip: "Provides the provider under miax.tools.provider/1."
     link: ../../../src/miax/tools/module.py
   }
   native: "Native tools\nNativeTools" {
@@ -55,16 +54,16 @@ tools: "miax.tools" {
     link: ../../../src/miax/tools/system.py
   }
 
-  module -> engine: "bind(identities);\nadd_provider() / remove_provider()" {class: calls}
-  engine -> registry: "issue, refresh, retire" {class: owns}
+  module -> engine: "add_provider() / remove_provider()" {class: calls}
+  engine -> registry: "add, refresh, remove" {class: owns}
   engine -> invoke: "" {class: calls}
   invoke -> gate: "allow before run" {class: calls}
-  invoke -> call: "mint, link invokes, retire" {class: owns}
+  invoke -> call: "one per attempt" {class: owns}
   registry -> provider: "tools() on refresh" {class: contract-use}
   invoke -> provider: "invoke checked arguments" {class: contract-use}
   native -> provider: "implements" {class: contract-use}
   system -> native: "builds" {class: calls}
-  pmodule -> provider: "sets authority, then provides" {class: calls}
+  pmodule -> provider: "provides" {class: calls}
 }
 
 mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would implement the provider protocol. Remote annotations stay untrusted data. No client in this engine."}
@@ -73,5 +72,4 @@ host -> tools.engine: "specs() → ToolSpec\ninvoke(name, arguments) → ToolRes
 host -> tools.gate: "optional allow or deny" {class: calls}
 tools.module -> core: "subscribe(miax.tools.provider/1),\nprovide(miax.tools/1)" {class: contract-use}
 tools.pmodule -> core: "provide(miax.tools.provider/1)" {class: contract-use}
-tools.engine -> identities: "mint and retire\ntool and call identities" {class: calls}
 mcp -> tools.provider: "would implement" {class: planned-edge}

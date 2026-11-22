@@ -3,7 +3,7 @@
 from collections.abc import Awaitable, Callable, Sequence
 import inspect
 
-from miax.identity import Identity, IdentityRegistry
+from miax.identity import Identity
 
 from .registry import ContractRegistry, CoreError, Registration
 
@@ -11,8 +11,13 @@ from .registry import ContractRegistry, CoreError, Registration
 class ModuleContext:
     """A module's view of Core while active. Registrations end when the module stops."""
 
-    def __init__(self, registry: ContractRegistry, module_id: str, identities: IdentityRegistry):
-        self._registry, self.module_id, self.identities = registry, module_id, identities
+    def __init__(self, registry: ContractRegistry, module_id: str):
+        self._registry, self.module_id = registry, module_id
+
+    @property
+    def identity(self) -> Identity:
+        """The module's ID as an Identity, for engines that take one (for example as an event origin)."""
+        return Identity(self.module_id)
 
     def provide(self, contract: str, implementation: object) -> Registration:
         return self._registry.provide(contract, implementation, owner=self.module_id)
@@ -42,14 +47,12 @@ class Module:
 
     ``requires`` must have an active provider before start; ``uses`` are optional
     but still start first when some module declares them. Start registers every
-    contract in ``provides`` through the context. ``identity`` is the module's
-    authority in Core's registry. The module manager mints one when the host does
-    not. The host-chosen ``id`` stays the composition key.
+    contract in ``provides`` through the context. The host-chosen ``id`` is the
+    module's only identifier; ``ModuleContext.identity`` wraps it as an Identity.
     """
 
     id: str = ''
     version: str = '0'
-    identity: Identity | None = None
     provides: Sequence[str] = ()
     requires: Sequence[str] = ()
     uses: Sequence[str] = ()
@@ -78,11 +81,11 @@ class FunctionModule(Module):
     implementation; these are registered after it succeeds.
     """
 
-    def __init__(self, id: str, *, version: str = '0', identity: Identity | None = None,
+    def __init__(self, id: str, *, version: str = '0',
                  provides: Sequence[str] = (), requires: Sequence[str] = (), uses: Sequence[str] = (),
                  start: Callable[[ModuleContext], object | Awaitable[object]] | None = None,
                  stop: Callable[[], object | Awaitable[object]] | None = None):
-        self.id, self.version, self.identity = id, version, identity
+        self.id, self.version = id, version
         self.provides, self.requires, self.uses = tuple(provides), tuple(requires), tuple(uses)
         self._start, self._stop = start, stop
 

@@ -48,19 +48,20 @@ are not instructions to implement them.
 - MIAX does not ship an assistant runtime, chat server, assistant database, or
   automatic tool loop. Hosts compose inference, tool execution, and their own
   interaction policies. Recovery and spending controls are explicit opt-ins.
-- `miax.tools` registers each tool as `miax.tools.tool/1` and each attempt as
-  `miax.tools.call/1`. The name is the invocation key. The host calls `invoke`
+- `miax.tools` gives each tool and each attempt its own `Identity`. The name is
+  the invocation key. The host calls `invoke`
   and may set a gate. The engine checks arguments before the function runs,
   returns ordinary failures as results, and does not open a dialog or treat
   hints as permission. There is no MCP client.
 - Speech providers and audio processing are reusable without application wiring.
   The host owns resources, device access, playback and live coordination.
-- `miax.identity` issues component identities to an accountable authority.
-  Core owns that registry. The module manager uses it and mints a module
-  authority on add. A path saves types, issuances, and named links; durable
-  types can be issued only there.
-  Those identifiers name modules, requests, event subscriptions, tools, calls,
-  and later daemons, not product or user identity. Catalog weight evidence stays a separate fact.
+- `miax.identity.Identity` is an immutable value wrapping a UUID or a chosen
+  name; creating one needs no registry. The owner of a lifecycle owns its
+  state. `IdentityRegistry` is an optional tracker (type, active/retired,
+  relations) with no permissions; with a path it exclusively owns the file.
+  The module id is the module's only identifier. Identities name modules,
+  requests, event subscriptions, tools, calls, and later daemons, not product
+  or user identity. Catalog weight evidence stays a separate fact.
 - Memory and context are placeholders, not APIs. They may become one capability.
 - `supervisor/` is the optional Rust workspace. Its `service/` crate supplies
   the Supervisor library and default binary; runtime control, package activation

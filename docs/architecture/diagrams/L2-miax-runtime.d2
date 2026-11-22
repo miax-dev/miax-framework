@@ -11,22 +11,17 @@ registration: "Kernel and registration" {
   direction: right
   core: "MIAX Core\nmiax.core.Core" {
     class: component
-    tooltip: "Implemented. Constructs the contract registry, identity registry, and module manager, and holds them. Does not add, start, or stop modules. Never routes calls. Click for internals."
+    tooltip: "Implemented. Constructs the contract registry and module manager, and holds them. Does not add, start, or stop modules. Never routes calls. Click for internals."
     link: ./L3-core.svg
   }
   manager: "Module manager\nModuleManager" {
     class: component
-    tooltip: "Implemented. Owns the module table and composition state. Starts modules in dependency order, rolls back on failure, stops in reverse, and reports status. Mints a module authority on add. Not itself a module."
+    tooltip: "Implemented. Owns the module table and composition state. Starts modules in dependency order, rolls back on failure, stops in reverse, and reports status. The module id is the only module identifier. Not itself a module."
     link: ./L3-core.svg
   }
   registry: "Contract registry\nContractRegistry" {
     class: component
     tooltip: "Implemented. Contract ID to implementations; subscriptions replay earlier providers."
-    link: ./L3-core.svg
-  }
-  identities: "Identity registry\nIdentityRegistry" {
-    class: component
-    tooltip: "Implemented. Opaque identities issued to an authority. Types use name/N. A path saves issuance; durable types require that path. Not product or user identity."
     link: ./L3-core.svg
   }
   modules: "Module wrappers" {
@@ -44,9 +39,7 @@ registration: "Kernel and registration" {
     provider: "miax.tools.provider/1" {class: contract; tooltip: "Any number of tool providers; ToolEngineModule subscribes."}
   }
   core <-> registry: "owns" {class: owns}
-  core <-> identities: "owns" {class: owns}
   core <-> manager: "owns" {class: owns}
-  manager -> identities: "mints a module authority on add" {class: calls}
   manager -> modules: "start(ModuleContext)\nin dependency order" {class: calls}
           contracts -> registry: "registered in" {class: knows}
   modules.nem -> contracts.neural: "provide" {class: contract-use}
@@ -70,13 +63,18 @@ capabilities: "Capabilities" {
   }
   tools: "Tool Engine\nToolEngine" {
     class: component
-    tooltip: "Implemented. Registers miax.tools.tool/1, checks arguments, and runs a named tool when the host calls invoke. An optional host gate may deny the call. Hints are data. Click for internals."
+    tooltip: "Implemented. Registers tools, checks arguments, and runs a named tool when the host calls invoke. An optional host gate may deny the call. Hints are data. Click for internals."
     link: ./L3-tool-engine.svg
   }
   native: "Native tools\nNativeTools, system_tools()" {class: component; tooltip: "Implemented. Python functions as tools. system_tools() offers get_current_time, marked read-only."; link: ../../../src/miax/tools/system.py}
   mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would implement the provider protocol and register as another miax.tools.provider/1. Remote annotations stay untrusted data."}
   supervisor_client: "Supervisor client\nSupervisorClient" {class: component; link: ./L4-supervisor.svg}
   audio: "Audio payloads and FFmpeg preparation" {class: component; link: ./L4-audio.svg}
+  identity: "Identity\nIdentity value, optional IdentityRegistry" {
+    class: component
+    tooltip: "Implemented. Identity is an immutable UUID or name value; any component creates one without shared state. IdentityRegistry is an optional tracker with no permissions. Not product or user identity."
+    link: ./data-identity-registry.svg
+  }
   events: "Event Engine\nEventEngine, Subscription" {
     class: component
     tooltip: "Implemented. Exact type match onto a bounded queue per subscription. publish returns after acceptance and does not call a handler. No acknowledgement, replay, or cross-process transport."
@@ -88,18 +86,18 @@ capabilities: "Capabilities" {
 
 
 host -> registration.manager: "add(module), start(), stop()" {class: calls}
-host -> registration.identities: "register types, issue authorities" {class: calls}
+host -> capabilities.identity: "optionally track identities" {class: calls}
 registration.modules.nem -> capabilities.neural: "wraps" {class: knows}
 registration.modules.eem -> capabilities.events: "wraps" {class: knows}
-registration.modules.tem -> capabilities.tools: "wraps; bind and register providers" {class: calls}
+registration.modules.tem -> capabilities.tools: "wraps; registers providers" {class: calls}
 registration.modules.tpm -> capabilities.native: "wraps" {class: knows}
 capabilities.mcp -> registration.contracts.provider: "would provide" {class: planned-edge}
 
 capabilities.tools -> capabilities.native: "invoke(name, arguments)" {class: calls}
 capabilities.neural -> capabilities.providers: "capabilities() / operation-specific inference" {class: calls}
-capabilities.neural -> registration.identities: "mint and retire\nmiax.neural.request/1" {class: calls}
-capabilities.events -> registration.identities: "mint and retire\nmiax.event.subscription/1" {class: calls}
-capabilities.tools -> registration.identities: "mint and retire\nmiax.tools.tool/1 and miax.tools.call/1" {class: calls}
+capabilities.neural -> capabilities.identity: "Identity.new() per request" {class: knows}
+capabilities.events -> capabilities.identity: "Identity.new() per subscription" {class: knows}
+capabilities.tools -> capabilities.identity: "Identity.new() per tool and call" {class: knows}
 host -> capabilities.neural: "submit inference" {class: calls}
 host -> capabilities.events: "publish; owning module pulls" {class: calls}
 host -> capabilities.tools: "list specs; invoke by name; optional gate" {class: calls}

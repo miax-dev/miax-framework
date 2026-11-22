@@ -2,7 +2,6 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from miax.identity import IdentityError, IdentityRegistry
 from miax.neural import (
     Capabilities, CatalogEntry, ModelCatalog, ModelReference, NeuralEngine,
     Offering, ProviderModel, ResolutionError, SettingCapability,
@@ -255,24 +254,3 @@ class EngineSelectionTests(unittest.IsolatedAsyncioTestCase):
             results = await engine.discover(('a', 'missing'))
             self.assertEqual([result.error.code for result in results], ['provider_auth', 'connection_not_available'])
             self.assertEqual(catalog.offerings('a')[0], original)
-
-
-class DurableCatalogIdentityTests(unittest.TestCase):
-    def test_discovered_rows_resolve_after_restart_and_weight_evidence_stays_separate(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        root = Path(directory.name)
-        with IdentityRegistry(root / 'identities.sqlite') as identities:
-            with ModelCatalog(root / 'models.sqlite', identities) as catalog:
-                offering = catalog.refresh('a', (ProviderModel('m', CAPABILITIES, family='Family'),))[0]
-                record = identities.resolve(offering.id)
-                self.assertEqual((record.type_id, record.issuer, record.state),
-                                 ('miax.neural.catalog/1', identities.root, 'active'))
-                self.assertIsNone(catalog.get(offering.variant_id).identity)
-                with self.assertRaises(IdentityError):
-                    identities.resolve(offering.discovery_identity)
-                row_id = offering.id
-        with IdentityRegistry(root / 'identities.sqlite') as identities:
-            with ModelCatalog(root / 'models.sqlite', identities) as catalog:
-                self.assertEqual(catalog.offerings()[0].id, row_id)
-                self.assertEqual(identities.resolve(row_id).state, 'active')

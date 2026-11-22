@@ -1,22 +1,17 @@
 """Module manager: the module table and its lifecycle.
 
-Core constructs one manager with the contract registry and the identity
-registry. The host adds, starts, and stops modules here. The manager uses both
-registries and does not replace them. It is not a module. Package loading, hot
+Core constructs one manager with the contract registry. The host adds, starts,
+and stops modules here. The manager uses the registry and does not replace it. It is not a module. Package loading, hot
 add/remove, and module hand-over are future manager work and are not implemented.
 """
 
 from dataclasses import dataclass
 import logging
 
-from miax.identity import Identity, IdentityError, IdentityRegistry
-
 from .module import ModuleContext
 from .registry import ContractRegistry, CoreError, validate_contract
 
 log = logging.getLogger(__name__)
-
-MODULE_TYPE = 'miax.core.module/1'
 
 
 @dataclass
@@ -29,10 +24,8 @@ class _Entry:
 class ModuleManager:
     """Owns module entries, composition state, and dependency-ordered activation."""
 
-    def __init__(self, registry: ContractRegistry, identities: IdentityRegistry):
+    def __init__(self, registry: ContractRegistry):
         self._registry = registry
-        self._identities = identities
-        self._ensure_module_type()
         self._entries: dict[str, _Entry] = {}
         self._started: list[str] = []
         self.state = 'stopped'
@@ -47,38 +40,7 @@ class ModuleManager:
             raise CoreError('core_active', 'Add modules before starting the module manager.')
         for contract in (*module.provides, *module.requires, *getattr(module, 'uses', ())):
             validate_contract(contract)
-        identity = getattr(module, 'identity', None)
-        if identity is None:
-            module.identity = self._identities.issue(MODULE_TYPE, issuer=self._identities.root)
-        else:
-            self._check_module_identity(identity)
         self._entries[identifier] = _Entry(module)
-
-    def _ensure_module_type(self) -> None:
-        try:
-            current = self._identities.definition(MODULE_TYPE)
-        except IdentityError as error:
-            if error.code != 'unknown_type':
-                raise
-            self._identities.register_type(MODULE_TYPE, authority=self._identities.root, can_issue=True, durable=False)
-            return
-        if not current.can_issue or current.durable:
-            raise CoreError('not_an_authority', 'miax.core.module/1 instances must be able to issue identities.')
-
-    def _check_module_identity(self, identity) -> None:
-        """A supplied identity must be a live module authority in this registry."""
-        if not isinstance(identity, Identity):
-            raise CoreError('invalid_module', 'A module identity must be an active miax.core.module/1 authority.')
-        try:
-            record = self._identities.resolve(identity)
-            if record.type_id != MODULE_TYPE:
-                raise CoreError('invalid_module', 'A module identity must be an active miax.core.module/1 authority.')
-            if record.state != 'active':
-                raise CoreError('retired', 'A module identity must be an active miax.core.module/1 authority.')
-            if not self._identities.definition(MODULE_TYPE).can_issue:
-                raise CoreError('not_an_authority', 'A module identity must be an active miax.core.module/1 authority.')
-        except IdentityError as error:
-            raise CoreError(error.code, str(error)) from error
 
     def module(self, identifier: str):
         return self._entries[identifier].module
@@ -125,7 +87,7 @@ class ModuleManager:
                 for contract in module.requires:
                     if not self._registry.registrations(contract):
                         raise CoreError('missing_dependency', f'No active provider for {contract}.')
-                await module.start(ModuleContext(self._registry, identifier, self._identities))
+                await module.start(ModuleContext(self._registry, identifier))
                 registered = {item.contract for item in self._registry.owned(identifier)[0]}
                 missing = [contract for contract in module.provides if contract not in registered]
                 if missing:

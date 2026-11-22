@@ -1,9 +1,7 @@
 """Tool Engine and tool providers as MIAX modules."""
 
-from miax.identity import Identity
-
 from ..core.module import Module, ModuleContext
-from .engine import TOOL_ENGINE, TOOL_PROVIDER, ToolEngine, ToolError, ToolProvider
+from .engine import TOOL_ENGINE, TOOL_PROVIDER, ToolEngine, ToolProvider
 
 
 class ToolEngineModule(Module):
@@ -15,8 +13,6 @@ class ToolEngineModule(Module):
         self.engine = engine or ToolEngine()
 
     async def start(self, context: ModuleContext) -> None:
-        # Bind before providers are replayed so new tools are issued in this registry.
-        self.engine.bind(context.identities)
         context.subscribe(TOOL_PROVIDER, lambda item: self.engine.add_provider(item.implementation),
                           lambda item: self.engine.remove_provider(item.implementation))
         context.provide(TOOL_ENGINE, self.engine)
@@ -34,7 +30,4 @@ class ToolProviderModule(Module):
         self.provider, self.id, self.version = provider, id or provider.id, version
 
     async def start(self, context: ModuleContext) -> None:
-        if not isinstance(self.identity, Identity):
-            raise ToolError('not_an_authority', 'A tool provider module needs an authority.')
-        self.provider.authority = self.identity
         context.provide(TOOL_PROVIDER, self.provider)

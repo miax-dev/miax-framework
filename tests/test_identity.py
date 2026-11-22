@@ -1,178 +1,128 @@
-"""Identity registry: opaque issuance, types, and retirement."""
+"""Identity values and the optional identity registry."""
 
+import copy
 from pathlib import Path
+import pickle
+import sqlite3
 import tempfile
 import unittest
 from uuid import UUID
 
 from miax.identity import Identity, IdentityError, IdentityRegistry
-import miax.identity.registry as identity_registry
+import miax.identity as identity_package
+
+
+class IdentityValueTests(unittest.TestCase):
+    def test_package_does_not_depend_on_other_components(self):
+        for path in Path(identity_package.__file__).parent.glob('*.py'):
+            source = path.read_text(encoding='utf-8')
+            for name in ('miax.core', 'miax.neural', 'miax.event', 'miax.tools'):
+                self.assertNotIn(name, source, path.name)
+
+    def test_values_wrap_a_uuid_or_a_name(self):
+        minted = Identity.new()
+        self.assertIsInstance(minted.uuid, UUID)
+        self.assertEqual(Identity(str(minted)), minted)
+        self.assertEqual(Identity(minted), minted)
+        self.assertNotEqual(minted, str(minted))
+        self.assertEqual(len({Identity('miax.neural'), Identity('miax.neural')}), 1)
+        self.assertIsNone(Identity('miax.neural').uuid)
+        for invalid in ('', ' padded', 'x' * 257, 1, None):
+            with self.subTest(invalid=invalid), self.assertRaises((TypeError, ValueError)):
+                Identity(invalid)
+
+    def test_values_are_immutable_and_copy_as_themselves(self):
+        identity = Identity('miax.neural')
+        with self.assertRaises(AttributeError):
+            identity.text = 'other'
+        self.assertIs(copy.deepcopy(identity), identity)
+        self.assertEqual(pickle.loads(pickle.dumps(identity)), identity)
 
 
 class IdentityRegistryTests(unittest.TestCase):
     def setUp(self):
         self.registry = IdentityRegistry()
-        self.registry.register_type('miax.core.module/1', authority=self.registry.root, can_issue=True, durable=False)
-        self.module = self.registry.issue('miax.core.module/1', issuer=self.registry.root)
 
-    def test_package_does_not_depend_on_core_or_neural(self):
-        sources = [Path(identity_registry.__file__).read_text(encoding='utf-8')]
-        package = Path(identity_registry.__file__).with_name('__init__.py').read_text(encoding='utf-8')
-        sources.append(package)
-        for source in sources:
-            self.assertNotIn('miax.core', source)
-            self.assertNotIn('miax.neural', source)
-
-    def test_mint_resolve_and_root_self_issuance(self):
-        with self.assertRaises(TypeError):
-            Identity('caller-chosen')
-        minted = self.registry.issue('miax.core.module/1', issuer=self.registry.root)
-        self.assertIsInstance(UUID(str(minted)), UUID)
-        self.assertNotEqual(minted, str(minted))
-        self.assertEqual(len({minted, minted}), 1)
-        self.assertNotEqual(minted, self.module)
-        record = self.registry.resolve(minted)
-        self.assertEqual((record.identity, record.type_id, record.issuer, record.generation, record.state),
-                         (minted, 'miax.core.module/1', self.registry.root, 1, 'active'))
-        self.assertEqual(self.registry.resolve(str(minted)), record)
-        root = self.registry.resolve(self.registry.root)
-        self.assertEqual(root.issuer, self.registry.root)
-        self.assertEqual(root.state, 'active')
-        definition = self.registry.definition('miax.core.module/1')
-        self.assertEqual((definition.registrar, definition.can_issue, definition.durable),
-                         (self.registry.root, True, False))
-
-    def test_type_conflict_and_removal(self):
-        again = self.registry.register_type('miax.core.module/1', authority=self.registry.root,
-                                            can_issue=True, durable=False)
-        self.assertEqual(again, self.registry.definition('miax.core.module/1'))
-        with self.assertRaises(IdentityError) as caught:
-            self.registry.register_type('miax.core.module/1', authority=self.module, can_issue=True, durable=False)
-        self.assertEqual(caught.exception.code, 'conflict')
-        with self.assertRaises(IdentityError) as durable:
-            self.registry.register_type('miax.core.module/1', authority=self.registry.root, can_issue=True, durable=True)
-        self.assertEqual(durable.exception.code, 'conflict')
+    def test_record_resolve_and_retire(self):
+        issued = self.registry.issue('miax.test.thing/1')
+        named = Identity('miax.neural')
+        record = self.registry.record(named, 'miax.core.module/1')
+        self.assertEqual(self.registry.record(named, 'miax.core.module/1'), record)
+        with self.assertRaises(IdentityError) as conflict:
+            self.registry.record(named, 'miax.test.thing/1')
+        self.assertEqual(conflict.exception.code, 'conflict')
+        self.assertEqual(self.registry.resolve(str(issued)).type_id, 'miax.test.thing/1')
+        self.assertEqual(self.registry.retire(issued).state, 'retired')
+        self.assertEqual(self.registry.retire(issued).state, 'retired')
+        self.assertEqual([item.identity for item in self.registry.records(state='active')], [named])
         with self.assertRaises(IdentityError) as invalid:
-            self.registry.register_type('NotAType', authority=self.registry.root, can_issue=False, durable=False)
+            self.registry.issue('NotAType')
         self.assertEqual(invalid.exception.code, 'invalid_type')
-        with self.assertRaises(IdentityError) as active:
-            self.registry.remove_type('miax.core.module/1', authority=self.registry.root)
-        self.assertEqual(active.exception.code, 'conflict')
-        self.registry.retire(self.module, issuer=self.registry.root)
-        self.registry.remove_type('miax.core.module/1', authority=self.registry.root)
         with self.assertRaises(IdentityError) as missing:
-            self.registry.definition('miax.core.module/1')
-        self.assertEqual(missing.exception.code, 'unknown_type')
-        stored = self.registry.register_type('miax.neural.request/1', authority=self.registry.root,
-                                             can_issue=False, durable=True)
-        self.assertTrue(stored.durable)
-        self.assertFalse(stored.can_issue)
-
-    def test_resolve_active_and_retired_identities(self):
-        self.registry.register_type('miax.neural.request/1', authority=self.module, can_issue=False, durable=False)
-        request = self.registry.issue('miax.neural.request/1', issuer=self.module)
-        self.assertEqual(self.registry.resolve(request).state, 'active')
-        self.registry.retire(request, issuer=self.module)
-        retired = self.registry.resolve(str(request))
-        self.assertEqual((retired.identity, retired.state, retired.issuer), (request, 'retired', self.module))
-        with self.assertRaises(IdentityError) as caught:
             self.registry.resolve('missing')
-        self.assertEqual(caught.exception.code, 'unknown_identity')
-        with self.assertRaises(IdentityError) as again:
-            self.registry.retire(request, issuer=self.module)
-        self.assertEqual(again.exception.code, 'retired')
-        with self.assertRaises(IdentityError) as issued:
-            self.registry.issue('miax.neural.request/1', issuer=request)
-        self.assertEqual(issued.exception.code, 'retired')
+        self.assertEqual(missing.exception.code, 'unknown_identity')
 
-    def test_only_the_issuer_can_retire(self):
-        self.registry.register_type('miax.neural.request/1', authority=self.module, can_issue=False, durable=False)
-        request = self.registry.issue('miax.neural.request/1', issuer=self.module)
-        sibling = self.registry.issue('miax.core.module/1', issuer=self.registry.root)
-        with self.assertRaises(IdentityError) as caught:
-            self.registry.retire(request, issuer=self.registry.root)
-        self.assertEqual(caught.exception.code, 'not_an_authority')
-        self.assertEqual(self.registry.resolve(request).state, 'active')
-        with self.assertRaises(IdentityError) as subject:
-            self.registry.retire(self.module, issuer=request)
-        self.assertEqual(subject.exception.code, 'not_an_authority')
-        self.registry.retire(request, issuer=self.module)
-        self.assertEqual(self.registry.resolve(request).state, 'retired')
-        self.assertEqual(self.registry.resolve(self.module).state, 'active')
-        self.assertEqual(self.registry.resolve(sibling).state, 'active')
-
-    def test_retiring_an_authority_retires_identities_it_issued(self):
-        self.registry.register_type('miax.neural.request/1', authority=self.module, can_issue=False, durable=False)
-        nested = self.registry.issue('miax.core.module/1', issuer=self.module)
-        request = self.registry.issue('miax.neural.request/1', issuer=self.module)
-        nested_request = self.registry.issue('miax.neural.request/1', issuer=nested)
-        kept = self.registry.issue('miax.neural.request/1', issuer=self.registry.root)
-        self.registry.retire(self.module, issuer=self.registry.root)
-        for identity in (self.module, nested, request, nested_request):
-            self.assertEqual(self.registry.resolve(identity).state, 'retired', identity)
-        self.assertEqual(self.registry.resolve(self.registry.root).state, 'active')
-        self.assertEqual(self.registry.resolve(kept).state, 'active')
-
-    def test_subject_cannot_register_or_issue(self):
-        self.registry.register_type('miax.neural.request/1', authority=self.module, can_issue=False, durable=False)
-        subject = self.registry.issue('miax.neural.request/1', issuer=self.module)
-        with self.assertRaises(IdentityError) as registered:
-            self.registry.register_type('miax.example.kind/1', authority=subject, can_issue=False, durable=False)
-        self.assertEqual(registered.exception.code, 'not_an_authority')
-        with self.assertRaises(IdentityError) as issued:
-            self.registry.issue('miax.neural.request/1', issuer=subject)
-        self.assertEqual(issued.exception.code, 'not_an_authority')
-        with self.assertRaises(IdentityError) as unknown:
-            self.registry.issue('miax.example.missing/1', issuer=self.module)
-        self.assertEqual(unknown.exception.code, 'unknown_type')
-
-    def test_issued_by_lists_children_and_relations_are_not_issuance(self):
-        self.registry.register_type('miax.neural.request/1', authority=self.module, can_issue=False, durable=False)
-        request = self.registry.issue('miax.neural.request/1', issuer=self.module)
-        other = self.registry.issue('miax.core.module/1', issuer=self.registry.root)
-        issued = self.registry.issued_by(self.module)
-        self.assertEqual([record.identity for record in issued], [request])
-        self.assertEqual(self.registry.issued_by(self.module, state='retired'), ())
-        self.assertEqual(self.registry.issued_by(self.registry.root, type_id='miax.core.module/1')[-1].identity, other)
-        edge = self.registry.relate(request, 'uses', other)
-        self.assertEqual(self.registry.relate(request, 'uses', other), edge)
-        self.assertEqual(self.registry.related(other, 'uses'), (edge,))
-        self.assertEqual(self.registry.resolve(request).issuer, self.module)
+    def test_relations_and_forget(self):
+        first, second = self.registry.issue('miax.test.thing/1'), self.registry.issue('miax.test.thing/1')
+        link = self.registry.relate(first, 'uses', second)
+        self.assertEqual(self.registry.relate(first, 'uses', second), link)
+        self.assertEqual(self.registry.related(second, 'uses'), (link,))
         with self.assertRaises(IdentityError) as invalid:
-            self.registry.relate(request, 'Uses', other)
+            self.registry.relate(first, 'Uses', second)
         self.assertEqual(invalid.exception.code, 'invalid_relation')
+        self.registry.forget(second)
+        self.assertEqual(self.registry.related(first), ())
+        with self.assertRaises(IdentityError):
+            self.registry.resolve(second)
 
-    def test_durable_type_cannot_be_issued_without_a_saved_registry(self):
-        self.registry.register_type('miax.neural.catalog/1', authority=self.registry.root, can_issue=False, durable=True)
-        with self.assertRaises(IdentityError) as caught:
-            self.registry.issue('miax.neural.catalog/1', issuer=self.registry.root)
-        self.assertEqual(caught.exception.code, 'not_durable')
+    def test_retirement_does_not_cascade_or_require_a_creator(self):
+        parent, child = self.registry.issue('miax.test.thing/1'), self.registry.issue('miax.test.thing/1')
+        self.registry.relate(parent, 'owns', child)
+        self.registry.retire(parent)
+        self.assertEqual(self.registry.resolve(child).state, 'active')
+
+    def test_closed_registry_refuses_changes(self):
+        self.registry.close()
+        with self.assertRaises(IdentityError) as closed:
+            self.registry.issue('miax.test.thing/1')
+        self.assertEqual(closed.exception.code, 'closed')
 
 
 class SavedIdentityRegistryTests(unittest.TestCase):
-    def test_reopen_restores_issuance_retirement_and_relations(self):
+    def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / 'identities.sqlite'
-        with IdentityRegistry(path) as registry:
-            root = registry.root
-            registry.register_type('miax.core.module/1', authority=root, can_issue=True, durable=False)
-            registry.register_type('miax.neural.catalog/1', authority=root, can_issue=False, durable=True)
-            module = registry.issue('miax.core.module/1', issuer=root)
-            row = registry.issue('miax.neural.catalog/1', issuer=module)
+        self.path = Path(directory.name) / 'identities.sqlite'
+
+    def test_reopen_restores_records_and_relations(self):
+        with IdentityRegistry(self.path) as registry:
+            module = registry.record(Identity('miax.neural'), 'miax.core.module/1').identity
+            row = registry.issue('miax.test.row/1')
+            gone = registry.issue('miax.test.row/1')
             registry.relate(module, 'owns', row)
-            registry.retire(module, issuer=root)
-            self.assertEqual(registry.issued_by(module, state='retired')[0].identity, row)
-        with IdentityRegistry(path) as reopened:
-            self.assertEqual(reopened.root, root)
-            self.assertEqual(reopened.resolve(str(row)).state, 'retired')
-            self.assertEqual(reopened.resolve(row).issuer, module)
-            self.assertEqual(reopened.definition('miax.neural.catalog/1').durable, True)
-            self.assertEqual(reopened.related(module)[0].target, row)
-            self.assertEqual(reopened.issued_by(root, state='retired')[0].identity, module)
-            reopened.remove_type('miax.neural.catalog/1', authority=root)
-        with IdentityRegistry(path) as cleared:
-            with self.assertRaises(IdentityError) as missing:
-                cleared.definition('miax.neural.catalog/1')
-            self.assertEqual(missing.exception.code, 'unknown_type')
-            self.assertEqual(cleared.resolve(str(row)).type_id, 'miax.neural.catalog/1')
+            registry.relate(module, 'owns', gone)
+            registry.retire(row)
+            registry.forget(gone)
+        with IdentityRegistry(self.path) as reopened:
+            self.assertEqual(reopened.resolve(row).state, 'retired')
+            self.assertEqual([link.target for link in reopened.related(module)], [row])
+            with self.assertRaises(IdentityError):
+                reopened.resolve(gone)
+
+    def test_one_registry_owns_the_file(self):
+        with IdentityRegistry(self.path):
+            with self.assertRaises(IdentityError) as caught:
+                IdentityRegistry(self.path)
+            self.assertEqual(caught.exception.code, 'in_use')
+        IdentityRegistry(self.path).close()
+
+    def test_a_failed_write_leaves_memory_and_file_unchanged(self):
+        with IdentityRegistry(self.path) as registry:
+            identity = registry.issue('miax.test.row/1')
+            registry._db.execute(
+                "CREATE TEMP TRIGGER refuse BEFORE UPDATE ON identity_records BEGIN SELECT RAISE(ABORT, 'refused'); END")
+            with self.assertRaises(sqlite3.IntegrityError):
+                registry.retire(identity)
+            self.assertEqual(registry.resolve(identity).state, 'active')
+        with IdentityRegistry(self.path) as reopened:
+            self.assertEqual(reopened.resolve(identity).state, 'active')

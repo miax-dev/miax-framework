@@ -9,14 +9,14 @@ flow: "" {
   module: "Module\n(each, in order)" {class: external}
 
   host -> manager: "add(module) for each module" {class: calls}
-  manager -> manager: "add(): validates ID and contract names;\nmints a module authority when none is supplied" {class: calls}
+  manager -> manager: "add(): validates ID and contract names" {class: calls}
   host -> manager: "start()" {class: calls}
   manager -> manager: "order(): providers before consumers;\nmissing_dependency or dependency_cycle stops here" {class: calls}
   manager -> manager: "state = starting; every entry = inactive" {class: calls}
   "for each module in order": {
     manager -> registry: "registrations(c) for each requires c" {class: calls}
     registry -> manager: "missing provider → missing_dependency" {class: returns}
-    manager -> module: "start(ModuleContext(registry, id, identities))" {class: calls}
+    manager -> module: "start(ModuleContext(registry, id))" {class: calls}
     module -> registry: "context.provide() / context.subscribe()" {class: calls}
     registry -> module: "subscribe replays existing providers (added)" {class: returns}
     manager -> registry: "owned(id): every provides contract registered?" {class: calls}
