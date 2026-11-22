@@ -158,7 +158,7 @@ extension infrastructure merely to reorganize consumer code.
   Resolve reports both active and retired identities. Retire is limited to the
   issuer and cascades to identities that issuer minted. This is component
   identity for modules, requests, catalog rows, spending grants, event
-  subscriptions, and later daemons. It is not product or user identity.
+  subscriptions, tools, calls, and later daemons. It is not product or user identity.
 - **Event Engine** (`miax.event`, `miax.event/1`) accepts versioned events and
   leaves each one on the matching subscription's queue. The host adds
   `EventEngineModule` through the module manager. Core does not construct or
@@ -225,13 +225,38 @@ extension infrastructure merely to reorganize consumer code.
   Cancellation reaches existing Whisper/Piper cleanup without closing shared
   host resources. No fake streaming, device handling, hosted service or live
   Voice Interaction Engine is implied; speech remains independently usable.
-- **Tool Engine** (`miax.tools`, `miax.tools/1`) aggregates tool providers
-  registered under `miax.tools.provider/1`. It publishes `ToolDefinition`
-  metadata and executes a named tool with explicit arguments. Ordinary failures
-  become error results for the caller. `NativeTools` hosts in-process tools;
-  an MCP adapter is a later provider. Neither engine depends on the other.
-  Text generation understands model-facing tool messages, not the tool registry
-  or executor. The application or agent decides whether to act on those messages.
+- **Tool Engine** (`miax.tools`, `miax.tools/1`) discovers and executes a named
+  tool. The host decides whether a model's tool call becomes `invoke`. There is
+  no agent loop, and neither engine calls the other. Providers register under
+  `miax.tools.provider/1`. On start the module binds Core's identity registry.
+  The provider module sets its module authority on the provider, and the engine
+  issues each accepted tool as `miax.tools.tool/1` from that authority.
+  Instances cannot issue identities and are not durable. If that type, or
+  `miax.tools.call/1`, is already registered with those flags, the first
+  registrar remains. A type that can issue or is durable is refused. The tool
+  name is the invocation key, 1-64 characters of letters, digits, `_`, and `-`.
+  A tool identity is minted separately. The same provider may register the same
+  definition again and keep that identity. A changed definition retires the old
+  identity and issues a new one. Two providers using one name is a conflict:
+  the second tool is refused and the first stays. `specs()` reads this
+  registry. Schemas that use `$ref`, `anyOf`, `oneOf`, `allOf`, or `not` are
+  refused. Accepted schemas are objects whose properties are string, number,
+  integer, boolean, array, or object, with required, enum, and
+  additionalProperties. A registered tool can produce a `ToolSpec` from the
+  shared message type. `invoke` checks arguments before the function runs. The
+  host may set a gate that sees the registered tool, the checked arguments, and
+  the call identity. Denial is an error result. With no gate, calling `invoke`
+  is the host's decision. The engine does not open a dialog. Hints
+  (`read_only`, `destructive`, `idempotent`, `open_world`) are data. The engine
+  does not treat them as permission. Every attempt on a known tool mints
+  `miax.tools.call/1`, links it to the tool with `invokes`, and retires that
+  identity when the attempt finishes. Results use a code: `ok`, `unknown_tool`,
+  `invalid_arguments`, `denied`, `timed_out`, or `failed`. Ordinary failures
+  are results. Timeout defaults to 30 seconds and result text to 16,000
+  characters. `NativeTools` hosts in-process functions. `get_current_time` is
+  marked read-only. An MCP adapter remains a later provider. The tool engine
+  does not publish events. Text generation understands model-facing tool
+  messages, not this registry.
 - **Recovery and spending** (`miax.neural.recovery`, `miax.neural.budget`) are
   optional caller-owned inference utilities.
   Optional `TextRecovery` owns separate, bounded attempts across explicitly
