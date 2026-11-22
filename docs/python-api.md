@@ -44,6 +44,15 @@ identifier: `core.modules.module('miax.neural')` looks it up and
 `ModuleContext.identity` is `Identity(module_id)`. On stop, the manager
 releases that module's contract registrations and subscriptions.
 
+When an Event Engine is provided under `miax.event/1`, the manager registers
+`miax.core.module.state/1` (registrar `Identity('miax.core.modules')`) and
+publishes every module state change: `starting`, `active`, `failed`,
+`stopping`, and `stopped`. The payload is `{"module": id, "state": state,
+"error": message or None}`. Changes before the Event Engine module is active
+are not published, and none are published without one. A publication failure
+is logged and never changes the lifecycle. To see every change, register the
+same type and subscribe before `start()`.
+
 Each inference handle's `id` is a new `Identity`.
 `InferenceSnapshot.request_id` and `InferenceDelta.request_id` carry it.
 Upstream provider request IDs stay provider strings.

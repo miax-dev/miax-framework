@@ -36,7 +36,8 @@ are not instructions to implement them.
   and contract registration. Core constructs a module manager that owns the
   module table and composition state. The host operates modules on that
   manager. Active package loading and module replacement are not implemented;
-  they stay the manager's future work.
+  they stay the manager's future work. When `miax.event/1` is provided, the
+  manager publishes module state changes as `miax.core.module.state/1`.
 - `miax.neural` owns connections and inference requests, not conversation,
   memory, model-choice policy, budgets or agent orchestration.
 - Model-facing tool messages are inference data, not execution instructions.

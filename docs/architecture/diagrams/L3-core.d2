@@ -15,7 +15,7 @@ core: "miax.core" {
   }
   manager: "Module manager\nmanager.ModuleManager" {
     class: component
-    tooltip: "Owns the module table and composition state: stopped, starting, ready, stopping. add() only while stopped; the module id is the only module identifier. order() puts providers before consumers (requires and uses), keeps insertion order for ties, rejects missing dependencies and cycles. Not itself a module. Uses the contract registry and does not replace it."
+    tooltip: "Owns the module table and composition state: stopped, starting, ready, stopping. add() only while stopped; the module id is the only module identifier. order() puts providers before consumers (requires and uses), keeps insertion order for ties, rejects missing dependencies and cycles. Not itself a module. Uses the contract registry and does not replace it. Subscribes to miax.event/1 as miax.core.modules; when an Event Engine is provided it registers miax.core.module.state/1 and publishes every module state change. A failed publication is logged and never changes the lifecycle."
     link: ../../../src/miax/core/manager.py
   }
   entry: "Module entry\n_Entry (one per module)" {class: component; tooltip: "module, state (inactive, starting, active, stopping, stopped, failed) and last error. See state-module."; link: ./state-module.svg}
@@ -57,6 +57,8 @@ host -> core.manager: "add(), module(), start(), stop(), status()" {class: calls
 core.manager -> modules: "start(context), stop()" {class: calls}
 modules -> core.context: "provide(), require(), subscribe() …" {class: calls}
 core.registry -> modules: "added / removed callbacks\n(replayed on subscribe)" {class: calls}
+events: "Event Engine\nmiax.event/1 (optional)" {class: external; tooltip: "Present only when the host adds EventEngineModule. See L3-event."; link: ./L3-event.svg}
+core.manager -> events: "publish(miax.core.module.state/1)\nwhen provided" {class: contract-use}
 dynamic -> core.manager: "" {class: planned-edge}
 hot -> core.manager: "" {class: planned-edge}
 handover -> core.manager: "" {class: planned-edge}
