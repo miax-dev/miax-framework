@@ -137,8 +137,9 @@ extension infrastructure merely to reorganize consumer code.
   table and the composition state (`stopped`, `starting`, `ready`, `stopping`).
   The host calls `add`, `module`, `start`, `stop`, and `status` on that
   manager. Core does not forward them. The manager starts modules in
-  dependency order, rolls back started modules on failure, and stops in
-  reverse. It is not itself a module. Composition is fixed today. Package
+  dependency order, rolls back started modules on failure, prepares active
+  modules for shutdown before releasing resources, and stops in reverse.
+  It is not itself a module. Composition is fixed today. Package
   loading, adding or removing a module while the composition is ready, and
   module hand-over stay the manager's future work and are not implemented.
   Core owns only the contract registry and the manager. The manager releases a
