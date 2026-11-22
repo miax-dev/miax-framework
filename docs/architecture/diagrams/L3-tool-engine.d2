@@ -16,7 +16,7 @@ tools: "miax.tools" {
   }
   engine: "Tool Engine\nToolEngine" {
     class: component
-    tooltip: "Keeps the registered tools. specs() reads that registry. refresh re-reads one provider. Schemas are checked by a replaceable SchemaValidator (default BasicSchemaValidator, which refuses keywords it does not enforce). Timeout defaults to 30 seconds and result text to 16000 characters."
+    tooltip: "Providers can be added, refreshed and removed at runtime. Failed registration or listing is visible per provider and can be retried; other providers continue. A failed listing withdraws that provider's tools. Schemas use a replaceable validator. Timeout defaults to 30 seconds and result text to 16000 characters."
     link: ../../../src/miax/tools/engine.py
   }
   registry: "Registered tools\none Identity per tool" {

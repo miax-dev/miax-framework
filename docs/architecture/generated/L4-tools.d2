@@ -66,9 +66,17 @@ direction: down
   "+code": "RefusalCode"
   "+message": "str"
 }
+"miax.tools.engine"."ProviderFailure": {
+  shape: class
+  link: "../../../src/miax/tools/engine.py#L130"
+  "+provider": "object"
+  "+provider_id": "str | None"
+  "+code": "str"
+  "+message": "str"
+}
 "miax.tools.engine"."RegisteredTool": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L129"
+  link: "../../../src/miax/tools/engine.py#L139"
   "+__slots__": " "
   "+identity": " "
   "+provider_id": " "
@@ -86,20 +94,20 @@ direction: down
 }
 "miax.tools.engine"."SchemaValidator": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L184"
+  link: "../../../src/miax/tools/engine.py#L194"
   "+check_schema(schema)": "str | None"
   "+errors(schema, value)": "list[str]"
 }
 "miax.tools.engine"."ToolProvider": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L196"
+  link: "../../../src/miax/tools/engine.py#L206"
   "+id": "str"
   "+tools()": "Sequence[ToolDefinition]"
   "+async invoke(name, arguments)": "ToolResult | str | Any"
 }
 "miax.tools.engine"."NativeTools": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L205"
+  link: "../../../src/miax/tools/engine.py#L215"
   "+id": "str"
   "-_tools": "dict[str, tuple[ToolDefinition, Callable[...,..."
   "+__init__(id)": " "
@@ -110,7 +118,7 @@ direction: down
 }
 "miax.tools.engine"."BasicSchemaValidator": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L274"
+  link: "../../../src/miax/tools/engine.py#L284"
   "+check_schema(schema)": "str | None"
   "+errors(schema, value)": "list[str]"
   "-_check(schema, root)": "str | None"
@@ -118,7 +126,7 @@ direction: down
 }
 "miax.tools.engine"."_LiveTool": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L372"
+  link: "../../../src/miax/tools/engine.py#L382"
   "+tool": "RegisteredTool"
   "+provider": "ToolProvider"
   "+parameters": "dict[str, Any]"
@@ -126,7 +134,7 @@ direction: down
 }
 "miax.tools.engine"."ToolEngine": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L382"
+  link: "../../../src/miax/tools/engine.py#L392"
   "+timeout": "float"
   "+max_result": "int"
   "+validator": "SchemaValidator"
@@ -134,12 +142,16 @@ direction: down
   "-_providers": "dict[str, ToolProvider]"
   "-_tools": "dict[_Key, _LiveTool]"
   "-_refusals": "dict[str, tuple[ToolRefusal, ...]]"
+  "-_provider_failures": "list[ProviderFailure]"
   "+__init__(timeout, max_result, validator)": " "
   "+add_provider(provider)": "tuple[ToolRefusal, ...]"
   "+refresh(provider)": "tuple[ToolRefusal, ...]"
   "+remove_provider(provider)": "None"
   "+providers (property)": "tuple[ToolProvider, ...]"
   "+refusals (property)": "tuple[ToolRefusal, ...]"
+  "+provider_failures (property)": "tuple[ProviderFailure, ...]"
+  "-_record_provider_failure(provider, error)": "None"
+  "-_clear_provider_failure(provider)": "None"
   "+specs()": "tuple[RegisteredTool, ...]"
   "+async invoke(name, arguments, provider)": "ToolResult"
   "-_provider_id(provider)": "str"
@@ -149,7 +161,7 @@ direction: down
 "miax.tools.module": "miax.tools.module" {class: boundary; link: "../../../src/miax/tools/module.py"}
 "miax.tools.module"."ToolEngineModule": {
   shape: class
-  link: "../../../src/miax/tools/module.py#L7"
+  link: "../../../src/miax/tools/module.py#L11"
   "+id": " "
   "+version": " "
   "+provides": " "
@@ -160,7 +172,7 @@ direction: down
 }
 "miax.tools.module"."ToolProviderModule": {
   shape: class
-  link: "../../../src/miax/tools/module.py#L25"
+  link: "../../../src/miax/tools/module.py#L37"
   "+version": " "
   "+provides": " "
   "+provider": "ToolProvider"
@@ -183,6 +195,7 @@ direction: down
 "miax.tools.module"."ToolProviderModule" -> external."Module" {class: inherits}
 "miax.tools.engine"."NativeTools" <-> "miax.tools.engine"."ToolDefinition": "_tools" {class: has}
 "miax.tools.engine"."ToolDefinition" <-> "miax.tools.engine"."ToolHints": "hints" {class: has}
+"miax.tools.engine"."ToolEngine" <-> "miax.tools.engine"."ProviderFailure": "_provider_failures" {class: has}
 "miax.tools.engine"."ToolEngine" <-> "miax.tools.engine"."SchemaValidator": "validator" {class: has}
 "miax.tools.engine"."ToolEngine" <-> "miax.tools.engine"."ToolProvider": "_providers" {class: has}
 "miax.tools.engine"."ToolEngine" <-> "miax.tools.engine"."ToolRefusal": "_refusals" {class: has}

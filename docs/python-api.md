@@ -171,6 +171,14 @@ tools keep their position in `specs()`. A provider id must be a non-empty
 string. Adding a different provider object with an id already in use raises
 `ToolError('conflict')`. `add_provider` and `refresh` return the refused
 definitions as `ToolRefusal`s; `engine.refusals` keeps the latest per provider.
+Providers can be added, refreshed, and removed at runtime directly through the
+engine; they do not have to be modules or load at framework startup.
+`engine.provider_failures` exposes the provider object, id, error code and
+message for failed registrations or listings. A listing failure withdraws that
+provider's previously advertised tools; other providers continue to work.
+Retry with `add_provider(provider)` or, for an already added provider,
+`refresh(provider)`. A successful retry or removal clears that failure.
+Module discovery reports provider errors without failing the composition.
 
 Schemas are checked by a `SchemaValidator` (`check_schema(schema)` returns a
 refusal message or `None`; `errors(schema, value)` returns argument errors).
