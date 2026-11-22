@@ -15,7 +15,7 @@ core: "miax.core" {
   }
   manager: "Module manager\nmanager.ModuleManager" {
     class: component
-    tooltip: "Owns module table and composition state. Modules start in dependency order. Optional prepare_stop hooks drain work before any module stops. Publishes module state changes to provided or host-attached Event Engines; attachment before startup enables early observation without replay."
+    tooltip: "Owns module table and composition state. Initial startup respects declared dependencies. While ready, add, start, stop, remove and restart supplied instances without stopping their consumers. Contract subscribers observe availability changes. Preparation drains work before shutdown. Seamless handover is not implemented."
     link: ../../../src/miax/core/manager.py
   }
   entry: "Module entry\n_Entry (one per module)" {class: component; tooltip: "module, state (inactive, starting, active, stopping, stopped, failed) and last error. See state-module."; link: ./state-module.svg}
@@ -50,15 +50,13 @@ core: "miax.core" {
 
 modules: "Any module\n(engine wrappers, application modules)" {class: external}
 dynamic: "Package loader\n(dynamic composition)" {class: planned}
-hot: "Add or remove modules\nwhile the composition is ready" {class: planned; tooltip: "Future module-manager work. The registry already notifies subscribers; the manager rejects add() unless stopped."}
-handover: "Module hand-over\nbetween versions" {class: planned; tooltip: "Future module-manager work. Replacing a module is not implemented."}
+handover: "Seamless module hand-over\nbetween versions" {class: planned; tooltip: "A supplied replacement can be restarted explicitly, but seamless hand-over is not implemented."}
 
-host -> core.manager: "add(), module(), start(), stop(), status()\nattach_event_engine(), detach_event_engine()" {class: calls}
+host -> core.manager: "add(), remove(), start_module(), stop_module(), restart_module()\nstart(), stop(), status(), attach_event_engine()" {class: calls}
 core.manager -> modules: "start(context), stop()" {class: calls}
 modules -> core.context: "provide(), require(), subscribe() …" {class: calls}
 core.registry -> modules: "added / removed callbacks\n(replayed on subscribe)" {class: calls}
 events: "Event Engine\nmiax.event/1 (optional)" {class: external; tooltip: "Host-attached or provided by EventEngineModule. See L3-event."; link: ./L3-event.svg}
 core.manager -> events: "publish(miax.core.module.state/1)\nwhen provided" {class: contract-use}
 dynamic -> core.manager: "" {class: planned-edge}
-hot -> core.manager: "" {class: planned-edge}
 handover -> core.manager: "" {class: planned-edge}

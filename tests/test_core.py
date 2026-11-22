@@ -47,6 +47,136 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
             await core.modules.start()
         self.assertEqual((stopped, core.modules.state, core.modules.status()['modules']['broken']['state']), (['first'], 'stopped', 'failed'))
 
+    async def test_runtime_modules_observe_replacement_without_stopping_consumers(self):
+        changes, stops = [], []
+        core = Core()
+
+        def watch(context):
+            context.subscribe('test.neural/1',
+                              lambda item: changes.append(('added', item.implementation)),
+                              lambda item: changes.append(('removed', item.implementation)))
+
+        consumer = FunctionModule('speech', requires=('test.neural/1',), start=watch,
+                                  stop=lambda: stops.append('speech'))
+        first = FunctionModule('neural', provides=('test.neural/1',),
+                               start=lambda _: {'test.neural/1': 'first'})
+        await core.modules.start()
+        core.modules.add(first)
+        await core.modules.start_module('neural')
+        core.modules.add(consumer)
+        await core.modules.start_module('speech')
+        self.assertEqual(changes, [('added', 'first')])
+        second = FunctionModule('neural', provides=('test.neural/1',),
+                                start=lambda _: {'test.neural/1': 'second'})
+        await core.modules.restart_module('neural', replacement=second)
+        self.assertEqual(changes, [('added', 'first'), ('removed', 'first'), ('added', 'second')])
+        self.assertEqual(stops, [])
+        self.assertEqual(core.modules.status()['modules']['speech']['state'], 'active')
+        self.assertIs(core.modules.module('neural'), second)
+        await core.modules.stop_module('neural')
+        self.assertEqual(changes[-1], ('removed', 'second'))
+        core.modules.remove('neural')
+        self.assertEqual(core.modules.state, 'ready')
+        self.assertEqual(stops, [])
+        await core.modules.stop()
+        self.assertEqual(stops, ['speech'])
+
+    async def test_runtime_start_failure_is_isolated_and_retryable(self):
+        core = Core()
+        core.modules.add(FunctionModule('working'))
+        await core.modules.start()
+        broken = FunctionModule('broken', provides=('test.broken/1',),
+                                start=lambda _: (_ for _ in ()).throw(RuntimeError('unavailable')))
+        core.modules.add(broken)
+        with self.assertRaisesRegex(RuntimeError, 'unavailable'):
+            await core.modules.start_module('broken')
+        self.assertEqual(core.modules.state, 'ready')
+        self.assertEqual(core.modules.status()['modules']['working']['state'], 'active')
+        self.assertEqual(core.modules.status()['modules']['broken']['state'], 'failed')
+        self.assertEqual(core.registry.registrations('test.broken/1'), ())
+        core.modules.remove('broken')
+        core.modules.add(FunctionModule('broken', provides=('test.broken/1',),
+                                        start=lambda _: {'test.broken/1': 'ok'}))
+        await core.modules.start_module('broken')
+        self.assertEqual(core.registry.first('test.broken/1'), 'ok')
+        await core.modules.stop()
+
+    async def test_restart_event_module_with_explicit_new_engine(self):
+        from miax.event import EventEngine, EventError
+        from miax.event.module import EventEngineModule
+        first, second = EventEngine(), EventEngine()
+        core = Core()
+        core.modules.add(EventEngineModule(first))
+        await core.modules.start()
+        await core.modules.restart_module('miax.event', EventEngineModule(second))
+        self.assertIs(core.registry.first('miax.event/1'), second)
+        with self.assertRaises(EventError) as closed:
+            first.subscribe('miax.core.module.state/1', subscriber=Identity('test'))
+        self.assertEqual(closed.exception.code, 'closed')
+        await core.modules.stop()
+
+    async def test_restart_neural_module_notifies_live_consumers(self):
+        from miax.neural import NeuralEngine
+        from miax.neural.module import NeuralEngineModule
+        first, second = NeuralEngine(), NeuralEngine()
+        changes = []
+        core = Core()
+        core.modules.add(NeuralEngineModule(first))
+
+        def watch(context):
+            context.subscribe('miax.neural/1',
+                              lambda item: changes.append(('added', item.implementation)),
+                              lambda item: changes.append(('removed', item.implementation)))
+
+        core.modules.add(FunctionModule('speech', requires=('miax.neural/1',), start=watch))
+        await core.modules.start()
+        await core.modules.restart_module('miax.neural', NeuralEngineModule(second))
+        self.assertEqual(changes, [('added', first), ('removed', first), ('added', second)])
+        self.assertEqual(core.modules.status()['modules']['speech']['state'], 'active')
+        await core.modules.stop()
+
+    async def test_failed_runtime_stop_retains_module_for_retry(self):
+        attempts = 0
+        core = Core()
+
+        async def stop():
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise RuntimeError('still running')
+
+        core.modules.add(FunctionModule('worker', stop=stop))
+        await core.modules.start()
+        with self.assertRaisesRegex(RuntimeError, 'still running'):
+            await core.modules.stop_module('worker')
+        self.assertEqual(core.modules.status()['modules']['worker']['state'], 'failed')
+        with self.assertRaises(CoreError):
+            core.modules.remove('worker')
+        await core.modules.stop_module('worker')
+        core.modules.remove('worker')
+        await core.modules.stop()
+
+    async def test_runtime_lifecycle_operations_do_not_overlap(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        core = Core()
+        await core.modules.start()
+
+        async def slow(_):
+            entered.set()
+            await release.wait()
+
+        core.modules.add(FunctionModule('slow', start=slow))
+        starting = asyncio.create_task(core.modules.start_module('slow'))
+        await entered.wait()
+        with self.assertRaises(CoreError) as busy:
+            core.modules.add(FunctionModule('other'))
+        self.assertEqual(busy.exception.code, 'lifecycle_busy')
+        with self.assertRaises(CoreError):
+            await core.modules.stop()
+        release.set()
+        await starting
+        await core.modules.stop()
+
     async def test_tool_engine_discovers_providers_registered_in_any_order(self):
         definition = ToolDefinition('echo', 'Echo', {
             'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text'],

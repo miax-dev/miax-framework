@@ -80,8 +80,9 @@ Explicitly requested unsupported or unknown tools fail before text generation.
 
 ## Not implemented yet
 
-- Package-loaded (dynamic) modules; the module manager uses fixed composition only.
-- Adding or removing modules while the composition is ready, and module hand-over between versions. Both stay with the module manager.
+- Package discovery/loading and seamless module hand-over between versions.
+  The manager can already add, start, stop, remove and restart supplied module
+  instances while ready; consumers own reconnection.
 - MCP client, web search, and tools beyond `get_current_time`. A host may set a tool gate; the engine does not decide permission or open a dialog.
 - Memory and context are placeholders, not APIs.
 - Daemon Engine. The Event Engine is in-process queues only: no callbacks,

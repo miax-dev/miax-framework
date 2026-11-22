@@ -85,7 +85,8 @@ Keep the default implementations usable independently of consumer extensions.
 Here, "application" means the consuming product and its choices, not a required
 third controller alongside Core and the supervisor.
 
-The current Core has a public Python class and fixed module composition. The
+The current Core has a public Python class and can change supplied module
+instances while running. The
 Rust supervisor provides a library, composable controller traits, and a default
 binary. `service::run` uses the default controller composition;
 `service::run_with(path, &supervisor)` accepts a host's `Supervisor` implementation.
@@ -104,10 +105,10 @@ for an initial structural refactor:
 - Startup dependency ordering and adapting a running composition are different
   concerns. A provider can appear after its consumer, disappear, or be replaced
   by another instance or version.
-- The contract registry already offers scoped registration/withdrawal
-  subscriptions and replays existing providers. Active module loading,
-  replacement, and a complete handover protocol remain unimplemented. They
-  stay the module manager's future responsibility.
+- The contract registry offers scoped registration/withdrawal subscriptions
+  and replays existing providers. The manager can stop and restart supplied
+  module instances, but package loading and a seamless handover protocol
+  remain unimplemented.
 - Product classifications such as mandatory, essential, optional, or fundamental
   do not alone establish lifecycle ownership, reload eligibility, continuity
   requirements, or the need for tighter Core integration.
@@ -126,8 +127,8 @@ for an initial structural refactor:
 
 The in-process Event Engine is an optional module. Do not add a daemon
 engine, callbacks, acknowledgement, retry, replay, cross-process transport,
-a durable product-identity store, a generic reload mechanism, or speculative
-extension infrastructure merely to reorganize consumer code.
+a durable product-identity store, seamless handover, or speculative extension
+infrastructure merely to reorganize consumer code.
 
 ## Implemented foundation
 
@@ -139,9 +140,11 @@ extension infrastructure merely to reorganize consumer code.
   manager. Core does not forward them. The manager starts modules in
   dependency order, rolls back started modules on failure, prepares active
   modules for shutdown before releasing resources, and stops in reverse.
-  It is not itself a module. Composition is fixed today. Package
-  loading, adding or removing a module while the composition is ready, and
-  module hand-over stay the manager's future work and are not implemented.
+  It is not itself a module. The host can add, start, stop, remove, and
+  restart individual instances while ready. Other modules remain running and
+  can observe contract withdrawal and registration. The host or module owns
+  reconnection and availability policy. Replacement may use an explicit new
+  instance and is not seamless; package loading and handover remain open.
   Core owns only the contract registry and the manager. The manager releases a
   module's registrations on stop. The host-chosen module id is the module's
   only identifier; `ModuleContext.identity` is `Identity(module_id)`. When an
