@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import inspect
 import json
 import logging
+import math
 import re
 from typing import Any, Literal, Protocol
 
@@ -398,13 +399,19 @@ class ToolEngine:
     """
 
     def __init__(self, *, timeout: float = 30, max_result: int = MAX_RESULT,
-                 validator: SchemaValidator | None = None):
+                 validator: SchemaValidator | None = None, shutdown_timeout: float = 30,
+                 cancellation_timeout: float = 5):
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
             raise ValueError('timeout must be a positive number of seconds.')
         if isinstance(max_result, bool) or not isinstance(max_result, int) or max_result < 1:
             raise ValueError('max_result must be a positive integer.')
+        for name, value in (('shutdown_timeout', shutdown_timeout), ('cancellation_timeout', cancellation_timeout)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                raise ValueError(f'{name} must be a positive finite number of seconds.')
         self.timeout = float(timeout)
         self.max_result = max_result
+        self.shutdown_timeout = float(shutdown_timeout)
+        self.cancellation_timeout = float(cancellation_timeout)
         self.validator: SchemaValidator = validator or BasicSchemaValidator()
         self.gate: ToolGate | None = None
         self._providers: dict[str, ToolProvider] = {}
@@ -412,9 +419,7 @@ class ToolEngine:
         self._refusals: dict[str, tuple[ToolRefusal, ...]] = {}
         self._provider_failures: list[ProviderFailure] = []
         self._accepting = True
-        self._active: dict[asyncio.Task, int] = {}
-        self._idle = asyncio.Event()
-        self._idle.set()
+        self._active: set[asyncio.Task] = set()
 
     def add_provider(self, provider: ToolProvider) -> tuple[ToolRefusal, ...]:
         """Register a provider and read its tools. Adding the same provider refreshes it.
@@ -525,27 +530,31 @@ class ToolEngine:
         """
         if not self._accepting:
             return ToolResult('The Tool Engine is stopping or stopped.', code='unavailable')
-        task = asyncio.current_task()
-        assert task is not None
-        self._active[task] = self._active.get(task, 0) + 1
-        self._idle.clear()
+        snapshot = _json_copy(arguments) if isinstance(arguments, Mapping) else _INVALID
+        task = asyncio.create_task(self._invoke(name, snapshot, provider=provider))
+        self._active.add(task)
+        task.add_done_callback(self._active.discard)
         try:
-            return await self._invoke(name, arguments, provider=provider)
+            return await task
         finally:
-            remaining = self._active[task] - 1
-            if remaining:
-                self._active[task] = remaining
-            else:
-                del self._active[task]
-            if not self._active:
-                self._idle.set()
+            if task.done():
+                self._active.discard(task)
 
     async def aclose(self) -> None:
-        """Reject new calls and wait for accepted calls, including pending gates."""
+        """Drain calls, cancel overdue work, and report unresponsive cancellation."""
         if asyncio.current_task() in self._active:
             raise ToolError('busy', 'A tool invocation cannot wait for itself to finish.')
         self._accepting = False
-        await self._idle.wait()
+        active = {task for task in self._active if not task.done()}
+        if not active:
+            return
+        _, pending = await asyncio.wait(active, timeout=self.shutdown_timeout)
+        for task in pending:
+            task.cancel()
+        if pending:
+            _, pending = await asyncio.wait(pending, timeout=self.cancellation_timeout)
+        if pending:
+            raise ToolError('shutdown_timeout', f'{len(pending)} tool call(s) did not stop after cancellation.')
 
     def open(self) -> None:
         """Allow calls again after a completed shutdown."""
@@ -553,7 +562,7 @@ class ToolEngine:
             raise ToolError('busy', 'Cannot open the Tool Engine while calls are draining.')
         self._accepting = True
 
-    async def _invoke(self, name: str, arguments: Mapping[str, Any], *, provider: str | None) -> ToolResult:
+    async def _invoke(self, name: str, snapshot: object, *, provider: str | None) -> ToolResult:
         matches = [live for (owner, tool_name), live in self._tools.items()
                    if tool_name == name and (provider is None or owner == provider)]
         if not matches:
@@ -565,7 +574,6 @@ class ToolEngine:
         key = (live.tool.provider_id, live.tool.name)
         call = Identity.new()
         tool = live.tool.identity
-        snapshot = _json_copy(arguments) if isinstance(arguments, Mapping) else _INVALID
         if not isinstance(snapshot, dict):
             return self._result('Arguments must be a JSON object.', 'invalid_arguments', call, tool)
         errors = self.validator.errors(live.parameters, snapshot)

@@ -206,6 +206,66 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
         engine.gate = None
         self.assertEqual((await engine.invoke('run', {})).content, 'done')
 
+    async def test_shutdown_cancels_stalled_gate_without_cancelling_caller(self):
+        engine = ToolEngine(shutdown_timeout=0.01, cancellation_timeout=0.1)
+        provider = NativeTools('gated')
+        provider.add(ToolDefinition('run', 'Run'), lambda: 'done')
+        engine.add_provider(provider)
+        entered = asyncio.Event()
+
+        async def gate(*_):
+            entered.set()
+            await asyncio.Event().wait()
+
+        engine.gate = gate
+
+        async def caller():
+            try:
+                await engine.invoke('run', {})
+            except asyncio.CancelledError:
+                return 'call cancelled'
+
+        pending = asyncio.create_task(caller())
+        await entered.wait()
+        await asyncio.wait_for(engine.aclose(), 1)
+        self.assertEqual(await pending, 'call cancelled')
+        self.assertFalse(pending.cancelled())
+
+    async def test_shutdown_reports_uncooperative_call_and_keeps_provider_alive(self):
+        engine = ToolEngine(shutdown_timeout=0.01, cancellation_timeout=0.01)
+        provider = NativeTools('uncooperative')
+        entered, release = asyncio.Event(), asyncio.Event()
+        stopped = []
+
+        async def run():
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                await release.wait()
+            return 'finished'
+
+        provider.add(ToolDefinition('run', 'Run'), run)
+        module = ToolProviderModule(provider)
+        async def stop_provider():
+            stopped.append(True)
+        module.stop = stop_provider
+        core = Core()
+        core.modules.add(module)
+        core.modules.add(ToolEngineModule(engine))
+        await core.modules.start()
+        pending = asyncio.create_task(engine.invoke('run', {}))
+        await entered.wait()
+        with self.assertRaises(ToolError) as error:
+            await asyncio.wait_for(core.modules.stop(), 1)
+        self.assertEqual(error.exception.code, 'shutdown_timeout')
+        self.assertEqual(stopped, [])
+        self.assertIs(core.registry.first('miax.tools/1'), engine)
+        release.set()
+        self.assertEqual((await pending).content, 'finished')
+        await core.modules.stop()
+        self.assertEqual(stopped, [True])
+
     async def test_shutdown_from_a_tool_does_not_deadlock_or_release_modules(self):
         engine = ToolEngine()
         provider = NativeTools('self-stop')
@@ -486,14 +546,16 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         engine.add_provider(tools)
         original = engine.specs()[0].identity
         release = asyncio.Event()
+        entered = asyncio.Event()
 
         async def gate(tool, arguments, call):
+            entered.set()
             await release.wait()
             return True
 
         engine.gate = gate
         pending = asyncio.create_task(engine.invoke('act', {}))
-        await asyncio.sleep(0)
+        await entered.wait()
         tools.add(ToolDefinition('act', 'Replacement'), lambda: calls.append('replacement'))
         engine.refresh(tools)
         release.set()
