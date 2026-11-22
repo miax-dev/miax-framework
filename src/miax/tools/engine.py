@@ -13,15 +13,13 @@ import logging
 import re
 from typing import Any, Literal, Protocol
 
-from miax.identity import Identity, IdentityError, IdentityRegistry
+from miax.identity import Identity
 from miax.neural.text.messages import ToolSpec
 
 log = logging.getLogger(__name__)
 
 TOOL_ENGINE = 'miax.tools/1'
 TOOL_PROVIDER = 'miax.tools.provider/1'
-TOOL_TYPE = 'miax.tools.tool/1'
-CALL_TYPE = 'miax.tools.call/1'
 MAX_RESULT = 16000
 
 _NAME = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
@@ -39,8 +37,7 @@ RefusalCode = Literal['invalid_name', 'invalid_schema', 'conflict']
 class ToolError(Exception):
     """A refused engine operation, identified by a stable code.
 
-    Codes include ``conflict``, ``not_an_authority``, ``unknown_provider``,
-    and ``failed``. Identity failures keep their registry codes. A definition
+    Codes include ``unknown_provider`` and ``failed``. A definition
     the engine will not register is a :class:`ToolRefusal`, not a raised error.
     """
 
@@ -120,9 +117,9 @@ class ToolRefusal:
 
 @dataclass(frozen=True)
 class RegisteredTool:
-    """A tool identity and the definition it was issued for.
+    """A registered definition and the identity given to it.
 
-    ``identity`` is ``miax.tools.tool/1``. ``definition.name`` is how invoke
+    A changed definition gets a new identity. ``definition.name`` is how invoke
     finds it. Those are different facts.
     """
 
@@ -143,7 +140,6 @@ class ToolProvider(Protocol):
     """Native tools, a later MCP adapter, or any other mechanism can implement this."""
 
     id: str
-    authority: Identity | None
 
     def tools(self) -> Sequence[ToolDefinition]: ...
     async def invoke(self, name: str, arguments: Mapping[str, Any]) -> ToolResult | str | Any: ...
@@ -152,9 +148,8 @@ class ToolProvider(Protocol):
 class NativeTools:
     """A tool provider backed by Python functions taking keyword arguments."""
 
-    def __init__(self, id: str, *, authority: Identity | None = None):
+    def __init__(self, id: str):
         self.id = id
-        self.authority = authority
         self._tools: dict[str, tuple[ToolDefinition, Callable[..., Any | Awaitable[Any]]]] = {}
 
     def add(self, definition: ToolDefinition, function: Callable[..., Any | Awaitable[Any]]):
@@ -333,25 +328,17 @@ def _text(value: object) -> str:
 class _LiveTool:
     tool: RegisteredTool
     provider: ToolProvider
-    issuer: Identity
     signature: str
 
 
 class ToolEngine:
-    """Register tools under identities and execute one named tool at a time."""
+    """Register tools and execute one named tool at a time."""
 
-    def __init__(self, identities: IdentityRegistry | None = None, *, timeout: float = 30,
-                 max_result: int = MAX_RESULT):
+    def __init__(self, *, timeout: float = 30, max_result: int = MAX_RESULT):
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
             raise ValueError('timeout must be a positive number of seconds.')
         if isinstance(max_result, bool) or not isinstance(max_result, int) or max_result < 1:
             raise ValueError('max_result must be a positive integer.')
-        if identities is None:
-            identities = IdentityRegistry()
-        elif not isinstance(identities, IdentityRegistry):
-            raise TypeError('identities must be an IdentityRegistry.')
-        self._ensure_types(identities)
-        self.identities = identities
         self.timeout = float(timeout)
         self.max_result = max_result
         self.gate: ToolGate | None = None
@@ -360,15 +347,6 @@ class ToolEngine:
         self._order: list[str] = []
         self._refusal_items: list[tuple[ToolProvider, ToolRefusal]] = []
         self._active: set[Identity] = set()
-
-    def bind(self, identities: IdentityRegistry) -> None:
-        """Use this registry when no tool or call from the current one is still active."""
-        if not isinstance(identities, IdentityRegistry):
-            raise TypeError('identities must be an IdentityRegistry.')
-        if identities is not self.identities and (self._by_name or self._active):
-            raise ToolError('conflict', 'Bind the identity registry before tools are registered.')
-        self._ensure_types(identities)
-        self.identities = identities
 
     def add_provider(self, provider: ToolProvider) -> tuple[ToolRefusal, ...]:
         """Register a provider and read its tools. Adding the same provider refreshes it."""
@@ -385,7 +363,6 @@ class ToolEngine:
         """
         if provider not in self._providers:
             raise ToolError('unknown_provider', 'Add the provider before refreshing it.')
-        issuer = self._issuer(provider)
         provider_id = provider.id if isinstance(getattr(provider, 'id', None), str) else repr(provider)
         try:
             listed = tuple(provider.tools())
@@ -427,13 +404,13 @@ class ToolEngine:
             if live is not None and live.provider is provider:
                 index = self._order.index(definition.name)
                 self._retire_tool(live)
-            self._issue_tool(provider, issuer, definition, signature, index)
+            self._issue_tool(provider, definition, signature, index)
         self._refusal_items = [item for item in self._refusal_items if item[0] is not provider]
         self._refusal_items.extend((provider, refusal) for refusal in refusals)
         return tuple(refusals)
 
     def remove_provider(self, provider: ToolProvider) -> None:
-        """Drop a provider and retire the tool identities it registered."""
+        """Drop a provider and the tools it registered."""
         if provider in self._providers:
             self._providers.remove(provider)
         for live in tuple(self._by_name.values()):
@@ -495,43 +472,7 @@ class ToolEngine:
             code: ResultCode = 'failed' if isinstance(value, ToolResult) and value.is_error else 'ok'
             return self._result(content, code, call)
         finally:
-            self._retire_identity(call, live.issuer)
-
-    def _ensure_types(self, identities: IdentityRegistry) -> None:
-        # Same can_issue and durable is the same definition. The first registrar stays.
-        missing: list[str] = []
-        for type_id in (TOOL_TYPE, CALL_TYPE):
-            try:
-                current = identities.definition(type_id)
-            except IdentityError as error:
-                if error.code != 'unknown_type':
-                    raise ToolError(error.code, str(error)) from error
-                missing.append(type_id)
-                continue
-            if current.can_issue or current.durable:
-                raise ToolError('conflict', f'{type_id} cannot issue identities or outlive the process.')
-        for type_id in missing:
-            identities.register_type(type_id, authority=identities.root, can_issue=False, durable=False)
-
-    def _issuer(self, provider: ToolProvider) -> Identity:
-        authority = getattr(provider, 'authority', None)
-        provider_id = getattr(provider, 'id', provider)
-        if not isinstance(authority, Identity):
-            raise ToolError('not_an_authority', f'Tool provider {provider_id} has no authority.')
-        try:
-            record = self.identities.resolve(authority)
-        except IdentityError as error:
-            raise ToolError(error.code, str(error)) from error
-        if record.state != 'active':
-            raise ToolError('retired', f'Tool provider {provider_id} authority is retired.')
-        if authority != self.identities.root:
-            try:
-                registration = self.identities.definition(record.type_id)
-            except IdentityError as error:
-                raise ToolError(error.code, str(error)) from error
-            if not registration.can_issue:
-                raise ToolError('not_an_authority', f'Tool provider {provider_id} authority cannot issue identities.')
-        return authority
+            self._active.discard(call)
 
     def _classify(self, provider_id: str, item: object) -> tuple[tuple[ToolDefinition, str] | None, ToolRefusal | None]:
         if not isinstance(item, ToolDefinition):
@@ -546,14 +487,10 @@ class ToolEngine:
             return None, ToolRefusal(provider_id, item.name, 'invalid_schema', prepared)
         return prepared, None
 
-    def _issue_tool(self, provider: ToolProvider, issuer: Identity, definition: ToolDefinition, signature: str,
+    def _issue_tool(self, provider: ToolProvider, definition: ToolDefinition, signature: str,
                     index: int | None = None) -> None:
-        try:
-            identity = self.identities.issue(TOOL_TYPE, issuer=issuer)
-        except IdentityError as error:
-            raise ToolError(error.code, str(error)) from error
         provider_id = provider.id if isinstance(getattr(provider, 'id', None), str) else repr(provider)
-        self._store(_LiveTool(RegisteredTool(identity, definition, provider_id), provider, issuer, signature), index)
+        self._store(_LiveTool(RegisteredTool(Identity.new(), definition, provider_id), provider, signature), index)
 
     def _store(self, live: _LiveTool, index: int | None = None) -> None:
         name = live.tool.definition.name
@@ -570,30 +507,11 @@ class ToolEngine:
         self._by_name.pop(name, None)
         if name in self._order:
             self._order.remove(name)
-        self._retire_identity(live.tool.identity, live.issuer)
 
     def _mint_call(self, live: _LiveTool) -> Identity:
-        try:
-            call = self.identities.issue(CALL_TYPE, issuer=live.issuer)
-        except IdentityError as error:
-            raise ToolError(error.code, str(error)) from error
+        call = Identity.new()
         self._active.add(call)
-        try:
-            self.identities.relate(call, 'invokes', live.tool.identity)
-        except IdentityError as error:
-            self._retire_identity(call, live.issuer)
-            raise ToolError(error.code, str(error)) from error
         return call
-
-    def _retire_identity(self, identity: Identity, issuer: Identity) -> None:
-        try:
-            record = self.identities.resolve(identity)
-            if record.state != 'retired':
-                self.identities.retire(identity, issuer=issuer)
-        except IdentityError as error:
-            if error.code != 'retired':
-                raise ToolError(error.code, str(error)) from error
-        self._active.discard(identity)
 
     def _result(self, content: str, code: ResultCode, call: Identity) -> ToolResult:
         if len(content) > self.max_result:

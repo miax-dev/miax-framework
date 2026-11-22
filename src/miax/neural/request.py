@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 import logging
 from typing import Literal, Protocol
 
-from miax.identity import Identity, IdentityError, IdentityRegistry
+from miax.identity import Identity
 from miax.neural.errors import ProviderError
 from miax.neural.providers.capabilities import InferenceReceipt
 
@@ -89,12 +89,11 @@ class ObserverLagged(ProviderError):
 class RequestHandle[Output, Delta]:
     """A submitted invocation, retained by its engine until execution finishes."""
 
-    def __init__(self, operation: InferenceOperation[Output, Delta], *, observer_buffer: int,
-                 identity: Identity, identities: IdentityRegistry, issuer: Identity):
+    def __init__(self, operation: InferenceOperation[Output, Delta], *, observer_buffer: int):
         if not isinstance(observer_buffer, int) or isinstance(observer_buffer, bool) or observer_buffer < 1:
             raise ValueError('observer_buffer must be a positive integer.')
         loop = asyncio.get_running_loop()
-        self.id, self._identities, self._issuer = identity, identities, issuer
+        self.id = Identity.new()
         self._snapshot = InferenceSnapshot(self.id, 0, 'submitted', operation.initial_output(),
                                            RequestReceipt(datetime.now(UTC)))
         self._observer_buffer = observer_buffer
@@ -171,17 +170,7 @@ class RequestHandle[Output, Delta]:
                                  receipt=replace(self._snapshot.receipt, finished_at=datetime.now(UTC)))
         self._publish(self._snapshot)
         self._observers.clear()
-        try:
-            self._release_identity()
-        finally:
-            self._done.set()
-
-    def _release_identity(self) -> None:
-        try:
-            self._identities.retire(self.id, issuer=self._issuer)
-        except IdentityError as error:
-            if error.code != 'retired':
-                raise
+        self._done.set()
 
     def _task_finished(self, task: asyncio.Task[None]) -> None:
         # A task cancelled before its coroutine starts cannot run its cleanup.

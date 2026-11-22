@@ -8,13 +8,12 @@ direction: down
   shape: class
   class: module-members
   label: "spending (module level)"
-  "+GRANT_TYPE": "constant"
   "-_time(value)": "str"
   "-_cost(cost)": "None"
 }
 "miax.neural.budget.spending"."SpendingQuote": {
   shape: class
-  link: "../../../src/miax/neural/budget/spending.py#L42"
+  link: "../../../src/miax/neural/budget/spending.py#L38"
   "+operation": "TextGeneration"
   "+upper_bound": "Cost"
   "+source": "str"
@@ -28,14 +27,14 @@ direction: down
 }
 "miax.neural.budget.spending"."SpendingDecision": {
   shape: class
-  link: "../../../src/miax/neural/budget/spending.py#L81"
+  link: "../../../src/miax/neural/budget/spending.py#L73"
   "+allowed": "bool"
   "+code": "str"
   "+reason": "str"
 }
 "miax.neural.budget.spending"."BudgetReservation": {
   shape: class
-  link: "../../../src/miax/neural/budget/spending.py#L88"
+  link: "../../../src/miax/neural/budget/spending.py#L80"
   "+id": "str"
   "+scope_id": "str"
   "+offering_id": "str"
@@ -49,14 +48,13 @@ direction: down
 }
 "miax.neural.budget.spending"."SpendingError": {
   shape: class
-  link: "../../../src/miax/neural/budget/spending.py#L101"
+  link: "../../../src/miax/neural/budget/spending.py#L93"
 }
 "miax.neural.budget.spending"."SpendingLedger": {
   shape: class
-  link: "../../../src/miax/neural/budget/spending.py#L105"
-  "+identities": "IdentityRegistry | None"
+  link: "../../../src/miax/neural/budget/spending.py#L97"
   "-_db": " "
-  "+__init__(path, identities)": " "
+  "+__init__(path)": " "
   "+close()": "None"
   "+__enter__()": " "
   "+__exit__(*_)": " "
@@ -73,7 +71,7 @@ direction: down
 }
 "miax.neural.budget.spending"."BudgetedText": {
   shape: class
-  link: "../../../src/miax/neural/budget/spending.py#L335"
+  link: "../../../src/miax/neural/budget/spending.py#L311"
   "+ledger": "SpendingLedger"
   "+scope_id": "str"
   "+quote": "SpendingQuote"
@@ -87,13 +85,12 @@ direction: down
   shape: class
   class: module-members
   label: "catalog (module level)"
-  "+CATALOG_ROW_TYPE": "constant"
   "-_capabilities_json(capabilities)": "str"
   "-_read_capabilities(data)": "Capabilities"
 }
 "miax.neural.catalog.catalog"."CatalogEntry": {
   shape: class
-  link: "../../../src/miax/neural/catalog/catalog.py#L24"
+  link: "../../../src/miax/neural/catalog/catalog.py#L22"
   "+id": "str"
   "+kind": "CatalogKind"
   "+name": "str"
@@ -103,7 +100,7 @@ direction: down
 }
 "miax.neural.catalog.catalog"."Offering": {
   shape: class
-  link: "../../../src/miax/neural/catalog/catalog.py#L34"
+  link: "../../../src/miax/neural/catalog/catalog.py#L32"
   "+id": "str"
   "+variant_id": "str"
   "+connection_id": "str"
@@ -117,7 +114,7 @@ direction: down
 }
 "miax.neural.catalog.catalog"."ModelReference": {
   shape: class
-  link: "../../../src/miax/neural/catalog/catalog.py#L50"
+  link: "../../../src/miax/neural/catalog/catalog.py#L48"
   "+id": "str"
   "+providers": "tuple[str, ...]"
   "+requirements": "Mapping[str, SettingValue]"
@@ -125,7 +122,7 @@ direction: down
 }
 "miax.neural.catalog.catalog"."SelectionRejection": {
   shape: class
-  link: "../../../src/miax/neural/catalog/catalog.py#L65"
+  link: "../../../src/miax/neural/catalog/catalog.py#L63"
   "+offering_id": "str | None"
   "+connection_id": "str | None"
   "+criterion": "str"
@@ -133,14 +130,14 @@ direction: down
 }
 "miax.neural.catalog.catalog"."ResolutionError": {
   shape: class
-  link: "../../../src/miax/neural/catalog/catalog.py#L72"
+  link: "../../../src/miax/neural/catalog/catalog.py#L70"
   "+reference": "ModelReference"
   "+rejections": "Sequence[SelectionRejection]"
   "+__init__(reference, rejections, code)": " "
 }
 "miax.neural.catalog.catalog"."ResolvedModel": {
   shape: class
-  link: "../../../src/miax/neural/catalog/catalog.py#L84"
+  link: "../../../src/miax/neural/catalog/catalog.py#L82"
   "+reference": "ModelReference"
   "+model": "CatalogEntry"
   "+variant": "CatalogEntry"
@@ -150,12 +147,10 @@ direction: down
 }
 "miax.neural.catalog.catalog"."ModelCatalog": {
   shape: class
-  link: "../../../src/miax/neural/catalog/catalog.py#L107"
+  link: "../../../src/miax/neural/catalog/catalog.py#L105"
   "+path": "str | Path"
-  "+identities": "IdentityRegistry | None"
   "-_db": " "
-  "+__init__(path, identities)": " "
-  "-_new_id()": "str"
+  "+__init__(path)": " "
   "+close()": "None"
   "+observed_identity(model)": "str"
   "+__enter__()": " "
@@ -238,31 +233,26 @@ direction: down
   class: module-members
   label: "engine (module level)"
   "+NEURAL_ENGINE": "constant"
-  "+REQUEST_TYPE": "constant"
 }
 "miax.neural.engine"."DiscoveryResult": {
   shape: class
-  link: "../../../src/miax/neural/engine.py#L19"
+  link: "../../../src/miax/neural/engine.py#L17"
   "+connection_id": "str"
   "+offerings": "tuple[Offering, ...]"
   "+error": "InferenceFailure | None"
 }
 "miax.neural.engine"."NeuralEngine": {
   shape: class
-  link: "../../../src/miax/neural/engine.py#L25"
-  "+identities": "IdentityRegistry | None"
-  "+authority": "Identity | None"
+  link: "../../../src/miax/neural/engine.py#L23"
   "+connections": "dict[str, ModelConnection]"
   "+catalog": "ModelCatalog | None"
   "-_observer_buffer": " "
   "-_requests": "set[RequestHandle]"
   "-_closed": " "
-  "+__init__(connections, catalog, observer_buffer, identities, authority)": " "
+  "+__init__(connections, catalog, observer_buffer)": " "
   "+replace(connections)": "None"
   "+async discover(connection_ids)": "tuple[DiscoveryResult, ...]"
   "+async resolve(reference, operation, settings, features)": "ResolvedModel"
-  "+bind(identities, authority)": "None"
-  "-_ensure_request_type(identities, authority)": "None"
   "+infer(operation)": "RequestHandle[Output, Delta]"
   "+async aclose()": "None"
 }
@@ -276,14 +266,13 @@ direction: down
 "miax.neural.module": "miax.neural.module" {class: boundary; link: "../../../src/miax/neural/module.py"}
 "miax.neural.module"."NeuralEngineModule": {
   shape: class
-  link: "../../../src/miax/neural/module.py#L11"
+  link: "../../../src/miax/neural/module.py#L9"
   "+id": " "
   "+version": " "
   "+provides": " "
   "+engine": "NeuralEngine"
-  "+identity": "Identity | None"
   "-_close": "Callable[[], object | Awaitable[object]] | None"
-  "+__init__(engine, identity, close)": " "
+  "+__init__(engine, close)": " "
   "+async start(context)": "None"
   "+async stop()": "None"
 }
@@ -643,16 +632,14 @@ direction: down
 "miax.neural.request"."RequestHandle": {
   shape: class
   link: "../../../src/miax/neural/request.py#L89"
-  "+id": "Identity"
-  "-_identities": "IdentityRegistry"
-  "-_issuer": "Identity"
+  "+id": " "
   "-_snapshot": " "
   "-_observer_buffer": " "
   "-_observers": "set[asyncio.Queue[InferenceEvent[Output, Delt..."
   "-_done": " "
   "-_cancel_requested": " "
   "-_task": " "
-  "+__init__(operation, observer_buffer, identity, identities, issuer)": " "
+  "+__init__(operation, observer_buffer)": " "
   "+snapshot (property)": "InferenceSnapshot[Output]"
   "+async result()": "Output"
   "+events()": "AsyncGenerator[InferenceEvent[Output, Delta],..."
@@ -660,7 +647,6 @@ direction: down
   "+async aclose()": "None"
   "-_publish(event)": "None"
   "-_finish(status, error)": "None"
-  "-_release_identity()": "None"
   "-_task_finished(task)": "None"
   "-async _run(operation)": "None"
 }

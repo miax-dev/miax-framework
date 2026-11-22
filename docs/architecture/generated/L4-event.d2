@@ -9,28 +9,27 @@ direction: down
   class: module-members
   label: "engine (module level)"
   "+EVENT_ENGINE": "constant"
-  "+SUBSCRIPTION_TYPE": "constant"
   "-_LAG": "constant"
-  "-_from_identity(error)": "EventError"
   "-_type_id(type_id)": "str"
+  "-_require_identity(value, role)": "Identity"
   "-_queue_size(value)": "int"
   "-_copy_payload(value, seen)": "object"
 }
 "miax.event.engine"."EventError": {
   shape: class
-  link: "../../../src/miax/event/engine.py#L19"
+  link: "../../../src/miax/event/engine.py#L18"
   "+code": "str"
   "+__init__(code, message)": " "
 }
 "miax.event.engine"."EventType": {
   shape: class
-  link: "../../../src/miax/event/engine.py#L32"
+  link: "../../../src/miax/event/engine.py#L31"
   "+type_id": "str"
   "+registrar": "Identity"
 }
 "miax.event.engine"."Event": {
   shape: class
-  link: "../../../src/miax/event/engine.py#L40"
+  link: "../../../src/miax/event/engine.py#L39"
   "+type_id": "str"
   "+payload": "object"
   "+origin": "Identity"
@@ -38,15 +37,17 @@ direction: down
 }
 "miax.event.engine"."Subscription": {
   shape: class
-  link: "../../../src/miax/event/engine.py#L97"
+  link: "../../../src/miax/event/engine.py#L95"
   "-_engine": " "
-  "+identity": "Identity"
+  "+identity": " "
   "+type_id": "str"
   "+subscriber": "Identity"
   "-_queue_size": " "
   "-_items": "deque[Event | object]"
   "-_signal": "asyncio.Event | None"
-  "+__init__(engine, identity, type_id, subscriber, queue_size)": " "
+  "-_ended": "str | None"
+  "+__init__(engine, type_id, subscriber, queue_size)": " "
+  "+active (property)": "bool"
   "+pull()": "Event | None"
   "+async receive()": "Event"
   "+cancel()": "None"
@@ -56,41 +57,32 @@ direction: down
 }
 "miax.event.engine"."EventEngine": {
   shape: class
-  link: "../../../src/miax/event/engine.py#L162"
+  link: "../../../src/miax/event/engine.py#L165"
   "+queue_size": "int"
-  "+identities": "IdentityRegistry | None"
   "-_types": "dict[str, EventType]"
-  "-_subscriptions": "dict[Identity, Subscription]"
   "-_by_type": "dict[str, dict[Identity, Subscription]]"
   "-_closed": " "
-  "+__init__(identities, queue_size)": " "
-  "+bind(identities)": "None"
-  "+register_type(type_id, authority)": "EventType"
+  "+__init__(queue_size)": " "
+  "+register_type(type_id, registrar)": "EventType"
   "+definition(type_id)": "EventType"
   "+subscribe(type_id, subscriber)": "Subscription"
+  "+subscriptions(type_id)": "tuple[Subscription, ...]"
   "+publish(event)": "None"
   "+close()": "None"
   "-_require_open()": "None"
-  "-_ensure_subscription_type(identities)": "None"
   "-_require_event_type(type_id)": "str"
-  "-_require_active_authority(identity)": "None"
   "-_normalize(event)": "Event"
-  "-_is_active(subscription)": "bool"
-  "-_has_open_subscription()": "bool"
-  "-_cancel(subscription)": "None"
-  "-_retire_subscription(subscription)": "None"
-  "-_detach(subscription)": "None"
+  "-_end(subscription, reason)": "None"
 }
 "miax.event.module": "miax.event.module" {class: boundary; link: "../../../src/miax/event/module.py"}
 "miax.event.module"."EventEngineModule": {
   shape: class
-  link: "../../../src/miax/event/module.py#L9"
+  link: "../../../src/miax/event/module.py#L7"
   "+id": " "
   "+version": " "
   "+provides": " "
-  "+engine": "EventEngine"
-  "+identity": "Identity | None"
-  "+__init__(engine, identity)": " "
+  "+engine": "EventEngine | None"
+  "+__init__(engine)": " "
   "+async start(context)": "None"
   "+async stop()": "None"
 }

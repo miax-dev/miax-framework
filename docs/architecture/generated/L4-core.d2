@@ -6,38 +6,28 @@ direction: down
 "miax.core.kernel": "miax.core.kernel" {class: boundary; link: "../../../src/miax/core/kernel.py"}
 "miax.core.kernel"."Core": {
   shape: class
-  link: "../../../src/miax/core/kernel.py#L14"
+  link: "../../../src/miax/core/kernel.py#L12"
   "+registry": " "
-  "+identities": "IdentityRegistry | None"
   "+modules": " "
-  "+__init__(identities)": " "
+  "+__init__()": " "
 }
 "miax.core.manager": "miax.core.manager" {class: boundary; link: "../../../src/miax/core/manager.py"}
-"miax.core.manager"."(module)": {
-  shape: class
-  class: module-members
-  label: "manager (module level)"
-  "+MODULE_TYPE": "constant"
-}
 "miax.core.manager"."_Entry": {
   shape: class
-  link: "../../../src/miax/core/manager.py#L23"
+  link: "../../../src/miax/core/manager.py#L18"
   "+module": "object"
   "+state": "str"
   "+error": "str | None"
 }
 "miax.core.manager"."ModuleManager": {
   shape: class
-  link: "../../../src/miax/core/manager.py#L29"
+  link: "../../../src/miax/core/manager.py#L24"
   "-_registry": " "
-  "-_identities": " "
   "-_entries": "dict[str, _Entry]"
   "-_started": "list[str]"
   "+state": " "
-  "+__init__(registry, identities)": " "
+  "+__init__(registry)": " "
   "+add(module)": "None"
-  "-_ensure_module_type()": "None"
-  "-_check_module_identity(identity)": "None"
   "+module(identifier)": " "
   "+order()": "list[str]"
   "+async start()": "None"
@@ -57,8 +47,8 @@ direction: down
   link: "../../../src/miax/core/module.py#L11"
   "-_registry": "ContractRegistry"
   "+module_id": "str"
-  "+identities": "IdentityRegistry"
-  "+__init__(registry, module_id, identities)": " "
+  "+__init__(registry, module_id)": " "
+  "+identity (property)": "Identity"
   "+provide(contract, implementation)": "Registration"
   "+withdraw(registration)": " "
   "+require(contract)": "object"
@@ -68,10 +58,9 @@ direction: down
 }
 "miax.core.module"."Module": {
   shape: class
-  link: "../../../src/miax/core/module.py#L40"
+  link: "../../../src/miax/core/module.py#L45"
   "+id": "str"
   "+version": "str"
-  "+identity": "Identity | None"
   "+provides": "Sequence[str]"
   "+requires": "Sequence[str]"
   "+uses": "Sequence[str]"
@@ -80,16 +69,15 @@ direction: down
 }
 "miax.core.module"."FunctionModule": {
   shape: class
-  link: "../../../src/miax/core/module.py#L74"
+  link: "../../../src/miax/core/module.py#L77"
   "+id": "str"
   "+version": "str"
-  "+identity": "Identity | None"
   "+provides": "Sequence[str]"
   "+requires": "Sequence[str]"
   "+uses": "Sequence[str]"
   "-_start": "Callable[[ModuleContext], object | Awaitable[..."
   "-_stop": "Callable[[], object | Awaitable[object]] | None"
-  "+__init__(id, version, identity, provides, requires, uses, start, stop)": " "
+  "+__init__(id, version, provides, requires, uses, start, stop)": " "
   "+async start(context)": "None"
   "+async stop()": "None"
 }

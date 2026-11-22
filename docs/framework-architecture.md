@@ -141,41 +141,35 @@ extension infrastructure merely to reorganize consumer code.
   reverse. It is not itself a module. Composition is fixed today. Package
   loading, adding or removing a module while the composition is ready, and
   module hand-over stay the manager's future work and are not implemented.
-  Core owns an identity registry and a contract registry. The manager uses
-  both. It mints a `miax.core.module/1` authority for every module that does
-  not bring one, and it releases that module's registrations on stop. A
-  supplied identity must be an active authority of that type in Core's
-  registry. The host-chosen module name remains the composition key. The
-  manager does not replace either registry.
-- **Identity registry** (`miax.identity`) mints opaque identities for an
-  accountable authority. Types use the `name/N` grammar and record the
-  registrar, whether instances may issue further identities, and whether
-  instances must outlive the process. A path saves the root, types, issuances,
-  and named relations; without one, durable types can be registered but not
-  issued. The constructor creates one root authority, or reopens the saved one.
-  Subjects cannot register types or issue identities. `issued_by` lists what an
-  authority issued. `relate` records a link and does not change the issuer.
-  Resolve reports both active and retired identities. Retire is limited to the
-  issuer and cascades to identities that issuer minted. This is component
-  identity for modules, requests, catalog rows, spending grants, event
-  subscriptions, tools, calls, and later daemons. It is not product or user identity.
+  Core owns only the contract registry and the manager. The manager releases a
+  module's registrations on stop. The host-chosen module id is the module's
+  only identifier; `ModuleContext.identity` is `Identity(module_id)`.
+- **Identity** (`miax.identity`) is a value, not a service. `Identity` wraps a
+  UUID (`Identity.new()`) or a caller-chosen name of 1-256 characters. It is
+  immutable, hashable and needs no registry, so a component labels its
+  requests, subscriptions, tools and calls without shared state. The object
+  that owns a lifecycle (request, subscription, tool call) owns its state.
+  `IdentityRegistry` is optional and only for identities that need tracking,
+  saving or linking: it records a `name/N` type, an active/retired state and
+  named relations. Retire is idempotent and does not cascade; `forget` deletes.
+  It grants no permissions. With a path it owns that SQLite file exclusively
+  (a second open fails with `in_use`) and changes memory only after the write
+  commits. This is component identity, not product or user identity.
 - **Event Engine** (`miax.event`, `miax.event/1`) accepts versioned events and
   leaves each one on the matching subscription's queue. The host adds
   `EventEngineModule` through the module manager. Core does not construct or
-  own the engine. An active authority registers an event type using the
+  own the engine. A registrar `Identity` registers an event type using the
   `name/N` grammar. The same definition may be registered again; a different
   definition is a conflict. Matching is exact: there is no type hierarchy and
   no prefix filter. An event carries schema version 1, a JSON payload with no
-  live objects, and an existing active origin identity. The engine does not
-  mint a publisher or subscriber identity. `subscribe` mints
-  `miax.event.subscription/1` for an authority that is already active, with
-  `can_issue` false and `durable` false. If that type is already registered
-  with those flags, the first registrar remains. Cancel retires that
-  subscription only. Retiring the subscriber cascades through the identity registry.
+  live objects, and an origin `Identity`. `subscribe` returns a subscription
+  with its own new identity for the given subscriber. The subscription owns
+  its lifecycle: `cancel` is idempotent, removes it from the engine and wakes a
+  waiting `receive`, which then raises `cancelled` once the queue is drained.
   `publish` returns when every matching active subscription has accepted the
   event. It does not call a handler and it does not wait for `pull`. Each
   subscription has its own bounded queue, 64 events by default. A full queue
-  clears that subscription, leaves one lag error, and retires it. Other
+  clears that subscription, leaves one lag error, and ends it. Other
   subscribers and the publisher continue. `pull` is synchronous and
   non-blocking. There is no daemon, callback, acknowledgement, retry, replay,
   or cross-process transport. Inference observation stays on the request
@@ -187,14 +181,11 @@ extension infrastructure merely to reorganize consumer code.
   captures a provider/model/input and adapts complete or streamed text/tool
   output. Slow observers fail explicitly without stalling execution. Shutdown
   awaits upstream cleanup before closing shared transports. Handles are
-  process-local, not durable jobs or an orchestration system. Each `infer`
-  mints a `miax.neural.request/1` identity and retires it when the request
-  reaches a terminal state. Lifecycle timing
+  process-local, not durable jobs or an orchestration system. Each handle's
+  `id` is a new `Identity`; the handle owns its lifecycle. Lifecycle timing
   and provider evidence receipts are implemented, with unknown accounting and
   unconfirmed settings represented honestly. The host can supply a persistent
   SQLite catalog of families/models/variants/offerings with editable IDs/aliases.
-  Generated catalog row ids and spending grant ids are identities when the host
-  passes a saved registry; the catalog identity column remains weight evidence.
   Explicit discovery and preflight resolution preserve exact model/variant and
   constraints; an ordered provider list permits only selection-time provider
   choice. There is no generic strict mode, model substitution or automatic
@@ -228,16 +219,10 @@ extension infrastructure merely to reorganize consumer code.
 - **Tool Engine** (`miax.tools`, `miax.tools/1`) discovers and executes a named
   tool. The host decides whether a model's tool call becomes `invoke`. There is
   no agent loop, and neither engine calls the other. Providers register under
-  `miax.tools.provider/1`. On start the module binds Core's identity registry.
-  The provider module sets its module authority on the provider, and the engine
-  issues each accepted tool as `miax.tools.tool/1` from that authority.
-  Instances cannot issue identities and are not durable. If that type, or
-  `miax.tools.call/1`, is already registered with those flags, the first
-  registrar remains. A type that can issue or is durable is refused. The tool
+  `miax.tools.provider/1`. Each accepted tool gets a new `Identity`. The tool
   name is the invocation key, 1-64 characters of letters, digits, `_`, and `-`.
   A tool identity is minted separately. The same provider may register the same
-  definition again and keep that identity. A changed definition retires the old
-  identity and issues a new one. Two providers using one name is a conflict:
+  definition again and keep that identity. A changed definition gets a new one. Two providers using one name is a conflict:
   the second tool is refused and the first stays. `specs()` reads this
   registry. Schemas that use `$ref`, `anyOf`, `oneOf`, `allOf`, or `not` are
   refused. Accepted schemas are objects whose properties are string, number,
@@ -248,9 +233,7 @@ extension infrastructure merely to reorganize consumer code.
   the call identity. Denial is an error result. With no gate, calling `invoke`
   is the host's decision. The engine does not open a dialog. Hints
   (`read_only`, `destructive`, `idempotent`, `open_world`) are data. The engine
-  does not treat them as permission. Every attempt on a known tool mints
-  `miax.tools.call/1`, links it to the tool with `invokes`, and retires that
-  identity when the attempt finishes. Results use a code: `ok`, `unknown_tool`,
+  does not treat them as permission. Every attempt has its own call identity. Results use a code: `ok`, `unknown_tool`,
   `invalid_arguments`, `denied`, `timed_out`, or `failed`. Ordinary failures
   are results. Timeout defaults to 30 seconds and result text to 16,000
   characters. `NativeTools` hosts in-process functions. `get_current_time` is
@@ -281,5 +264,6 @@ There is no preassembled assistant, conversation runner, automatic tool loop,
 chat HTTP app, or assistant database. The application assembles the building
 blocks and owns those choices. `miax.memory` and `miax.context` are placeholders;
 whether they become one capability is open. Component identity is the
-registry in `miax.identity`, not product or user identity. Pass a path when
-issuance must survive the process.
+`Identity` value in `miax.identity`, not product or user identity. Use an
+`IdentityRegistry` with a path only when identities must be tracked across
+processes.

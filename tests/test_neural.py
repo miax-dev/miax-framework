@@ -5,11 +5,11 @@ from collections.abc import AsyncGenerator
 from contextlib import aclosing
 import unittest
 
-from miax.core import MODULE_TYPE, Core
-from miax.identity import Identity, IdentityRegistry
+from miax.core import Core
+from miax.identity import Identity
 from miax.neural.text.messages import Message, ToolCall, ToolSpec
 from miax.neural import (
-    REQUEST_TYPE, Capabilities, InferenceCancelled, InferenceDelta, InferenceSnapshot, NeuralEngine,
+    Capabilities, InferenceCancelled, InferenceDelta, InferenceSnapshot, NeuralEngine,
     ObserverLagged, TextGeneration,
 )
 from miax.neural.module import NeuralEngineModule
@@ -63,10 +63,7 @@ class CountingOperation:
 
 class RequestTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.identities = IdentityRegistry()
-        self.identities.register_type(MODULE_TYPE, authority=self.identities.root, can_issue=True, durable=False)
-        self.authority = self.identities.issue(MODULE_TYPE, issuer=self.identities.root)
-        self.engine = NeuralEngine(identities=self.identities, authority=self.authority)
+        self.engine = NeuralEngine()
         self.addAsyncCleanup(self.engine.aclose)
 
     async def test_submission_runs_without_observers_and_late_join_is_terminal(self):
@@ -74,36 +71,12 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
         request = self.engine.infer(operation)
         self.assertIsInstance(request.id, Identity)
         self.assertEqual(request.snapshot.request_id, request.id)
-        self.assertNotEqual(request.id, str(request.id))
-        record = self.identities.resolve(str(request.id))
-        self.assertEqual((record.identity, record.type_id, record.issuer, record.state),
-                         (request.id, REQUEST_TYPE, self.authority, 'active'))
-        self.assertFalse(self.identities.definition(REQUEST_TYPE).can_issue)
-        self.assertFalse(self.identities.definition(REQUEST_TYPE).durable)
         await operation.started.wait()
         await operation.push(7)
         self.assertEqual(request.snapshot.output, 7)
         operation.finish()
         self.assertEqual(await request.result(), 7)
-        self.assertEqual(self.identities.resolve(request.id).state, 'retired')
         self.assertEqual(await request.result(), 7)
-
-    async def test_core_start_binds_requests_to_the_core_registry(self):
-        core = Core()
-        engine = NeuralEngine()
-        core.modules.add(NeuralEngineModule(engine))
-        await core.modules.start()
-        self.addAsyncCleanup(engine.aclose)
-        operation = CountingOperation()
-        request = engine.infer(operation)
-        authority = core.modules.module('miax.neural').identity
-        record = core.identities.resolve(request.id)
-        self.assertEqual((record.type_id, record.issuer, record.state), (REQUEST_TYPE, authority, 'active'))
-        self.assertIs(engine.identities, core.identities)
-        operation.finish()
-        await request.result()
-        self.assertEqual(core.identities.resolve(request.id).state, 'retired')
-        await core.modules.stop()
         events = [event async for event in request.events()]
         self.assertEqual(events, [request.snapshot])
         self.assertEqual(events[0].status, 'succeeded')
@@ -137,9 +110,7 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(reconstructed, 18)
             self.assertEqual(events[-1].output, 18)
             self.assertTrue(events[-1].terminal)
-            self.assertTrue(all(event.request_id == request.id for event in events))
         self.assertEqual(await request.result(), 18)
-        self.assertEqual(self.identities.resolve(request.id).state, 'retired')
 
     async def test_detaching_and_cancelling_waiters_do_not_cancel_execution(self):
         operation = CountingOperation()
@@ -198,8 +169,6 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(request.snapshot.receipt.started_at)
         self.assertIsNotNone(request.snapshot.receipt.finished_at)
         self.assertEqual(request.snapshot.error.code, 'inference_cancelled')
-        self.assertEqual(self.identities.resolve(request.id).state, 'retired')
-        self.assertIsInstance(request.snapshot.request_id, Identity)
         self.assertEqual([event async for event in request.events()], [request.snapshot])
 
     async def test_cancel_waits_for_upstream_cleanup_and_retains_partial_output(self):
@@ -216,10 +185,8 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(cleanup.done())
         self.assertFalse(request.cancel())
         self.assertIsNone(request.snapshot.receipt.finished_at)
-        self.assertEqual(self.identities.resolve(request.id).state, 'active')
         operation.cleanup_gate.set()
         await cleanup
-        self.assertEqual(self.identities.resolve(request.id).state, 'retired')
         self.assertTrue(operation.closed.is_set())
         self.assertEqual(request.snapshot.status, 'cancelled')
         self.assertEqual(request.snapshot.output, 9)
@@ -229,7 +196,6 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
     async def test_failure_retains_partial_error_and_terminal_receipt(self):
         operation = CountingOperation()
         request = self.engine.infer(operation)
-        self.assertEqual(self.identities.resolve(request.id).state, 'active')
         await operation.push(3)
         operation.inputs.put_nowait(ProviderError('response_interrupted', 'The response was interrupted.'))
         with self.assertRaises(ProviderError) as caught:
@@ -239,7 +205,6 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(terminal), 1)
         self.assertEqual(terminal[0].output, 3)
         self.assertEqual(terminal[0].status, 'failed')
-        self.assertEqual(self.identities.resolve(request.id).state, 'retired')
         self.assertIsNotNone(terminal[0].receipt.finished_at)
         self.assertTrue(operation.closed.is_set())
 

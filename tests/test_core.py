@@ -6,14 +6,14 @@ import unittest
 
 import httpx
 
-from miax.core import MODULE_TYPE, Core, CoreError, FunctionModule, ModuleManager
-from miax.identity import IdentityRegistry
+from miax.core import Core, CoreError, FunctionModule, ModuleManager
+from miax.identity import Identity
 from miax.neural.text.messages import Message, ToolCall, ToolSpec
 from miax.neural.providers.capabilities import ProviderReceipt
 from miax.neural.providers.ollama import OllamaProvider
 from miax.neural.providers.openai_compatible import OpenAICompatibleProvider
 from miax.tools import (
-    CALL_TYPE, TOOL_TYPE, NativeTools, ToolDefinition, ToolEngine, ToolEngineModule, ToolError, ToolHints,
+    NativeTools, ToolDefinition, ToolEngine, ToolEngineModule, ToolHints,
     ToolProviderModule,
 )
 from miax.tools.system import system_tools
@@ -62,87 +62,39 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
                 for module in modules:
                     core.modules.add(module)
                 await core.modules.start()
-                self.assertIs(engine.identities, core.identities)
-                self.assertIs(tools.authority, core.modules.module('test.tools').identity)
                 registered = engine.specs()
                 self.assertEqual(len(registered), 1)
                 self.assertEqual(registered[0].definition, definition)
                 self.assertEqual(registered[0].provider_id, 'test.tools')
                 self.assertEqual(registered[0].spec(), ToolSpec('echo', 'Echo', definition.parameters))
-                record = core.identities.resolve(registered[0].identity)
-                self.assertEqual((record.type_id, record.issuer, record.state), (TOOL_TYPE, tools.authority, 'active'))
-                tool_type = core.identities.definition(TOOL_TYPE)
-                self.assertEqual((tool_type.can_issue, tool_type.durable, tool_type.registrar),
-                                 (False, False, core.identities.root))
+                self.assertIsInstance(registered[0].identity, Identity)
                 result = await engine.invoke('echo', {'text': 'hi'})
                 self.assertEqual((result.content, result.code, result.is_error), ('hi', 'ok', False))
-                self.assertEqual(core.identities.resolve(result.identity).state, 'retired')
-                self.assertEqual(core.identities.resolve(result.identity).type_id, CALL_TYPE)
+                self.assertIsInstance(result.identity, Identity)
+                self.assertNotEqual(result.identity, registered[0].identity)
                 missing = await engine.invoke('echo', {})
                 self.assertEqual(missing.code, 'invalid_arguments')
                 self.assertTrue(missing.is_error)
-                self.assertEqual(core.identities.resolve(missing.identity).state, 'retired')
-                before = len(core.identities.issued_by(tools.authority, type_id=CALL_TYPE))
                 unknown = await engine.invoke('missing', {})
                 self.assertEqual((unknown.code, unknown.identity, unknown.is_error), ('unknown_tool', None, True))
-                self.assertEqual(len(core.identities.issued_by(tools.authority, type_id=CALL_TYPE)), before)
-                identity = registered[0].identity
                 await core.modules.stop()
                 self.assertEqual(engine.specs(), ())
-                self.assertEqual(core.identities.resolve(identity).state, 'retired')
 
-    async def test_module_identity_must_be_a_live_authority_in_this_registry(self):
-        identities = IdentityRegistry()
-        identities.register_type(MODULE_TYPE, authority=identities.root, can_issue=True, durable=False)
-        authority = identities.issue(MODULE_TYPE, issuer=identities.root)
-        core = Core(identities)
-        core.modules.add(FunctionModule('plain'))
-        core.modules.add(FunctionModule('miax.neural', identity=authority))
-        self.assertEqual(core.modules.module('miax.neural').id, 'miax.neural')
-        self.assertIs(core.modules.module('miax.neural').identity, authority)
-        plain = core.modules.module('plain').identity
-        self.assertEqual(core.identities.resolve(plain).type_id, MODULE_TYPE)
-        self.assertEqual(core.identities.resolve(plain).issuer, identities.root)
+    async def test_module_id_is_the_only_module_identifier(self):
+        core = Core()
+        seen = []
+        core.modules.add(FunctionModule('miax.neural', start=lambda context: seen.append(context.identity)))
+        self.assertFalse(hasattr(core.modules.module('miax.neural'), 'identity'))
+        self.assertFalse(hasattr(core, 'identities'))
         await core.modules.start()
+        self.assertEqual(seen, [Identity('miax.neural')])
         await core.modules.stop()
-
-        with self.assertRaises(CoreError) as foreign_core:
-            Core().modules.add(FunctionModule('orphan', identity=authority))
-        self.assertEqual(foreign_core.exception.code, 'unknown_identity')
-        with self.assertRaises(CoreError) as named:
-            core.modules.add(FunctionModule('named', identity='miax.neural'))
-        self.assertEqual(named.exception.code, 'invalid_module')
-
-        other = IdentityRegistry()
-        other.register_type(MODULE_TYPE, authority=other.root, can_issue=True, durable=False)
-        foreign = other.issue(MODULE_TYPE, issuer=other.root)
-        with self.assertRaises(CoreError) as unknown:
-            core.modules.add(FunctionModule('foreign', identity=foreign))
-        self.assertEqual(unknown.exception.code, 'unknown_identity')
-
-        subjects = IdentityRegistry()
-        subjects.register_type(MODULE_TYPE, authority=subjects.root, can_issue=False, durable=False)
-        with self.assertRaises(CoreError) as not_authority:
-            Core(subjects)
-        self.assertEqual(not_authority.exception.code, 'not_an_authority')
-
-        identities.register_type('miax.neural.request/1', authority=authority, can_issue=False, durable=False)
-        request = identities.issue('miax.neural.request/1', issuer=authority)
-        with self.assertRaises(CoreError) as wrong_type:
-            core.modules.add(FunctionModule('request', identity=request))
-        self.assertEqual(wrong_type.exception.code, 'invalid_module')
-
-        identities.retire(authority, issuer=identities.root)
-        with self.assertRaises(CoreError) as retired:
-            core.modules.add(FunctionModule('retired', identity=authority))
-        self.assertEqual(retired.exception.code, 'retired')
 
     def test_module_manager_holds_the_entries(self):
         core = Core()
         module = FunctionModule('kept')
         self.assertIsInstance(core.modules, ModuleManager)
         self.assertIs(core.modules._registry, core.registry)
-        self.assertIs(core.modules._identities, core.identities)
         self.assertFalse(any(hasattr(core, name) for name in ('add', 'module', 'start', 'stop', 'status', 'state', '_entries')))
         core.modules.add(module)
         self.assertIs(core.modules._entries['kept'].module, module)
@@ -151,14 +103,8 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
-    def engine(self):
-        identities = IdentityRegistry()
-        identities.register_type(MODULE_TYPE, authority=identities.root, can_issue=True, durable=False)
-        authority = identities.issue(MODULE_TYPE, issuer=identities.root)
-        return ToolEngine(identities), authority
-
     async def test_schema_keywords_are_refused_at_registration(self):
-        engine, authority = self.engine()
+        engine = ToolEngine()
         refused = {
             'uses_ref': ('$ref', {'type': 'object', 'properties': {'item': {'$ref': '#/item'}}}),
             'uses_any': ('anyOf', {'anyOf': [{'type': 'object', 'properties': {}}]}),
@@ -171,7 +117,6 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         class Listing:
             def __init__(self):
                 self.id = 'schemas'
-                self.authority = authority
                 self.definitions = [ToolDefinition('echo', 'Echo', {'type': 'object', 'properties': {'text': {'type': 'string'}}})]
                 self.definitions += [ToolDefinition(name, name, schema) for name, (_keyword, schema) in refused.items()]
                 self.definitions.append(ToolDefinition('bad name', 'Nope', {'type': 'object', 'properties': {}}))
@@ -192,13 +137,12 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item.definition.name for item in engine.specs()], ['echo'])
         self.assertEqual(engine.refusals, refusals)
 
-    async def test_refresh_keeps_replaces_and_retires_identities(self):
-        engine, authority = self.engine()
+    async def test_refresh_keeps_or_replaces_tool_identities(self):
+        engine = ToolEngine()
 
         class Listing:
             def __init__(self):
                 self.id = 'listing'
-                self.authority = authority
                 self.definitions = []
 
             def tools(self):
@@ -214,8 +158,6 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(engine.add_provider(listing), ())
         first = engine.specs()[0]
         self.assertEqual(first.definition.output, output)
-        self.assertEqual(engine.identities.resolve(first.identity).issuer, authority)
-        self.assertFalse(engine.identities.definition(TOOL_TYPE).can_issue)
         listing.definitions.append(ToolDefinition('hidden', 'Hidden', {'type': 'object', 'properties': {}}))
         self.assertEqual([item.definition.name for item in engine.specs()], ['echo'])
         engine.refresh(listing)
@@ -229,22 +171,18 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         replaced = engine.specs()[0]
         self.assertNotEqual(replaced.identity, first.identity)
         self.assertEqual(replaced.definition.description, 'Changed')
-        self.assertEqual(engine.identities.resolve(first.identity).state, 'retired')
-        self.assertEqual(engine.identities.resolve(replaced.identity).state, 'active')
         self.assertEqual(engine.specs()[1].identity, hidden)
         listing.definitions.pop()
         engine.refresh(listing)
         self.assertEqual([item.identity for item in engine.specs()], [replaced.identity])
-        self.assertEqual(engine.identities.resolve(hidden).state, 'retired')
         listing.definitions.clear()
         engine.refresh(listing)
         self.assertEqual(engine.specs(), ())
-        self.assertEqual(engine.identities.resolve(replaced.identity).state, 'retired')
 
     async def test_two_providers_cannot_share_a_tool_name(self):
-        engine, authority = self.engine()
-        first = NativeTools('first', authority=authority)
-        second = NativeTools('second', authority=authority)
+        engine = ToolEngine()
+        first = NativeTools('first')
+        second = NativeTools('second')
         first.add(ToolDefinition('echo', 'From first'), lambda: 'first')
         second.add(ToolDefinition('echo', 'From second'), lambda: 'second')
         second.add(ToolDefinition('ping', 'Ping'), lambda: 'pong')
@@ -263,7 +201,7 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(engine.specs()[1].definition.description, 'From second')
 
     async def test_invalid_arguments_do_not_run_the_tool(self):
-        engine, authority = self.engine()
+        engine = ToolEngine()
         calls = []
         seen = []
         schema = {
@@ -279,7 +217,7 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
                 'meta': {'type': 'object', 'additionalProperties': False, 'properties': {'note': {'type': 'string'}}},
             },
         }
-        tools = NativeTools('checked', authority=authority)
+        tools = NativeTools('checked')
         tools.add(ToolDefinition('store', 'Store', schema, hints=ToolHints(destructive=True)),
                   lambda **kwargs: calls.append(kwargs) or 'stored')
         engine.add_provider(tools)
@@ -290,7 +228,6 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.code, 'ok')
         self.assertEqual(calls, [valid])
         self.assertTrue(registered.definition.hints.destructive)
-        self.assertEqual(engine.identities.resolve(result.identity).state, 'retired')
         cases = [
             ({'count': 2}, 'Missing required arguments: name.'),
             ({'name': 'a', 'count': True}, 'count must be an integer.'),
@@ -307,15 +244,12 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(expected, outcome.content)
                 self.assertEqual(len(calls), before)
                 self.assertEqual(len(seen), 1)
-                link = engine.identities.related(outcome.identity, 'invokes')
-                self.assertEqual((link[0].source, link[0].relation, link[0].target),
-                                 (outcome.identity, 'invokes', registered.identity))
-                self.assertEqual(engine.identities.resolve(outcome.identity).state, 'retired')
+                self.assertIsInstance(outcome.identity, Identity)
 
     async def test_gate_denial_does_not_run_the_tool(self):
-        engine, authority = self.engine()
+        engine = ToolEngine()
         calls = []
-        tools = NativeTools('gated', authority=authority)
+        tools = NativeTools('gated')
         tools.add(ToolDefinition('echo', 'Echo', {
             'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text'],
         }), lambda text: calls.append(text) or text)
@@ -325,18 +259,17 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         def deny(tool, arguments, call):
             self.assertEqual(tool.identity, registered.identity)
             self.assertEqual(arguments, {'text': 'hi'})
-            self.assertEqual(engine.identities.resolve(call).state, 'active')
+            self.assertIsInstance(call, Identity)
             return False
 
         engine.gate = deny
         result = await engine.invoke('echo', {'text': 'hi'})
         self.assertEqual((result.code, result.is_error, calls), ('denied', True, []))
         self.assertIn('denied', result.content)
-        self.assertEqual(engine.identities.resolve(result.identity).state, 'retired')
 
-    async def test_call_identity_resolves_and_is_retired(self):
-        engine, authority = self.engine()
-        tools = NativeTools('calls', authority=authority)
+    async def test_each_call_has_its_own_identity(self):
+        engine = ToolEngine()
+        tools = NativeTools('calls')
         tools.add(ToolDefinition('echo', 'Echo', {
             'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text'],
         }), lambda text: text)
@@ -345,28 +278,20 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         seen = {}
 
         async def allow(tool, arguments, call):
-            record = engine.identities.resolve(call)
-            seen['record'] = record
+            seen['call'] = call
             seen['arguments'] = dict(arguments)
             seen['tool'] = tool.identity
-            seen['links'] = engine.identities.related(call, 'invokes')
             return True
 
         engine.gate = allow
         result = await engine.invoke('echo', {'text': 'hi'})
         self.assertEqual((result.content, result.code), ('hi', 'ok'))
-        self.assertIs(result.identity, seen['record'].identity)
-        self.assertEqual((seen['record'].state, seen['record'].type_id, seen['record'].issuer),
-                         ('active', CALL_TYPE, authority))
+        self.assertIs(result.identity, seen['call'])
         self.assertEqual(seen['arguments'], {'text': 'hi'})
         self.assertEqual(seen['tool'], registered.identity)
-        self.assertEqual([(item.source, item.relation, item.target) for item in seen['links']],
-                         [(result.identity, 'invokes', registered.identity)])
-        finished = engine.identities.resolve(result.identity)
-        self.assertEqual((finished.state, finished.type_id), ('retired', CALL_TYPE))
-        self.assertEqual(engine.identities.resolve(registered.identity).state, 'active')
-        self.assertFalse(engine.identities.definition(CALL_TYPE).can_issue)
-        self.assertFalse(engine.identities.definition(CALL_TYPE).durable)
+        again = await engine.invoke('echo', {'text': 'hi'})
+        self.assertNotEqual(again.identity, result.identity)
+        self.assertEqual(engine._active, set())
 
         async def explode():
             raise RuntimeError('nope')
@@ -376,7 +301,6 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         failed = await engine.invoke('explode', {})
         self.assertEqual(failed.code, 'failed')
         self.assertIn('nope', failed.content)
-        self.assertEqual(engine.identities.resolve(failed.identity).state, 'retired')
 
         async def hang():
             await asyncio.sleep(2)
@@ -386,12 +310,11 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         engine.timeout = 0.05
         timed = await engine.invoke('hang', {})
         self.assertEqual(timed.code, 'timed_out')
-        self.assertEqual(engine.identities.resolve(timed.identity).state, 'retired')
 
     async def test_long_results_are_capped(self):
-        engine, authority = self.engine()
+        engine = ToolEngine()
         engine.max_result = 4
-        tools = NativeTools('capped', authority=authority)
+        tools = NativeTools('capped')
         tools.add(ToolDefinition('echo', 'Echo', {
             'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text'],
         }), lambda text: text)
@@ -402,9 +325,8 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.content.endswith('[Result truncated.]'))
 
     async def test_get_current_time_is_marked_read_only(self):
-        engine, authority = self.engine()
+        engine = ToolEngine()
         tools = system_tools()
-        tools.authority = authority
         self.assertEqual(engine.add_provider(tools), ())
         registered = engine.specs()[0]
         self.assertEqual(registered.definition.name, 'get_current_time')
@@ -418,36 +340,6 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         unknown = await engine.invoke('get_current_time', {'timezone': 'Not/AZone'})
         self.assertEqual(unknown.code, 'failed')
         self.assertIn('Unknown time zone', unknown.content)
-
-    def test_bind_keeps_the_first_tool_registrar(self):
-        identities = IdentityRegistry()
-        identities.register_type(MODULE_TYPE, authority=identities.root, can_issue=True, durable=False)
-        registrar = identities.issue(MODULE_TYPE, issuer=identities.root)
-        identities.register_type(TOOL_TYPE, authority=registrar, can_issue=False, durable=False)
-        identities.register_type(CALL_TYPE, authority=registrar, can_issue=False, durable=False)
-        engine = ToolEngine()
-        engine.bind(identities)
-        other = ToolEngine()
-        other.bind(identities)
-        self.assertIs(engine.identities, identities)
-        self.assertIs(other.identities, identities)
-        self.assertEqual(identities.definition(TOOL_TYPE).registrar, registrar)
-        self.assertEqual(identities.definition(CALL_TYPE).registrar, registrar)
-        self.assertFalse(identities.definition(TOOL_TYPE).can_issue)
-        self.assertFalse(identities.definition(CALL_TYPE).durable)
-
-    def test_bind_rejects_a_tool_type_that_can_issue_or_is_durable(self):
-        for type_id in (TOOL_TYPE, CALL_TYPE):
-            for can_issue, durable in ((True, False), (False, True), (True, True)):
-                identities = IdentityRegistry()
-                identities.register_type(type_id, authority=identities.root, can_issue=can_issue, durable=durable)
-                engine = ToolEngine()
-                previous = engine.identities
-                with self.subTest(type_id=type_id, can_issue=can_issue, durable=durable):
-                    with self.assertRaises(ToolError) as caught:
-                        engine.bind(identities)
-                    self.assertEqual(caught.exception.code, 'conflict')
-                    self.assertIs(engine.identities, previous)
 
 
 class ProviderToolTests(unittest.IsolatedAsyncioTestCase):

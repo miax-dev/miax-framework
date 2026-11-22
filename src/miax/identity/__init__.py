@@ -1,12 +1,12 @@
 """Component identities.
 
-Identities name modules, requests, event subscriptions, and later daemons.
-They are not product or user identity. A path saves issuance; without one it
-dies with the process.
+``Identity`` names modules, requests, tool calls, event subscriptions and later
+daemons. It is a value: create one with ``Identity.new()`` or ``Identity(name)``.
+``IdentityRegistry`` is an optional tracker for identities that must be
+recorded, saved or linked. Neither is product or user identity.
 """
 
-from .registry import Identity, IdentityError, IdentityRegistry, Issuance, Relation, TypeRegistration, validate_type_id
+from .registry import IdentityError, IdentityRegistry, Record, Relation, validate_type_id
+from .value import Identity
 
-__all__ = [
-    'Identity', 'IdentityError', 'IdentityRegistry', 'Issuance', 'Relation', 'TypeRegistration', 'validate_type_id',
-]
+__all__ = ['Identity', 'IdentityError', 'IdentityRegistry', 'Record', 'Relation', 'validate_type_id']

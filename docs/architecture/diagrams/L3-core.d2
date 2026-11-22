@@ -10,12 +10,12 @@ core: "miax.core" {
   class: boundary
   kernel: "Core\nkernel.Core" {
     class: component
-    tooltip: "Constructs the contract registry, the identity registry, and the module manager, and holds them. Does not add, start, or stop modules."
+    tooltip: "Constructs the contract registry and the module manager, and holds them. Does not add, start, or stop modules."
     link: ../../../src/miax/core/kernel.py
   }
   manager: "Module manager\nmanager.ModuleManager" {
     class: component
-    tooltip: "Owns the module table and composition state: stopped, starting, ready, stopping. add() only while stopped and mints a module authority when the module has none. order() puts providers before consumers (requires and uses), keeps insertion order for ties, rejects missing dependencies and cycles. Not itself a module. Uses both registries and does not replace them."
+    tooltip: "Owns the module table and composition state: stopped, starting, ready, stopping. add() only while stopped; the module id is the only module identifier. order() puts providers before consumers (requires and uses), keeps insertion order for ties, rejects missing dependencies and cycles. Not itself a module. Uses the contract registry and does not replace it."
     link: ../../../src/miax/core/manager.py
   }
   entry: "Module entry\n_Entry (one per module)" {class: component; tooltip: "module, state (inactive, starting, active, stopping, stopped, failed) and last error. See state-module."; link: ./state-module.svg}
@@ -29,10 +29,10 @@ core: "miax.core" {
   subscription: "Subscription\ncontract, owner, added, removed" {class: component}
   context: "Module context\nmodule.ModuleContext" {
     class: component
-    tooltip: "Created per module start by the module manager. Contract access is bound to that module's ID. identities is Core's identity registry, used by the module to bind its engine."
+    tooltip: "Created per module start by the module manager. Contract access is bound to that module's ID. identity is Identity(module_id)."
     link: ../../../src/miax/core/module.py
   }
-  module: "Module protocol\nid, version, identity,\nprovides, requires, uses,\nstart(context), stop()" {class: contract; link: ../../../src/miax/core/module.py}
+  module: "Module protocol\nid, version,\nprovides, requires, uses,\nstart(context), stop()" {class: contract; link: ../../../src/miax/core/module.py}
   function: "Function module\nFunctionModule" {class: component; tooltip: "Adapts plain start/stop functions to the module protocol."}
 
   kernel <-> manager: "owns" {class: owns}
@@ -48,20 +48,12 @@ core: "miax.core" {
   function -> module: "implements" {class: contract-use}
 }
 
-identities: "Identity registry\nmiax.identity.IdentityRegistry" {
-  class: component
-  tooltip: "Opaque Identity values. Root registers name/N types and issues identities. Subjects cannot issue. issued_by lists children. Relations do not change the issuer. Retire is issuer-only and cascades. A path saves issuance; durable types require it. Not product or user identity. Core owns it; the module manager asks it for module authorities."
-  link: ../../../src/miax/identity/registry.py
-}
 modules: "Any module\n(engine wrappers, application modules)" {class: external}
 dynamic: "Package loader\n(dynamic composition)" {class: planned}
 hot: "Add or remove modules\nwhile the composition is ready" {class: planned; tooltip: "Future module-manager work. The registry already notifies subscribers; the manager rejects add() unless stopped."}
 handover: "Module hand-over\nbetween versions" {class: planned; tooltip: "Future module-manager work. Replacing a module is not implemented."}
 
 host -> core.manager: "add(), module(), start(), stop(), status()" {class: calls}
-core.kernel <-> identities: "owns" {class: owns}
-core.manager -> identities: "mints a module authority on add" {class: calls}
-core.context -> identities: "module binds its engine at start" {class: calls}
 core.manager -> modules: "start(context), stop()" {class: calls}
 modules -> core.context: "provide(), require(), subscribe() …" {class: calls}
 core.registry -> modules: "added / removed callbacks\n(replayed on subscribe)" {class: calls}

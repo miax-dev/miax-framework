@@ -9,7 +9,6 @@ import tempfile
 import threading
 import unittest
 
-from miax.identity import IdentityRegistry
 from miax.neural.budget.spending import BudgetedText, SpendingError, SpendingLedger, SpendingQuote
 from miax.neural.recovery import RecoveryError, TextRecovery
 from miax.neural.text.messages import Message
@@ -249,22 +248,3 @@ class SpendingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.ledger.get(quote.id).state, 'unknown')
         self.assertIsNone(self.ledger.get(quote.id).actual.amount)
         self.assertEqual(self.ledger.evaluate('task', self.quote('0.3')).code, 'spending_budget_exhausted')
-
-    async def test_grant_identity_resolves_after_the_ledger_reopens(self):
-        registry_path = Path(self.directory.name) / 'identities.sqlite'
-        ledger_path = Path(self.directory.name) / 'grant-ledger.sqlite'
-        with IdentityRegistry(registry_path) as identities:
-            with SpendingLedger(ledger_path, identities) as ledger:
-                grant = identities.issue('miax.neural.grant/1', issuer=identities.root)
-                quote = replace(self.quote(), id=str(grant))
-                ledger.approve('task', 'a', amount=Decimal('1'), currency='unit', expires_at=self.expiry)
-                reserved = ledger.reserve('task', quote)
-                self.assertEqual(reserved.id, str(grant))
-                self.assertEqual(identities.resolve(reserved.id).type_id, 'miax.neural.grant/1')
-                plain = self.quote()
-                decision = ledger.evaluate('task', plain)
-                self.assertEqual(decision.code, 'invalid_identity')
-        with IdentityRegistry(registry_path) as identities:
-            with SpendingLedger(ledger_path, identities) as ledger:
-                self.assertEqual(ledger.get(str(grant)).state, 'reserved')
-                self.assertEqual(identities.resolve(str(grant)).state, 'active')

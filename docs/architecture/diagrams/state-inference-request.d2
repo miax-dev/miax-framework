@@ -17,4 +17,4 @@ running -> running: "receipt evidence: publish updated snapshot" {class: transit
 running -> succeeded: "clean exhaustion and upstream cleanup" {class: transition}
 running -> failed: "execution or cleanup error" {class: transition}
 running -> cancelled: "cancellation and upstream cleanup" {class: transition}
-observation: "Observing or waiting never changes execution state.\nDetach / cancelled waiter ≠ cancel request.\nSlow observer → ObserverLagged, not request failure.\nTerminal snapshots retain output, error, timing and available evidence.\nA terminal state retires the request identity.\nFailures never start another provider inference." {class: note}
+observation: "Observing or waiting never changes execution state.\nDetach / cancelled waiter ≠ cancel request.\nSlow observer → ObserverLagged, not request failure.\nTerminal snapshots retain output, error, timing and available evidence.\nFailures never start another provider inference." {class: note}

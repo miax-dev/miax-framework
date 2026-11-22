@@ -1,17 +1,14 @@
 ...@_style
 ...@_legend-structure
 direction: right
-title: "Data: identity registry" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+title: "Data: identity value and optional registry" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 host: "Host\noptional saved path" {class: external}
-registry: "IdentityRegistry\nmemory, or one SQLite file" {class: store; link: ../../../src/miax/identity/registry.py}
-root: "Root authority\nmiax.identity.root/1\nissuer is itself" {class: component}
-types: "Type registration\nname/N, registrar, can_issue, durable" {class: component}
-issuance: "Issuance\nidentity, type, issuer, generation, state" {class: component}
-relations: "Relation\nsource, name, target\ndoes not change the issuer" {class: component}
-host -> registry: "open a path to save issuance" {class: calls}
-registry -> root: "created once; reopened with the file" {class: owns}
-registry -> types: "same definition may be registered again" {class: owns}
-registry -> issuance: "issued_by lists children; retire cascades" {class: owns}
-registry -> relations: "uninterpreted link" {class: owns}
-root -> issuance: "authorities issue" {class: calls}
-note: "Identity text is a UUID. Callers store str(identity).\nDurable types can be issued only when the registry has a path.\nCatalog weight evidence, tool names, and provider request ids are not issuance records.\nThis is not product or user identity." {class: note}
+value: "Identity\nimmutable UUID or name\nno registry needed" {class: component; link: ../../../src/miax/identity/value.py}
+registry: "IdentityRegistry (optional)\nmemory, or one SQLite file\nowned exclusively until close" {class: store; link: ../../../src/miax/identity/registry.py}
+records: "identity_records\nidentity, type (name/N), state" {class: component}
+relations: "identity_relations\nsource, relation, target" {class: component}
+host -> registry: "open a path to save records" {class: calls}
+registry -> value: "tracks existing values" {class: knows}
+registry -> records: "record / issue / retire / forget" {class: owns}
+registry -> relations: "relate / unrelate; forget removes them" {class: owns}
+note: "Callers store str(identity).\nRetire is idempotent and does not cascade; the registry grants no permissions.\nEach change commits before memory changes; a second open is in_use.\nThis is not product or user identity." {class: note}
