@@ -144,9 +144,10 @@ extension infrastructure merely to reorganize consumer code.
   Core owns only the contract registry and the manager. The manager releases a
   module's registrations on stop. The host-chosen module id is the module's
   only identifier; `ModuleContext.identity` is `Identity(module_id)`. When an
-  Event Engine is provided, the manager publishes each module state change as
-  `miax.core.module.state/1`; publication failures are logged and never change
-  the lifecycle.
+  Event Engine is provided or explicitly attached, the manager publishes
+  subsequent module state changes as `miax.core.module.state/1`; attachment
+  before startup permits observing early transitions without replay. Publication
+  failures are logged and never change the lifecycle.
 - **Identity** (`miax.identity`) is a value, not a service. `Identity` wraps a
   UUID (`Identity.new()`) or a caller-chosen name of 1-256 characters. It is
   immutable, hashable and needs no registry, so a component labels its

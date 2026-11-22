@@ -35,7 +35,8 @@ are not instructions to implement them.
 - `miax.core` provides fixed module composition, dependency-ordered lifecycle
   and contract registration. Core constructs a module manager that owns the
   module table and composition state. The host operates modules on that
-  manager. Active package loading and module replacement are not implemented;
+  manager. A host may attach its own Event Engine before startup to observe
+  early module transitions without event replay. Active package loading and module replacement are not implemented;
   they stay the manager's future work. When `miax.event/1` is provided, the
   manager publishes module state changes as `miax.core.module.state/1`.
 - `miax.neural` owns connections and inference requests, not conversation,
@@ -43,7 +44,7 @@ are not instructions to implement them.
 - Model-facing tool messages are inference data, not execution instructions.
   Neither engine depends on the other; the caller connects them when needed.
 - `miax.event` accepts versioned events onto per-subscription queues. The host
-  adds `EventEngineModule` through the module manager. Core does not construct
+  may add `EventEngineModule` through the module manager. Core does not construct
   the engine. Owners pull; the engine does not call handlers, acknowledge,
   retry, replay, or leave the process.
 - MIAX does not ship an assistant runtime, chat server, assistant database, or
