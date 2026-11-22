@@ -11,7 +11,7 @@ tools: "miax.tools" {
   class: boundary
   module: "Tool Engine module\nToolEngineModule (miax.tools)" {
     class: component
-    tooltip: "start(): subscribe to miax.tools.provider/1, then provide miax.tools/1. stop(): remove every provider and its tools."
+    tooltip: "start(): open, subscribe to miax.tools.provider/1, and provide miax.tools/1. prepare_stop(): reject new calls and drain active calls before providers stop. stop(): remove providers and their tools."
     link: ../../../src/miax/tools/module.py
   }
   engine: "Tool Engine\nToolEngine" {
@@ -33,7 +33,7 @@ tools: "miax.tools" {
   }
   invoke: "Invocation\ninvoke(name, arguments)" {
     class: component
-    tooltip: "Validates a detached copy of the arguments with the SchemaValidator before the function runs; the gate and the function each get their own copy. A name offered by several providers is ambiguous_tool unless provider= selects one. A tool replaced while the gate waits is changed and does not run. Result codes are ok, unknown_tool, ambiguous_tool, invalid_arguments, denied, changed, timed_out, and failed. Ordinary failures stay results."
+    tooltip: "Validates detached arguments before invocation. A name offered by several providers is ambiguous without provider=. A tool replaced while the gate waits is changed and does not run. While draining, new calls return unavailable; accepted calls finish before provider shutdown."
   }
   provider: "Tool provider protocol\nToolProvider" {
     class: contract

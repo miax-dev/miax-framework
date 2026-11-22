@@ -140,6 +140,88 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(engine.provider_failures, ())
         self.assertEqual((await engine.invoke('two', {})).content, 'two')
 
+    async def test_shutdown_drains_calls_before_stopping_providers(self):
+        for engine_first in (False, True):
+            with self.subTest(engine_first=engine_first):
+                entered, release = asyncio.Event(), asyncio.Event()
+                stopped = []
+                provider = NativeTools('slow')
+
+                async def run():
+                    entered.set()
+                    await release.wait()
+                    return 'finished'
+
+                provider.add(ToolDefinition('slow', 'Slow'), run)
+                engine = ToolEngine()
+                core = Core()
+                provider_module = ToolProviderModule(provider)
+                async def stop_provider():
+                    stopped.append('provider')
+                provider_module.stop = stop_provider
+                modules = [ToolEngineModule(engine), provider_module]
+                if not engine_first:
+                    modules.reverse()
+                for module in modules:
+                    core.modules.add(module)
+                await core.modules.start()
+                pending = asyncio.create_task(engine.invoke('slow', {}))
+                await entered.wait()
+                stopping = asyncio.create_task(core.modules.stop())
+                await asyncio.sleep(0)
+                self.assertFalse(stopping.done())
+                self.assertEqual(stopped, [])
+                self.assertEqual((await engine.invoke('slow', {})).code, 'unavailable')
+                release.set()
+                self.assertEqual((await pending).content, 'finished')
+                await stopping
+                self.assertEqual(stopped, ['provider'])
+                self.assertEqual((await engine.invoke('slow', {})).code, 'unavailable')
+                await core.modules.start()
+                self.assertEqual((await engine.invoke('slow', {})).content, 'finished')
+                await core.modules.stop()
+
+    async def test_shutdown_waits_for_pending_gate_and_cancelled_calls(self):
+        engine = ToolEngine()
+        provider = NativeTools('gated')
+        provider.add(ToolDefinition('run', 'Run'), lambda: 'done')
+        engine.add_provider(provider)
+        entered = asyncio.Event()
+
+        async def gate(*_):
+            entered.set()
+            await asyncio.Event().wait()
+
+        engine.gate = gate
+        pending = asyncio.create_task(engine.invoke('run', {}))
+        await entered.wait()
+        stopping = asyncio.create_task(engine.aclose())
+        await asyncio.sleep(0)
+        self.assertFalse(stopping.done())
+        pending.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await pending
+        await asyncio.wait_for(stopping, 1)
+        engine.open()
+        engine.gate = None
+        self.assertEqual((await engine.invoke('run', {})).content, 'done')
+
+    async def test_shutdown_from_a_tool_does_not_deadlock_or_release_modules(self):
+        engine = ToolEngine()
+        provider = NativeTools('self-stop')
+        core = Core()
+        provider.add(ToolDefinition('stop', 'Stop'), core.modules.stop)
+        core.modules.add(ToolProviderModule(provider))
+        core.modules.add(ToolEngineModule(engine))
+        await core.modules.start()
+        with self.assertLogs('miax.tools', level='ERROR'):
+            result = await asyncio.wait_for(engine.invoke('stop', {}), 1)
+        self.assertEqual(result.code, 'failed')
+        self.assertIn('cannot wait for itself', result.content)
+        self.assertIs(core.registry.first('miax.tools/1'), engine)
+        await core.modules.stop()
+        self.assertEqual(core.modules.state, 'stopped')
+
     async def test_module_id_is_the_only_module_identifier(self):
         core = Core()
         seen = []

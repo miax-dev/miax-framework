@@ -43,6 +43,9 @@ entries and the composition state (`stopped`, `starting`, `ready`,
 identifier: `core.modules.module('miax.neural')` looks it up and
 `ModuleContext.identity` is `Identity(module_id)`. On stop, the manager
 releases that module's contract registrations and subscriptions.
+Before stopping any module, the manager calls each started module's optional
+`prepare_stop()` in reverse start order. If preparation fails, no module is
+released or stopped; the error propagates and the host may retry `stop()`.
 
 When an Event Engine is provided under `miax.event/1`, the manager registers
 `miax.core.module.state/1` (registrar `Identity('miax.core.modules')`) and
@@ -213,9 +216,19 @@ defaults to 30 seconds (`timeout`) and result text to 16,000 characters
 (`max_result`).
 
 `ToolResult.code` is `ok`, `unknown_tool`, `ambiguous_tool`,
-`invalid_arguments`, `denied`, `changed`, `timed_out`, or `failed`. `is_error` is false only for `ok`. Ordinary failures
+`invalid_arguments`, `denied`, `changed`, `timed_out`, `failed`, or
+`unavailable`. `is_error` is false only for `ok`. Ordinary failures
 stay results and are not raised. `ToolResult(message, True)` remains a failure
 when the caller does not choose a code.
+
+`await engine.aclose()` rejects new calls with `unavailable` and waits for
+accepted calls, including any waiting at a gate. It does not impose a gate
+timeout or cancel calls, so a gate or provider that does not finish can delay
+shutdown. `engine.open()` allows calls again after draining. The module
+manager drains the Tool Engine before stopping any provider modules, regardless
+of their start order. Hosts managing providers directly must keep their
+resources alive until their calls finish; removing a provider while a gate is
+waiting causes that call to return `changed`.
 
 No MCP client is included. A later adapter implements the provider protocol:
 list tools, invoke one by name, and map content plus an error flag onto
@@ -249,7 +262,7 @@ result = await engine.invoke("echo", {"text": "hi"})
 ```
 
 `ToolError` codes for refused engine operations include `invalid_provider`,
-`conflict`, `unknown_provider`, and `failed`. A refused definition is a `ToolRefusal`, not a raised
+`conflict`, `unknown_provider`, `failed`, and `busy`. A refused definition is a `ToolRefusal`, not a raised
 `ToolError`.
 
 ## Speech and audio

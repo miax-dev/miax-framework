@@ -17,6 +17,7 @@ class ToolEngineModule(Module):
         self.engine = engine or ToolEngine()
 
     async def start(self, context: ModuleContext) -> None:
+        self.engine.open()
         def add(item):
             try:
                 self.engine.add_provider(item.implementation)
@@ -27,7 +28,11 @@ class ToolEngineModule(Module):
                           lambda item: self.engine.remove_provider(item.implementation))
         context.provide(TOOL_ENGINE, self.engine)
 
+    async def prepare_stop(self) -> None:
+        await self.engine.aclose()
+
     async def stop(self) -> None:
+        await self.engine.aclose()
         for provider in self.engine.providers:
             self.engine.remove_provider(provider)
         for failure in self.engine.provider_failures:
