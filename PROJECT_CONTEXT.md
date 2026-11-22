@@ -32,13 +32,15 @@ are not instructions to implement them.
 
 ## Implementation orientation
 
-- `miax.core` provides fixed module composition, dependency-ordered lifecycle
-  and contract registration. Core constructs a module manager that owns the
-  module table and composition state. The host operates modules on that
-  manager. A host may attach its own Event Engine before startup to observe
-  early module transitions without event replay. Active package loading and module replacement are not implemented;
-  they stay the manager's future work. When `miax.event/1` is provided, the
-  manager publishes module state changes as `miax.core.module.state/1`.
+- `miax.core` provides module composition, lifecycle and contract registration.
+  Core constructs a module manager that owns the module table and composition
+  state. The host can add, start, stop, remove and restart individual module
+  instances while the manager is running. Stopping one does not automatically
+  stop its consumers; the host and modules own their response to availability
+  changes. Startup ordering is not a handover guarantee. Seamless replacement,
+  specialized handling for fundamental modules and package loading remain open.
+  A host may attach its Event Engine before startup to observe early transitions.
+  The manager publishes module state changes as `miax.core.module.state/1`.
 - `miax.neural` owns connections and inference requests, not conversation,
   memory, model-choice policy, budgets or agent orchestration.
 - Model-facing tool messages are inference data, not execution instructions.

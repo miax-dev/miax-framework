@@ -47,6 +47,24 @@ Before stopping any module, the manager calls each started module's optional
 `prepare_stop()` in reverse start order. If preparation fails, no module is
 released or stopped; the error propagates and the host may retry `stop()`.
 
+While the manager is ready, `add(module)` registers an instance and
+`await start_module(id)` starts it. `await stop_module(id)` stops just that
+module, and `remove(id)` removes it after stopping. `await restart_module(id,
+replacement=new_module)` stops and starts that ID with a host-supplied new
+instance; omit `replacement` only when the existing module can be restarted
+after `stop()`. A replacement must have the same ID. Engines closed on stop
+may require a fresh instance. This is not a seamless handover: the old contract
+is withdrawn before the new one appears, and failure to start the replacement
+is reported without restoring the old instance.
+
+Contract subscribers receive removal and addition notifications. Other modules
+are not automatically stopped, restarted or rebound; their owners decide how
+to handle unavailability and reconnection. A module's declared `requires`
+must be present when it starts, not continuously thereafter. Individual
+startup failure leaves other modules running. Lifecycle operations cannot
+overlap; a conflicting operation raises `CoreError('lifecycle_busy')`.
+Package discovery/loading and automatic replacement policies are not provided.
+
 When an Event Engine is provided under `miax.event/1`, the manager registers
 `miax.core.module.state/1` (registrar `Identity('miax.core.modules')`) and
 publishes subsequent module state changes: `starting`, `active`, `failed`,
