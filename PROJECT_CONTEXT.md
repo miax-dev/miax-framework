@@ -55,7 +55,9 @@ are not instructions to implement them.
   schema validation is replaceable. The host calls `invoke`
   and may set a gate. The engine checks arguments before the function runs,
   returns ordinary failures as results, and does not open a dialog or treat
-  hints as permission. There is no MCP client.
+  hints as permission. Providers can be added, refreshed, and removed at
+  runtime; failures are reported per provider. The module manager drains
+  accepted tool calls before stopping provider modules. There is no MCP client.
 - Speech providers and audio processing are reusable without application wiring.
   The host owns resources, device access, playback and live coordination.
 - `miax.identity.Identity` is an immutable value wrapping a UUID or a chosen
