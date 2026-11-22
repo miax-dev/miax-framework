@@ -13,7 +13,7 @@ from miax.neural.providers.capabilities import ProviderReceipt
 from miax.neural.providers.ollama import OllamaProvider
 from miax.neural.providers.openai_compatible import OpenAICompatibleProvider
 from miax.tools import (
-    NativeTools, ToolDefinition, ToolEngine, ToolEngineModule, ToolHints,
+    NativeTools, ToolDefinition, ToolEngine, ToolEngineModule, ToolError, ToolHints,
     ToolProviderModule,
 )
 from miax.tools.system import system_tools
@@ -66,12 +66,14 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(registered), 1)
                 self.assertEqual(registered[0].definition, definition)
                 self.assertEqual(registered[0].provider_id, 'test.tools')
-                self.assertEqual(registered[0].spec(), ToolSpec('echo', 'Echo', definition.parameters))
+                self.assertEqual((registered[0].name, registered[0].description, registered[0].parameters),
+                                 ('echo', 'Echo', definition.parameters))
                 self.assertIsInstance(registered[0].identity, Identity)
                 result = await engine.invoke('echo', {'text': 'hi'})
                 self.assertEqual((result.content, result.code, result.is_error), ('hi', 'ok', False))
                 self.assertIsInstance(result.identity, Identity)
                 self.assertNotEqual(result.identity, registered[0].identity)
+                self.assertEqual(result.tool, registered[0].identity)
                 missing = await engine.invoke('echo', {})
                 self.assertEqual(missing.code, 'invalid_arguments')
                 self.assertTrue(missing.is_error)
@@ -179,7 +181,7 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         engine.refresh(listing)
         self.assertEqual(engine.specs(), ())
 
-    async def test_two_providers_cannot_share_a_tool_name(self):
+    async def test_two_providers_may_offer_the_same_name(self):
         engine = ToolEngine()
         first = NativeTools('first')
         second = NativeTools('second')
@@ -187,18 +189,107 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         second.add(ToolDefinition('echo', 'From second'), lambda: 'second')
         second.add(ToolDefinition('ping', 'Ping'), lambda: 'pong')
         self.assertEqual(engine.add_provider(first), ())
-        refusals = engine.add_provider(second)
-        self.assertEqual([(item.name, item.code) for item in refusals], [('echo', 'conflict')])
-        self.assertEqual([(item.definition.name, item.definition.description) for item in engine.specs()],
-                         [('echo', 'From first'), ('ping', 'Ping')])
-        self.assertEqual((await engine.invoke('echo', {})).content, 'first')
-        kept = engine.specs()[1].identity
+        self.assertEqual(engine.add_provider(second), ())
+        self.assertEqual([(item.provider_id, item.name) for item in engine.specs()],
+                         [('first', 'echo'), ('second', 'echo'), ('second', 'ping')])
+        ambiguous = await engine.invoke('echo', {})
+        self.assertEqual((ambiguous.code, ambiguous.identity), ('ambiguous_tool', None))
+        self.assertEqual((await engine.invoke('echo', {}, provider='second')).content, 'second')
+        self.assertEqual((await engine.invoke('ping', {})).content, 'pong')
+        self.assertEqual((await engine.invoke('ping', {}, provider='first')).code, 'unknown_tool')
         engine.remove_provider(first)
-        self.assertEqual([item.definition.name for item in engine.specs()], ['ping'])
-        self.assertEqual(engine.refresh(second), ())
-        self.assertEqual([item.definition.name for item in engine.specs()], ['ping', 'echo'])
-        self.assertEqual(engine.specs()[0].identity, kept)
-        self.assertEqual(engine.specs()[1].definition.description, 'From second')
+        self.assertEqual((await engine.invoke('echo', {})).content, 'second')
+        with self.assertRaises(ToolError) as conflict:
+            engine.add_provider(NativeTools('second'))
+        self.assertEqual(conflict.exception.code, 'conflict')
+
+    async def test_unenforced_schema_keywords_are_refused(self):
+        engine = ToolEngine()
+        tools = NativeTools('limits')
+        tools.add(ToolDefinition('count', 'Count', {
+            'type': 'object', 'properties': {'n': {'type': 'integer', 'minimum': 1}}}), lambda n: n)
+        tools.add(ToolDefinition('pattern', 'Pattern', {
+            'type': 'object', 'properties': {'s': {'type': 'string', 'pattern': '^a'}}}), lambda s: s)
+        tools.add(ToolDefinition('noted', 'Noted', {
+            'type': 'object', 'title': 'T', 'properties': {'s': {'type': 'string', 'description': 'd', 'default': 'x'}}}),
+            lambda s='x': s)
+        refusals = engine.add_provider(tools)
+        self.assertEqual(sorted((item.name, item.code) for item in refusals),
+                         [('count', 'invalid_schema'), ('pattern', 'invalid_schema')])
+        self.assertIn('minimum', next(item.message for item in refusals if item.name == 'count'))
+        self.assertEqual([item.name for item in engine.specs()], ['noted'])
+
+    async def test_a_custom_validator_replaces_the_basic_one(self):
+        class Strict:
+            def check_schema(self, schema):
+                return None
+
+            def errors(self, schema, value):
+                return [] if value.get('n', 0) >= 1 else ['n must be at least 1.']
+
+        engine = ToolEngine(validator=Strict())
+        tools = NativeTools('custom')
+        tools.add(ToolDefinition('count', 'Count', {
+            'type': 'object', 'properties': {'n': {'type': 'integer', 'minimum': 1}}}), lambda n: n)
+        self.assertEqual(engine.add_provider(tools), ())
+        self.assertEqual((await engine.invoke('count', {'n': -5})).code, 'invalid_arguments')
+        self.assertEqual((await engine.invoke('count', {'n': 2})).content, '2')
+
+    async def test_registered_metadata_cannot_change_the_contract(self):
+        engine = ToolEngine()
+        tools = NativeTools('frozen')
+        tools.add(ToolDefinition('echo', 'Echo', {
+            'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text']}), lambda text: text)
+        engine.add_provider(tools)
+        registered = engine.specs()[0]
+        registered.parameters['required'].clear()
+        registered.definition.parameters['required'].clear()
+        with self.assertRaises(AttributeError):
+            registered.identity = Identity.new()
+        self.assertEqual(registered.parameters['required'], ['text'])
+        self.assertEqual((await engine.invoke('echo', {})).code, 'invalid_arguments')
+
+    async def test_arguments_are_detached_from_the_caller(self):
+        engine = ToolEngine()
+        seen = []
+        tools = NativeTools('nested')
+        tools.add(ToolDefinition('store', 'Store', {
+            'type': 'object', 'properties': {'meta': {'type': 'object', 'properties': {'n': {'type': 'integer'}}}}}),
+            lambda meta: seen.append(meta) or 'ok')
+        engine.add_provider(tools)
+        arguments = {'meta': {'n': 1}}
+
+        async def gate(tool, checked, call):
+            arguments['meta']['n'] = 'changed'
+            checked['meta']['n'] = 'changed'
+            return True
+
+        engine.gate = gate
+        self.assertEqual((await engine.invoke('store', arguments)).code, 'ok')
+        self.assertEqual(seen, [{'n': 1}])
+        self.assertEqual((await engine.invoke('store', {'meta': {'n': object()}})).code, 'invalid_arguments')
+
+    async def test_a_replacement_during_the_gate_does_not_run(self):
+        engine = ToolEngine()
+        calls = []
+        tools = NativeTools('swap')
+        tools.add(ToolDefinition('act', 'Original'), lambda: calls.append('original'))
+        engine.add_provider(tools)
+        original = engine.specs()[0].identity
+        release = asyncio.Event()
+
+        async def gate(tool, arguments, call):
+            await release.wait()
+            return True
+
+        engine.gate = gate
+        pending = asyncio.create_task(engine.invoke('act', {}))
+        await asyncio.sleep(0)
+        tools.add(ToolDefinition('act', 'Replacement'), lambda: calls.append('replacement'))
+        engine.refresh(tools)
+        release.set()
+        result = await pending
+        self.assertEqual((result.code, result.tool, calls), ('changed', original, []))
 
     async def test_invalid_arguments_do_not_run_the_tool(self):
         engine = ToolEngine()
@@ -291,7 +382,6 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen['tool'], registered.identity)
         again = await engine.invoke('echo', {'text': 'hi'})
         self.assertNotEqual(again.identity, result.identity)
-        self.assertEqual(engine._active, set())
 
         async def explode():
             raise RuntimeError('nope')

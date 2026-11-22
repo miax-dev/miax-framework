@@ -1,7 +1,8 @@
 """MIAX Tool Engine: discovery and execution across tool providers.
 
-The engine registers a named tool and runs it. The host decides whether a
-model's tool call becomes an invocation. There is no agent loop.
+The engine registers tools and runs one when the host asks. The host decides
+whether a model's tool call becomes an invocation and converts registered
+tools into whatever its model expects. There is no agent loop.
 """
 
 import asyncio
@@ -14,7 +15,6 @@ import re
 from typing import Any, Literal, Protocol
 
 from miax.identity import Identity
-from miax.neural.text.messages import ToolSpec
 
 log = logging.getLogger(__name__)
 
@@ -23,22 +23,27 @@ TOOL_PROVIDER = 'miax.tools.provider/1'
 MAX_RESULT = 16000
 
 _NAME = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
-_FORBIDDEN = frozenset({'$ref', 'anyOf', 'oneOf', 'allOf', 'not'})
 _TYPES = frozenset({'string', 'number', 'integer', 'boolean', 'array', 'object'})
-_RESULT_CODES = frozenset({'ok', 'unknown_tool', 'invalid_arguments', 'denied', 'timed_out', 'failed'})
+_KEYWORDS = frozenset({'type', 'properties', 'required', 'enum', 'additionalProperties', 'items'})
+_ANNOTATIONS = frozenset({'description', 'title', 'default', 'examples', '$comment', 'deprecated'})
+_RESULT_CODES = frozenset({
+    'ok', 'unknown_tool', 'ambiguous_tool', 'invalid_arguments', 'denied', 'changed', 'timed_out', 'failed'})
 _TYPE_LABEL = {
     'string': 'a string', 'number': 'a number', 'integer': 'an integer',
     'boolean': 'a boolean', 'array': 'an array', 'object': 'an object',
 }
-ResultCode = Literal['ok', 'unknown_tool', 'invalid_arguments', 'denied', 'timed_out', 'failed']
-RefusalCode = Literal['invalid_name', 'invalid_schema', 'conflict']
+_INVALID = object()
+ResultCode = Literal['ok', 'unknown_tool', 'ambiguous_tool', 'invalid_arguments', 'denied', 'changed',
+                     'timed_out', 'failed']
+RefusalCode = Literal['invalid_name', 'invalid_schema']
 
 
 class ToolError(Exception):
     """A refused engine operation, identified by a stable code.
 
-    Codes include ``unknown_provider`` and ``failed``. A definition
-    the engine will not register is a :class:`ToolRefusal`, not a raised error.
+    Codes are ``invalid_provider``, ``conflict``, ``unknown_provider`` and
+    ``failed``. A definition the engine will not register is a
+    :class:`ToolRefusal`, not a raised error.
     """
 
     def __init__(self, code: str, message: str):
@@ -58,7 +63,7 @@ class ToolHints:
 
 @dataclass(frozen=True)
 class ToolDefinition:
-    """A provider's declaration of one executable tool. The name is the invocation key."""
+    """A provider's declaration of one executable tool."""
 
     name: str
     description: str
@@ -82,20 +87,26 @@ class ToolDefinition:
 
 @dataclass(frozen=True)
 class ToolResult:
-    """The outcome of one attempt. Ordinary failures stay results and are not raised."""
+    """The outcome of one attempt. Ordinary failures stay results and are not raised.
+
+    ``identity`` is the call; ``tool`` is the registered tool that was found.
+    """
 
     content: str
     is_error: bool = False
     code: ResultCode = 'ok'
     identity: Identity | None = None
+    tool: Identity | None = None
 
     def __post_init__(self):
         if self.code not in _RESULT_CODES:
             raise ValueError(f'Unknown tool result code: {self.code!r}.')
         if not isinstance(self.content, str):
             raise ValueError('Tool result content must be a string.')
-        if self.identity is not None and not isinstance(self.identity, Identity):
-            raise TypeError('Tool result identity must be an Identity.')
+        for name in ('identity', 'tool'):
+            value = getattr(self, name)
+            if value is not None and not isinstance(value, Identity):
+                raise TypeError(f'Tool result {name} must be an Identity.')
         # ToolResult(message, True) remains a failure when the caller omits a code.
         if self.is_error and self.code == 'ok':
             object.__setattr__(self, 'code', 'failed')
@@ -115,25 +126,71 @@ class ToolRefusal:
     message: str
 
 
-@dataclass(frozen=True)
 class RegisteredTool:
     """A registered definition and the identity given to it.
 
-    A changed definition gets a new identity. ``definition.name`` is how invoke
-    finds it. Those are different facts.
+    The stored schemas cannot be changed from outside: ``definition`` and the
+    schema properties return fresh copies. A changed definition gets a new
+    identity.
     """
 
-    identity: Identity
-    definition: ToolDefinition
-    provider_id: str
+    __slots__ = ('_identity', '_provider_id', '_name', '_description', '_hints', '_parameters', '_output')
 
-    def spec(self) -> ToolSpec:
-        """The model-facing view. Hints stay on the definition."""
-        definition = self.definition
-        return ToolSpec(definition.name, definition.description, definition.parameters)
+    def __init__(self, identity: Identity, provider_id: str, name: str, description: str,
+                 parameters: str, output: str | None, hints: ToolHints):
+        for key, value in (('_identity', identity), ('_provider_id', provider_id), ('_name', name),
+                           ('_description', description), ('_hints', hints), ('_parameters', parameters),
+                           ('_output', output)):
+            object.__setattr__(self, key, value)
+
+    def __setattr__(self, name, value):
+        raise AttributeError('RegisteredTool is immutable.')
+
+    identity = property(lambda self: self._identity)
+    provider_id = property(lambda self: self._provider_id)
+    name = property(lambda self: self._name)
+    description = property(lambda self: self._description)
+    hints = property(lambda self: self._hints)
+
+    @property
+    def parameters(self) -> dict[str, Any]:
+        """A copy of the input schema."""
+        return json.loads(self._parameters)
+
+    @property
+    def output(self) -> dict[str, Any] | None:
+        """A copy of the advertised output schema. The engine does not enforce it."""
+        return None if self._output is None else json.loads(self._output)
+
+    @property
+    def definition(self) -> ToolDefinition:
+        """A fresh copy of the registered definition."""
+        return ToolDefinition(self._name, self._description, self.parameters, self.output, self._hints)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, RegisteredTool) and all(
+            getattr(self, key) == getattr(other, key) for key in self.__slots__)
+
+    def __hash__(self) -> int:
+        return hash(self._identity)
+
+    def __repr__(self) -> str:
+        return f'RegisteredTool({self._provider_id!r}, {self._name!r}, {self._identity!r})'
 
 
 ToolGate = Callable[[RegisteredTool, Mapping[str, Any], Identity], bool | Awaitable[bool]]
+
+
+class SchemaValidator(Protocol):
+    """Checks tool schemas at registration and arguments before a call.
+
+    ``check_schema`` returns why a schema cannot be registered, or None.
+    ``errors`` returns argument problems; an empty list means valid. A
+    validator must refuse any keyword it does not enforce.
+    """
+
+    def check_schema(self, schema: Mapping[str, Any]) -> str | None: ...
+    def errors(self, schema: Mapping[str, Any], value: object) -> list[str]: ...
 
 
 class ToolProvider(Protocol):
@@ -178,27 +235,16 @@ class NativeTools:
         return await result if inspect.isawaitable(result) else result
 
 
-def _forbidden(value: object) -> str | None:
-    if isinstance(value, Mapping):
-        for key, child in value.items():
-            if key in _FORBIDDEN:
-                return f'Schema keyword {key} is not accepted.'
-            found = _forbidden(child)
-            if found:
-                return found
-    elif isinstance(value, list):
-        for child in value:
-            found = _forbidden(child)
-            if found:
-                return found
-    return None
-
-
-def _json_copy(value: object) -> object | None:
+def _json_copy(value: object) -> object:
+    """A detached JSON copy, or ``_INVALID`` when the value is not JSON."""
     try:
         return json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False))
-    except (TypeError, ValueError):
-        return None
+    except (TypeError, ValueError, RecursionError):
+        return _INVALID
+
+
+def _canonical(value: object) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
 
 
 def _matches_type(expected: str, value: object) -> bool:
@@ -217,64 +263,6 @@ def _matches_type(expected: str, value: object) -> bool:
     return False
 
 
-def _schema_error(schema: object, *, root: bool) -> str | None:
-    if not isinstance(schema, dict):
-        return 'A schema must be an object.'
-    schema_type = schema.get('type')
-    if root:
-        if schema_type != 'object':
-            return 'A tool schema must be an object schema.'
-    elif schema_type not in _TYPES:
-        return f'Schema type {schema_type!r} is not accepted.'
-    if 'additionalProperties' in schema and type(schema['additionalProperties']) is not bool:
-        return 'additionalProperties must be a boolean.'
-    required = schema.get('required')
-    if required is not None and (
-            not isinstance(required, list) or any(not isinstance(item, str) or not item for item in required)):
-        return 'required must be a list of strings.'
-    enum = schema.get('enum')
-    if enum is not None:
-        if not isinstance(enum, list) or not enum:
-            return 'enum must be a non-empty list.'
-        if isinstance(schema_type, str) and any(not _matches_type(schema_type, item) for item in enum):
-            return 'enum values must match the schema type.'
-    properties = schema.get('properties')
-    if properties is not None:
-        if not isinstance(properties, dict):
-            return 'properties must be an object.'
-        for name, child in properties.items():
-            if not isinstance(name, str) or not name:
-                return 'property names must be strings.'
-            problem = _schema_error(child, root=False)
-            if problem:
-                return problem
-    if schema_type == 'array' and 'items' in schema:
-        return _schema_error(schema['items'], root=False)
-    return None
-
-
-def _prepare_definition(definition: ToolDefinition) -> tuple[ToolDefinition, str] | str:
-    """Copy a definition, or return why its schema cannot be registered."""
-    parameters = _json_copy(definition.parameters)
-    output = None if definition.output is None else _json_copy(definition.output)
-    if parameters is None or (definition.output is not None and output is None):
-        return 'Schema values must be JSON.'
-    for schema in (parameters, output):
-        if schema is None:
-            continue
-        problem = _forbidden(schema) or _schema_error(schema, root=True)
-        if problem:
-            return problem
-    stored = ToolDefinition(definition.name, definition.description, parameters, output, definition.hints)
-    signature = json.dumps({
-        'description': stored.description,
-        'parameters': stored.parameters,
-        'output': stored.output,
-        'hints': [stored.hints.read_only, stored.hints.destructive, stored.hints.idempotent, stored.hints.open_world],
-    }, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
-    return stored, signature
-
-
 def _enum_equal(value: object, item: object) -> bool:
     if isinstance(value, bool) or isinstance(item, bool):
         return isinstance(value, bool) and isinstance(item, bool) and value == item
@@ -283,34 +271,90 @@ def _enum_equal(value: object, item: object) -> bool:
     return value == item
 
 
-def _argument_errors(schema: Mapping[str, Any], value: object, path: str) -> list[str]:
-    if not isinstance(schema, dict):
-        return [f'{path or "arguments"} does not match the registered schema.']
-    expected = schema.get('type')
-    if isinstance(expected, str) and not _matches_type(expected, value):
-        return [f'{path or "arguments"} must be {_TYPE_LABEL.get(expected, expected)}.']
-    messages: list[str] = []
-    enum = schema.get('enum')
-    if isinstance(enum, list) and not any(_enum_equal(value, item) for item in enum):
-        shown = ', '.join(json.dumps(item, ensure_ascii=False) for item in enum)
-        messages.append(f'{path or "value"} must be one of: {shown}.')
-    if expected == 'object' and isinstance(value, dict):
-        properties = schema.get('properties') if isinstance(schema.get('properties'), dict) else {}
-        if schema.get('additionalProperties', True) is False:
-            unexpected = [f'{path}.{key}' if path else str(key) for key in value if key not in properties]
-            if unexpected:
-                messages.append('Unexpected arguments: ' + ', '.join(unexpected) + '.')
-        required = schema.get('required') if isinstance(schema.get('required'), list) else []
-        missing = [f'{path}.{name}' if path else name for name in required if name not in value]
-        if missing:
-            messages.append('Missing required arguments: ' + ', '.join(missing) + '.')
-        for key, child in properties.items():
-            if key in value:
-                messages.extend(_argument_errors(child, value[key], f'{path}.{key}' if path else key))
-    if expected == 'array' and isinstance(value, list) and isinstance(schema.get('items'), dict):
-        for index, item in enumerate(value):
-            messages.extend(_argument_errors(schema['items'], item, f'{path}[{index}]'))
-    return messages
+class BasicSchemaValidator:
+    """A small JSON Schema subset, enforced completely.
+
+    Accepted keywords are ``type`` (one of string, number, integer, boolean,
+    array, object), ``properties``, ``required``, ``enum``, boolean
+    ``additionalProperties`` and ``items``, plus the annotations
+    ``description``, ``title``, ``default``, ``examples``, ``$comment`` and
+    ``deprecated``. Any other keyword is refused rather than ignored. The root
+    must be an object schema.
+    """
+
+    def check_schema(self, schema: Mapping[str, Any]) -> str | None:
+        return self._check(schema, root=True)
+
+    def errors(self, schema: Mapping[str, Any], value: object) -> list[str]:
+        return self._errors(schema, value, '')
+
+    def _check(self, schema: object, *, root: bool) -> str | None:
+        if not isinstance(schema, dict):
+            return 'A schema must be an object.'
+        for key in schema:
+            if key not in _KEYWORDS and key not in _ANNOTATIONS:
+                return f'Schema keyword {key} is not accepted.'
+        schema_type = schema.get('type')
+        if root:
+            if schema_type != 'object':
+                return 'A tool schema must be an object schema.'
+        elif schema_type not in _TYPES:
+            return f'Schema type {schema_type!r} is not accepted.'
+        if 'additionalProperties' in schema and type(schema['additionalProperties']) is not bool:
+            return 'additionalProperties must be a boolean.'
+        if schema_type != 'object' and any(key in schema for key in ('properties', 'required', 'additionalProperties')):
+            return 'properties, required and additionalProperties apply only to object schemas.'
+        if 'items' in schema and schema_type != 'array':
+            return 'items applies only to array schemas.'
+        required = schema.get('required')
+        if required is not None and (
+                not isinstance(required, list) or any(not isinstance(item, str) or not item for item in required)):
+            return 'required must be a list of strings.'
+        enum = schema.get('enum')
+        if enum is not None:
+            if not isinstance(enum, list) or not enum:
+                return 'enum must be a non-empty list.'
+            if any(not _matches_type(schema_type, item) for item in enum):
+                return 'enum values must match the schema type.'
+        properties = schema.get('properties')
+        if properties is not None:
+            if not isinstance(properties, dict):
+                return 'properties must be an object.'
+            for name, child in properties.items():
+                if not isinstance(name, str) or not name:
+                    return 'property names must be strings.'
+                problem = self._check(child, root=False)
+                if problem:
+                    return problem
+        if 'items' in schema:
+            return self._check(schema['items'], root=False)
+        return None
+
+    def _errors(self, schema: Mapping[str, Any], value: object, path: str) -> list[str]:
+        expected = schema.get('type')
+        if isinstance(expected, str) and not _matches_type(expected, value):
+            return [f'{path or "arguments"} must be {_TYPE_LABEL.get(expected, expected)}.']
+        messages: list[str] = []
+        enum = schema.get('enum')
+        if isinstance(enum, list) and not any(_enum_equal(value, item) for item in enum):
+            shown = ', '.join(json.dumps(item, ensure_ascii=False) for item in enum)
+            messages.append(f'{path or "value"} must be one of: {shown}.')
+        if expected == 'object' and isinstance(value, dict):
+            properties = schema.get('properties') or {}
+            if schema.get('additionalProperties', True) is False:
+                unexpected = [f'{path}.{key}' if path else str(key) for key in value if key not in properties]
+                if unexpected:
+                    messages.append('Unexpected arguments: ' + ', '.join(unexpected) + '.')
+            missing = [f'{path}.{name}' if path else name for name in schema.get('required') or () if name not in value]
+            if missing:
+                messages.append('Missing required arguments: ' + ', '.join(missing) + '.')
+            for key, child in properties.items():
+                if key in value:
+                    messages.extend(self._errors(child, value[key], f'{path}.{key}' if path else key))
+        if expected == 'array' and isinstance(value, list) and isinstance(schema.get('items'), dict):
+            for index, item in enumerate(value):
+                messages.extend(self._errors(schema['items'], item, f'{path}[{index}]'))
+        return messages
 
 
 def _text(value: object) -> str:
@@ -328,192 +372,192 @@ def _text(value: object) -> str:
 class _LiveTool:
     tool: RegisteredTool
     provider: ToolProvider
+    parameters: dict[str, Any]
     signature: str
 
 
-class ToolEngine:
-    """Register tools and execute one named tool at a time."""
+_Key = tuple[str, str]
 
-    def __init__(self, *, timeout: float = 30, max_result: int = MAX_RESULT):
+
+class ToolEngine:
+    """Register tools per provider and execute one named tool at a time.
+
+    Tools are keyed by provider id and name, so two providers may offer the
+    same name; ``invoke`` then needs ``provider=`` to choose.
+    """
+
+    def __init__(self, *, timeout: float = 30, max_result: int = MAX_RESULT,
+                 validator: SchemaValidator | None = None):
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
             raise ValueError('timeout must be a positive number of seconds.')
         if isinstance(max_result, bool) or not isinstance(max_result, int) or max_result < 1:
             raise ValueError('max_result must be a positive integer.')
         self.timeout = float(timeout)
         self.max_result = max_result
+        self.validator: SchemaValidator = validator or BasicSchemaValidator()
         self.gate: ToolGate | None = None
-        self._providers: list[ToolProvider] = []
-        self._by_name: dict[str, _LiveTool] = {}
-        self._order: list[str] = []
-        self._refusal_items: list[tuple[ToolProvider, ToolRefusal]] = []
-        self._active: set[Identity] = set()
+        self._providers: dict[str, ToolProvider] = {}
+        self._tools: dict[_Key, _LiveTool] = {}
+        self._refusals: dict[str, tuple[ToolRefusal, ...]] = {}
 
     def add_provider(self, provider: ToolProvider) -> tuple[ToolRefusal, ...]:
-        """Register a provider and read its tools. Adding the same provider refreshes it."""
-        if provider not in self._providers:
-            self._providers.append(provider)
+        """Register a provider and read its tools. Adding the same provider refreshes it.
+
+        A different provider with the same id raises ``ToolError('conflict')``.
+        """
+        provider_id = getattr(provider, 'id', None)
+        if not isinstance(provider_id, str) or not provider_id:
+            raise ToolError('invalid_provider', 'A tool provider needs a non-empty string id.')
+        existing = self._providers.get(provider_id)
+        if existing is not None and existing is not provider:
+            raise ToolError('conflict', f'Another tool provider already uses the id {provider_id}.')
+        self._providers[provider_id] = provider
         return self.refresh(provider)
 
     def refresh(self, provider: ToolProvider) -> tuple[ToolRefusal, ...]:
         """Re-read one provider.
 
-        New names are issued. Removed names are retired. A changed definition
-        retires the old tool identity and issues a new one. The same definition
-        keeps its identity. A name owned by another provider is refused.
+        New names are added and removed names are dropped. A changed definition
+        gets a new identity; the same definition keeps its identity.
         """
-        if provider not in self._providers:
-            raise ToolError('unknown_provider', 'Add the provider before refreshing it.')
-        provider_id = provider.id if isinstance(getattr(provider, 'id', None), str) else repr(provider)
+        provider_id = self._provider_id(provider)
         try:
             listed = tuple(provider.tools())
         except Exception as error:
             log.exception('Tool provider %s could not list tools', provider_id)
             raise ToolError('failed', f'Tool provider {provider_id} could not list tools: {error}') from error
         refusals: list[ToolRefusal] = []
-        accepted: list[tuple[ToolDefinition, str]] = []
-        accepted_names: set[str] = set()
+        accepted: dict[str, tuple[ToolDefinition, dict[str, Any], str | None, str]] = {}
         for item in listed:
-            prepared, refusal = self._classify(provider_id, item)
-            if refusal is not None:
-                refusals.append(refusal)
+            prepared = self._prepare(provider_id, item)
+            if isinstance(prepared, ToolRefusal):
+                refusals.append(prepared)
                 continue
-            assert prepared is not None
-            definition, signature = prepared
-            if definition.name in accepted_names:
-                accepted = [entry for entry in accepted if entry[0].name != definition.name]
-                accepted_names.discard(definition.name)
-            existing = self._by_name.get(definition.name)
-            if existing is not None and existing.provider is not provider:
-                refusals.append(ToolRefusal(
-                    provider_id, definition.name, 'conflict',
-                    f'Tool {definition.name} is already registered by {existing.tool.provider_id}.',
-                ))
-                continue
-            accepted_names.add(definition.name)
-            accepted.append((definition, signature))
+            accepted.pop(prepared[0].name, None)
+            accepted[prepared[0].name] = prepared
         for refusal in refusals:
             log.error('Refused tool %r from %s (%s): %s', refusal.name, refusal.provider_id, refusal.code, refusal.message)
-        for name, live in tuple(self._by_name.items()):
-            if live.provider is provider and name not in accepted_names:
-                self._retire_tool(live)
-        for definition, signature in accepted:
-            live = self._by_name.get(definition.name)
-            if live is not None and live.provider is provider and live.signature == signature:
-                continue
-            index = None
-            if live is not None and live.provider is provider:
-                index = self._order.index(definition.name)
-                self._retire_tool(live)
-            self._issue_tool(provider, definition, signature, index)
-        self._refusal_items = [item for item in self._refusal_items if item[0] is not provider]
-        self._refusal_items.extend((provider, refusal) for refusal in refusals)
+        updated: dict[_Key, _LiveTool] = {}
+        for name, (definition, parameters, output, signature) in accepted.items():
+            key = (provider_id, name)
+            live = self._tools.get(key)
+            if live is None or live.signature != signature:
+                tool = RegisteredTool(Identity.new(), provider_id, name, definition.description,
+                                      _canonical(parameters), output, definition.hints)
+                live = _LiveTool(tool, provider, parameters, signature)
+            updated[key] = live
+        # Existing tools keep their position; new ones are appended in listing order.
+        tools = {key: updated.pop(key) if key[0] == provider_id else live
+                 for key, live in self._tools.items() if key[0] != provider_id or key in updated}
+        tools.update(updated)
+        self._tools = tools
+        self._refusals[provider_id] = tuple(refusals)
         return tuple(refusals)
 
     def remove_provider(self, provider: ToolProvider) -> None:
         """Drop a provider and the tools it registered."""
-        if provider in self._providers:
-            self._providers.remove(provider)
-        for live in tuple(self._by_name.values()):
-            if live.provider is provider:
-                self._retire_tool(live)
-        self._refusal_items = [item for item in self._refusal_items if item[0] is not provider]
+        provider_id = getattr(provider, 'id', None)
+        if self._providers.get(provider_id) is not provider:
+            return
+        del self._providers[provider_id]
+        self._refusals.pop(provider_id, None)
+        self._tools = {key: live for key, live in self._tools.items() if key[0] != provider_id}
 
     @property
     def providers(self) -> tuple[ToolProvider, ...]:
-        return tuple(self._providers)
+        return tuple(self._providers.values())
 
     @property
     def refusals(self) -> tuple[ToolRefusal, ...]:
         """Definitions refused by the latest refresh of each provider."""
-        return tuple(refusal for _, refusal in self._refusal_items)
+        return tuple(refusal for refusals in self._refusals.values() for refusal in refusals)
 
     def specs(self) -> tuple[RegisteredTool, ...]:
-        """Registered tools in registration order. This does not ask providers again."""
-        return tuple(self._by_name[name].tool for name in self._order)
+        """Registered tools by provider, then listing order. This does not ask providers again."""
+        return tuple(live.tool for live in self._tools.values())
 
-    async def invoke(self, name: str, arguments: Mapping[str, Any]) -> ToolResult:
-        """Run one named tool. Ordinary failures are results and are not raised."""
-        live = self._by_name.get(name) if isinstance(name, str) else None
-        if live is None:
+    async def invoke(self, name: str, arguments: Mapping[str, Any], *, provider: str | None = None) -> ToolResult:
+        """Run one named tool. Ordinary failures are results and are not raised.
+
+        Arguments are copied once on entry; the gate and the provider each get
+        their own copy of the checked value. If the registration changes while
+        the gate decides, the call is not run and the result code is ``changed``.
+        """
+        matches = [live for (owner, tool_name), live in self._tools.items()
+                   if tool_name == name and (provider is None or owner == provider)]
+        if not matches:
             return ToolResult(f'Unknown tool: {name}.', code='unknown_tool')
-        if isinstance(arguments, Mapping):
-            checked = dict(arguments)
-            errors = _argument_errors(live.tool.definition.parameters, checked, '')
-            problem = ' '.join(errors) if errors else None
-        else:
-            checked = {}
-            problem = 'Arguments must be an object.'
-        call = self._mint_call(live)
-        try:
-            if problem is not None:
-                return self._result(problem, 'invalid_arguments', call)
-            gate = self.gate
-            if gate is not None:
-                if not callable(gate):
-                    return self._result(f'The tool {name} failed: the gate is not callable.', 'failed', call)
-                try:
-                    decision = gate(live.tool, checked, call)
-                    if inspect.isawaitable(decision):
-                        decision = await decision
-                except Exception as error:  # noqa: BLE001 - the attempt still finishes as a result
-                    log.exception('Tool gate failed for %s', name)
-                    return self._result(f'The tool {name} failed: {error}', 'failed', call)
-                if decision is not True:
-                    return self._result(f'The tool {name} was denied.', 'denied', call)
+        if len(matches) > 1:
+            owners = ', '.join(live.tool.provider_id for live in matches)
+            return ToolResult(f'The tool {name} is offered by {owners}; choose a provider.', code='ambiguous_tool')
+        live = matches[0]
+        key = (live.tool.provider_id, live.tool.name)
+        call = Identity.new()
+        tool = live.tool.identity
+        snapshot = _json_copy(arguments) if isinstance(arguments, Mapping) else _INVALID
+        if not isinstance(snapshot, dict):
+            return self._result('Arguments must be a JSON object.', 'invalid_arguments', call, tool)
+        errors = self.validator.errors(live.parameters, snapshot)
+        if errors:
+            return self._result(' '.join(errors), 'invalid_arguments', call, tool)
+        gate = self.gate
+        if gate is not None:
             try:
-                async with asyncio.timeout(self.timeout):
-                    value = await live.provider.invoke(name, checked)
-            except TimeoutError:
-                return self._result(f'The tool {name} did not finish in time.', 'timed_out', call)
-            except Exception as error:  # noqa: BLE001 - reported to the caller, not raised
-                log.exception('Tool %s failed', name)
-                return self._result(f'The tool {name} failed: {error}', 'failed', call)
-            content = _text(value)
-            code: ResultCode = 'failed' if isinstance(value, ToolResult) and value.is_error else 'ok'
-            return self._result(content, code, call)
-        finally:
-            self._active.discard(call)
+                decision = gate(live.tool, _json_copy(snapshot), call)
+                if inspect.isawaitable(decision):
+                    decision = await decision
+            except Exception as error:  # noqa: BLE001 - the attempt still finishes as a result
+                log.exception('Tool gate failed for %s', name)
+                return self._result(f'The tool {name} failed: {error}', 'failed', call, tool)
+            if decision is not True:
+                return self._result(f'The tool {name} was denied.', 'denied', call, tool)
+            if self._tools.get(key) is not live:
+                return self._result(f'The tool {name} changed before it ran.', 'changed', call, tool)
+        try:
+            async with asyncio.timeout(self.timeout):
+                value = await live.provider.invoke(name, _json_copy(snapshot))
+        except TimeoutError:
+            return self._result(f'The tool {name} did not finish in time.', 'timed_out', call, tool)
+        except Exception as error:  # noqa: BLE001 - reported to the caller, not raised
+            log.exception('Tool %s failed', name)
+            return self._result(f'The tool {name} failed: {error}', 'failed', call, tool)
+        code: ResultCode = 'failed' if isinstance(value, ToolResult) and value.is_error else 'ok'
+        return self._result(_text(value), code, call, tool)
 
-    def _classify(self, provider_id: str, item: object) -> tuple[tuple[ToolDefinition, str] | None, ToolRefusal | None]:
+    def _provider_id(self, provider: ToolProvider) -> str:
+        provider_id = getattr(provider, 'id', None)
+        if not isinstance(provider_id, str) or self._providers.get(provider_id) is not provider:
+            raise ToolError('unknown_provider', 'Add the provider before refreshing it.')
+        return provider_id
+
+    def _prepare(self, provider_id: str, item: object
+                 ) -> tuple[ToolDefinition, dict[str, Any], str | None, str] | ToolRefusal:
         if not isinstance(item, ToolDefinition):
-            name = item if isinstance(item, str) else ''
-            return None, ToolRefusal(provider_id, name if isinstance(name, str) else '', 'invalid_name',
-                                     'A tool definition must be a ToolDefinition.')
+            return ToolRefusal(provider_id, '', 'invalid_name', 'A tool definition must be a ToolDefinition.')
         if not isinstance(item.name, str) or not _NAME.match(item.name):
             shown = item.name if isinstance(item.name, str) else ''
-            return None, ToolRefusal(provider_id, shown, 'invalid_name', f'Invalid tool name: {item.name!r}.')
-        prepared = _prepare_definition(item)
-        if isinstance(prepared, str):
-            return None, ToolRefusal(provider_id, item.name, 'invalid_schema', prepared)
-        return prepared, None
+            return ToolRefusal(provider_id, shown, 'invalid_name', f'Invalid tool name: {item.name!r}.')
+        parameters = _json_copy(item.parameters)
+        output = None if item.output is None else _json_copy(item.output)
+        if parameters is _INVALID or output is _INVALID:
+            return ToolRefusal(provider_id, item.name, 'invalid_schema', 'Schema values must be JSON.')
+        for schema in (parameters, output):
+            if schema is None:
+                continue
+            try:
+                problem = self.validator.check_schema(schema)
+            except Exception as error:  # noqa: BLE001 - a validator failure refuses the tool
+                problem = f'The schema validator failed: {error}'
+            if problem:
+                return ToolRefusal(provider_id, item.name, 'invalid_schema', problem)
+        hints = item.hints
+        signature = _canonical({
+            'description': item.description, 'parameters': parameters, 'output': output,
+            'hints': [hints.read_only, hints.destructive, hints.idempotent, hints.open_world],
+        })
+        return item, parameters, None if output is None else _canonical(output), signature
 
-    def _issue_tool(self, provider: ToolProvider, definition: ToolDefinition, signature: str,
-                    index: int | None = None) -> None:
-        provider_id = provider.id if isinstance(getattr(provider, 'id', None), str) else repr(provider)
-        self._store(_LiveTool(RegisteredTool(Identity.new(), definition, provider_id), provider, signature), index)
-
-    def _store(self, live: _LiveTool, index: int | None = None) -> None:
-        name = live.tool.definition.name
-        self._by_name[name] = live
-        if name in self._order:
-            return
-        if index is None:
-            self._order.append(name)
-        else:
-            self._order.insert(index, name)
-
-    def _retire_tool(self, live: _LiveTool) -> None:
-        name = live.tool.definition.name
-        self._by_name.pop(name, None)
-        if name in self._order:
-            self._order.remove(name)
-
-    def _mint_call(self, live: _LiveTool) -> Identity:
-        call = Identity.new()
-        self._active.add(call)
-        return call
-
-    def _result(self, content: str, code: ResultCode, call: Identity) -> ToolResult:
+    def _result(self, content: str, code: ResultCode, call: Identity, tool: Identity) -> ToolResult:
         if len(content) > self.max_result:
             content = content[:self.max_result] + '\n[Result truncated.]'
-        return ToolResult(content, code=code, identity=call)
+        return ToolResult(content, code=code, identity=call, tool=tool)

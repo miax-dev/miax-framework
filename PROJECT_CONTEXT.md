@@ -48,8 +48,9 @@ are not instructions to implement them.
 - MIAX does not ship an assistant runtime, chat server, assistant database, or
   automatic tool loop. Hosts compose inference, tool execution, and their own
   interaction policies. Recovery and spending controls are explicit opt-ins.
-- `miax.tools` gives each tool and each attempt its own `Identity`. The name is
-  the invocation key. The host calls `invoke`
+- `miax.tools` gives each tool and each attempt its own `Identity`. Tools are
+  keyed by provider and name, and the engine does not depend on `miax.neural`;
+  schema validation is replaceable. The host calls `invoke`
   and may set a gate. The engine checks arguments before the function runs,
   returns ordinary failures as results, and does not open a dialog or treat
   hints as permission. There is no MCP client.
