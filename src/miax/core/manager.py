@@ -3,15 +3,25 @@
 Core constructs one manager with the contract registry. The host adds, starts,
 and stops modules here. The manager uses the registry and does not replace it. It is not a module. Package loading, hot
 add/remove, and module hand-over are future manager work and are not implemented.
+
+When an Event Engine is provided under ``miax.event/1``, the manager publishes
+each module state change as ``miax.core.module.state/1``. Without one, nothing
+is published. A failed publication is logged and never affects the lifecycle.
 """
 
 from dataclasses import dataclass
 import logging
 
+from miax.identity import Identity
+
 from .module import ModuleContext
-from .registry import ContractRegistry, CoreError, validate_contract
+from .registry import ContractRegistry, CoreError, Registration, validate_contract
 
 log = logging.getLogger(__name__)
+
+EVENT_ENGINE = 'miax.event/1'
+MODULE_STATE = 'miax.core.module.state/1'
+MANAGER = 'miax.core.modules'
 
 
 @dataclass
@@ -28,7 +38,9 @@ class ModuleManager:
         self._registry = registry
         self._entries: dict[str, _Entry] = {}
         self._started: list[str] = []
+        self._events: list[object] = []
         self.state = 'stopped'
+        registry.subscribe(EVENT_ENGINE, self._event_engine_added, self._event_engine_removed, owner=MANAGER)
 
     def add(self, module) -> None:
         identifier = getattr(module, 'id', '')
@@ -82,7 +94,7 @@ class ModuleManager:
         for identifier in order:
             entry = self._entries[identifier]
             module = entry.module
-            entry.state = 'starting'
+            self._set(identifier, 'starting')
             try:
                 for contract in module.requires:
                     if not self._registry.registrations(contract):
@@ -93,7 +105,7 @@ class ModuleManager:
                 if missing:
                     raise CoreError('contract_not_provided', f'{identifier} did not provide {", ".join(missing)}.')
             except BaseException as error:
-                entry.state, entry.error = 'failed', str(error) or type(error).__name__
+                self._set(identifier, 'failed', str(error) or type(error).__name__)
                 # A module cleans up its own failed start; stop only those that started.
                 self._release(identifier)
                 try:
@@ -101,7 +113,7 @@ class ModuleManager:
                 except Exception:  # noqa: BLE001 - the start failure is the primary error
                     log.exception('Cleanup after failed start also failed')
                 raise
-            entry.state = 'active'
+            self._set(identifier, 'active')
             self._started.append(identifier)
         self.state = 'ready'
 
@@ -114,18 +126,41 @@ class ModuleManager:
         while self._started:
             identifier = self._started.pop()
             entry = self._entries[identifier]
-            entry.state = 'stopping'
+            self._set(identifier, 'stopping')
             try:
                 self._release(identifier)
                 await entry.module.stop()
-                entry.state = 'stopped'
+                self._set(identifier, 'stopped')
             except Exception as error:  # noqa: BLE001 - re-raised after the remaining modules stop
-                entry.state, entry.error = 'failed', str(error) or type(error).__name__
+                self._set(identifier, 'failed', str(error) or type(error).__name__)
                 log.exception('Module %s failed to stop', identifier)
                 failure = failure or error
         self.state = 'stopped'
         if failure is not None:
             raise failure
+
+    def _set(self, identifier: str, state: str, error: str | None = None) -> None:
+        entry = self._entries[identifier]
+        entry.state = state
+        if error is not None:
+            entry.error = error
+        if not self._events:
+            return
+        from miax.event.engine import Event
+        event = Event(MODULE_STATE, {'module': identifier, 'state': state, 'error': error}, Identity(MANAGER))
+        for engine in tuple(self._events):
+            try:
+                engine.publish(event)
+            except Exception:  # noqa: BLE001 - events report the lifecycle; they never change it
+                log.exception('Could not publish the state of module %s', identifier)
+
+    def _event_engine_added(self, registration: Registration) -> None:
+        registration.implementation.register_type(MODULE_STATE, registrar=Identity(MANAGER))
+        self._events.append(registration.implementation)
+
+    def _event_engine_removed(self, registration: Registration) -> None:
+        if registration.implementation in self._events:
+            self._events.remove(registration.implementation)
 
     def _release(self, identifier: str):
         registrations, subscriptions = self._registry.owned(identifier)

@@ -92,6 +92,35 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen, [Identity('miax.neural')])
         await core.modules.stop()
 
+    async def test_module_states_are_published_when_an_event_engine_exists(self):
+        from miax.event import EventEngine
+        from miax.event.module import EventEngineModule
+        engine = EventEngine()
+        engine.register_type('miax.core.module.state/1', registrar=Identity('miax.core.modules'))
+        seen = engine.subscribe('miax.core.module.state/1', subscriber=Identity('test'))
+
+        async def broken(context):
+            raise RuntimeError('boom')
+
+        core = Core()
+        core.modules.add(EventEngineModule(engine))
+        core.modules.add(FunctionModule('worker'))
+        core.modules.add(FunctionModule('broken', start=broken))
+        with self.assertRaises(RuntimeError):
+            await core.modules.start()
+        events = []
+        while (event := seen.pull()) is not None:
+            events.append(event)
+        self.assertEqual({event.origin for event in events}, {Identity('miax.core.modules')})
+        self.assertEqual([(e.payload['module'], e.payload['state'], e.payload['error']) for e in events], [
+            ('miax.event', 'active', None),
+            ('worker', 'starting', None), ('worker', 'active', None),
+            ('broken', 'starting', None), ('broken', 'failed', 'boom'),
+            ('worker', 'stopping', None), ('worker', 'stopped', None),
+            ('miax.event', 'stopping', None),
+        ])
+        self.assertEqual(core.modules.status()['modules']['miax.event']['state'], 'stopped')
+
     def test_module_manager_holds_the_entries(self):
         core = Core()
         module = FunctionModule('kept')

@@ -12,19 +12,28 @@ direction: down
   "+__init__()": " "
 }
 "miax.core.manager": "miax.core.manager" {class: boundary; link: "../../../src/miax/core/manager.py"}
+"miax.core.manager"."(module)": {
+  shape: class
+  class: module-members
+  label: "manager (module level)"
+  "+EVENT_ENGINE": "constant"
+  "+MODULE_STATE": "constant"
+  "+MANAGER": "constant"
+}
 "miax.core.manager"."_Entry": {
   shape: class
-  link: "../../../src/miax/core/manager.py#L18"
+  link: "../../../src/miax/core/manager.py#L28"
   "+module": "object"
   "+state": "str"
   "+error": "str | None"
 }
 "miax.core.manager"."ModuleManager": {
   shape: class
-  link: "../../../src/miax/core/manager.py#L24"
+  link: "../../../src/miax/core/manager.py#L34"
   "-_registry": " "
   "-_entries": "dict[str, _Entry]"
   "-_started": "list[str]"
+  "-_events": "list[object]"
   "+state": " "
   "+__init__(registry)": " "
   "+add(module)": "None"
@@ -32,6 +41,9 @@ direction: down
   "+order()": "list[str]"
   "+async start()": "None"
   "+async stop()": "None"
+  "-_set(identifier, state, error)": "None"
+  "-_event_engine_added(registration)": "None"
+  "-_event_engine_removed(registration)": "None"
   "-_release(identifier)": " "
   "+status()": "dict"
 }

@@ -51,4 +51,6 @@ publisher -> event.engine: "publish(event)" {class: calls}
 owner -> event.subscription: "pull() or receive()" {class: calls}
 event.queue -> owner: "next event, or lagged" {class: calls}
 event.module -> contract: "provide" {class: contract-use}
+manager: "Module manager\n(miax.core.modules)" {class: external; tooltip: "Registers miax.core.module.state/1 and publishes each module state change: module, state, error. See L3-core."; link: ./L3-core.svg}
+manager -> event.engine: "publish(miax.core.module.state/1)" {class: calls}
 daemon -> event.engine: "would run subscribers" {class: planned-edge}

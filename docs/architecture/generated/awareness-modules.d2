@@ -82,6 +82,8 @@ direction: right
 "miax.core"."miax.core.kernel" -> "miax.core"."miax.core.registry" {class: knows}
 "miax.core"."miax.core.manager" -> "miax.core"."miax.core.module" {class: knows}
 "miax.core"."miax.core.manager" -> "miax.core"."miax.core.registry" {class: knows}
+"miax.core"."miax.core.manager" -> "miax.event"."miax.event.engine" {class: knows}
+"miax.core"."miax.core.manager" -> "miax.identity" {class: knows}
 "miax.core"."miax.core.module" -> "miax.core"."miax.core.registry" {class: knows}
 "miax.core"."miax.core.module" -> "miax.identity" {class: knows}
 "miax.event" -> "miax.event"."miax.event.engine" {class: knows}
