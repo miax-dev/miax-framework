@@ -1,8 +1,8 @@
 # Supervisor service
 
 `miax-supervisor` (crate at `supervisor/service`) is the optional MIAX
-supervisor binary. It runs one application-configured runtime process, recovers
-it after crashes, keeps bounded logs and incident bundles, and serves the
+supervisor binary. It runs one application-configured runtime process and
+optional auxiliary services (such as a database), recovers them after crashes, keeps bounded logs and incident bundles, and serves the
 [control protocol](supervisor-protocol.md) over a Unix-domain socket. It is
 application-neutral: the application (for example Roscoe setup) writes the
 configuration and installs the service.
@@ -12,8 +12,8 @@ miax-supervisor --config /path/to/supervisor.toml
 miax-supervisor --version
 ```
 
-SIGTERM or SIGINT stops the control server, stops the runtime gracefully, and
-records a clean shutdown.
+SIGTERM or SIGINT stops the control server, stops the runtime and then the
+services gracefully, and records a clean shutdown.
 
 ## Library composition
 
@@ -84,6 +84,20 @@ channel = "stable"             # default "stable"
 trusted_keys = [{ key_id = "release-2026", public_key = "<base64 Ed25519>" }]
 runtime_package = "example-runtime"   # optional; package the runtime command runs
 check_interval_hours = 24      # optional; background update check, off by default
+
+[[services]]                   # optional, repeatable; started in order before the runtime
+name = "postgres"              # letters, digits, '-' or '_'; logs go to service-<name>.log
+command = ["/path/to/postgres", "-D", "/path/to/data"]
+prepare = ["/path/to/prepare"] # optional; idempotent command run before every start
+working_directory = "/path"    # optional
+environment = { NAME = "value" }
+stop_signal = "int"            # term (default), int or quit; sent to the main process
+stop_timeout_secs = 20         # then SIGKILL to the process group
+
+[services.readiness]           # optional; without it the service is ready once spawned
+tcp = "127.0.0.1:5432"         # accepting TCP connections = ready
+timeout_secs = 60
+interval_ms = 250
 ```
 
 Unknown sections (for example `[launcher]`) are ignored. The `[packages]`
@@ -104,6 +118,17 @@ The runtime runs in its own process group with stdin closed; stdout and stderr
 are captured into `runtime.log`. A stop sends SIGTERM to the group and SIGKILL
 after `stop_timeout_secs`. Lifecycle states, commands and recovery are described
 in the [control protocol](supervisor-protocol.md#runtime-and-supervisor-lifecycle).
+
+## Services
+
+Each service runs in its own process group with stdin closed and output
+captured into `service-<name>.log`. At startup the supervisor runs `prepare`,
+starts the service and waits for readiness; a service that is not ready in
+time is logged and the runtime starts anyway, so the runtime must tolerate a
+temporarily unavailable service. A service that exits is restarted with the
+`[recovery]` backoff; after `max_attempts` consecutive failures it is left
+stopped and the failure is logged. Services are stopped in reverse order after
+the runtime. Services are not exposed through the control protocol.
 
 ## Logs and incidents
 

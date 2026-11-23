@@ -22,6 +22,55 @@ pub struct Config {
     /// `packages_not_configured` without it.
     #[serde(default)]
     pub packages: Option<PackagesConfig>,
+    /// Auxiliary services started before the runtime and stopped after it.
+    #[serde(default)]
+    pub services: Vec<ServiceConfig>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ServiceConfig {
+    pub name: String,
+    pub command: Vec<String>,
+    /// Idempotent command run before every start, for example to initialize
+    /// a data directory.
+    pub prepare: Option<Vec<String>>,
+    pub working_directory: Option<PathBuf>,
+    #[serde(default)]
+    pub environment: BTreeMap<String, String>,
+    pub readiness: Option<ServiceReadiness>,
+    #[serde(default)]
+    pub stop_signal: StopSignal,
+    #[serde(default = "default_stop_timeout_secs")]
+    pub stop_timeout_secs: u64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ServiceReadiness {
+    /// `host:port` that accepts TCP connections once the service is ready.
+    pub tcp: String,
+    #[serde(default = "default_readiness_timeout_secs")]
+    pub timeout_secs: u64,
+    #[serde(default = "default_readiness_interval_ms")]
+    pub interval_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StopSignal {
+    #[default]
+    Term,
+    Int,
+    Quit,
+}
+
+impl StopSignal {
+    pub fn number(self) -> libc::c_int {
+        match self {
+            Self::Term => libc::SIGTERM,
+            Self::Int => libc::SIGINT,
+            Self::Quit => libc::SIGQUIT,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,7 +106,7 @@ pub struct ReadinessConfig {
     pub interval_ms: u64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
 pub struct RecoveryConfig {
     pub initial_delay_ms: u64,
@@ -148,6 +197,37 @@ impl Config {
                 return Err(ConfigError(
                     "runtime.readiness.interval_ms must be positive".to_owned(),
                 ));
+            }
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for service in &self.services {
+            let valid_name = !service.name.is_empty()
+                && service
+                    .name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+            if !valid_name || !names.insert(service.name.as_str()) {
+                return Err(ConfigError(format!(
+                    "services: names must be unique and use letters, digits, '-' or '_' ({:?})",
+                    service.name
+                )));
+            }
+            let empty = |argv: &[String]| argv.first().is_none_or(String::is_empty);
+            if empty(&service.command) || service.prepare.as_deref().is_some_and(empty) {
+                return Err(ConfigError(format!(
+                    "services.{}: command and prepare must name an executable",
+                    service.name
+                )));
+            }
+            if service
+                .readiness
+                .as_ref()
+                .is_some_and(|r| r.interval_ms == 0)
+            {
+                return Err(ConfigError(format!(
+                    "services.{}.readiness.interval_ms must be positive",
+                    service.name
+                )));
             }
         }
         if self.recovery.max_attempts == 0 {

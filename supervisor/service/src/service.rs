@@ -8,6 +8,7 @@ use crate::incident::{self, IncidentContext};
 use crate::logging::{Logger, RUNTIME_LOG, RotatingFile, SUPERVISOR_LOG};
 use crate::packages::PackageService;
 use crate::runtime::{ManagedRuntime, RuntimeManager, SUPERVISOR_VERSION};
+use crate::services::ServiceManager;
 use crate::state::{SessionRecord, StateStore};
 use crate::time;
 use miax_supervisor_server::{RuntimeController, UnixControlServer};
@@ -146,12 +147,31 @@ pub fn run_with(config_path: &Path, supervisor: &dyn Supervisor) -> Result<Exit,
         None => None,
     };
 
+    let services = match ServiceManager::start(
+        &config.services,
+        &config.recovery,
+        &config.logs.directory,
+        config.logs.max_bytes,
+        config.logs.max_files,
+        &log,
+    ) {
+        Ok(services) => services,
+        Err(error) => {
+            if let Some(packages) = &packages {
+                packages.shutdown();
+            }
+            log.error(&format!("cannot start services: {error}"));
+            return Err(error);
+        }
+    };
+
     let manager = match supervisor.start_runtime(&config, state.clone(), log.clone(), runtime_log) {
         Ok(runtime) => runtime,
         Err(error) => {
             if let Some(packages) = &packages {
                 packages.shutdown();
             }
+            services.shutdown();
             log.error(&format!("cannot start runtime management: {error}"));
             return Err(error);
         }
@@ -168,6 +188,7 @@ pub fn run_with(config_path: &Path, supervisor: &dyn Supervisor) -> Result<Exit,
         packages.shutdown();
     }
     manager.shutdown();
+    services.shutdown();
     if let Err(error) = state.mark_clean_shutdown() {
         log.error(&format!("cannot record clean shutdown: {error}"));
     }
