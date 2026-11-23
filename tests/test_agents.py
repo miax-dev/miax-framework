@@ -91,12 +91,13 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
         runtime = await self.runtime({'main': [call, call, ['Finished.']]},
                                      profile('main', 'main', limits=AdvisoryLimits(max_steps=2)))
         agent = await runtime.start('main', id='main')
-        runtime.send('main', 'Go.')
+        runtime.send('main', 'Go.', request_id='limited-request')
         for _ in range(200):
             if agent.status == 'paused':
                 break
             await asyncio.sleep(0.01)
         self.assertEqual(self.kinds('main', 'limit'), [{'limit': 'max_steps', 'steps': 2}])
+        self.assertEqual(next(event.request_id for event in self.events if event.kind == 'limit'), 'limited-request')
         self.assertTrue(runtime.resume('main'))
         await agent.idle()
         self.assertEqual(self.kinds('main', 'message')[-1]['text'], 'Finished.')
