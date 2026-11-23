@@ -188,6 +188,19 @@ direction: down
   "+__init__(provider, id, version)": " "
   "+async start(context)": "None"
 }
+"miax.tools.scoped": "miax.tools.scoped" {class: boundary; link: "../../../src/miax/tools/scoped.py"}
+"miax.tools.scoped"."ScopedTools": {
+  shape: class
+  link: "../../../src/miax/tools/scoped.py#L18"
+  "+id": "str"
+  "-_tools": "dict[str, tuple[ToolDefinition, ScopedHandler]]"
+  "+__init__(id)": " "
+  "+tool(name, description, parameters, hints)": " "
+  "+merge(*others)": "'ScopedTools'"
+  "+tools()": "Sequence[ToolDefinition]"
+  "+__contains__(name)": "bool"
+  "+async invoke(name, arguments, scope)": "ToolResult"
+}
 "miax.tools.system": "miax.tools.system" {class: boundary; link: "../../../src/miax/tools/system.py"}
 "miax.tools.system"."(module)": {
   shape: class
@@ -202,6 +215,7 @@ direction: down
 "miax.tools.engine"."ToolProvider" -> external."Protocol" {class: inherits}
 "miax.tools.module"."ToolProviderModule" -> external."Module" {class: inherits}
 "miax.tools.engine"."NativeTools" <-> "miax.tools.engine"."ToolDefinition": "_tools" {class: has}
+"miax.tools.scoped"."ScopedTools" <-> "miax.tools.engine"."ToolDefinition": "_tools" {class: has}
 "miax.tools.engine"."ToolDefinition" <-> "miax.tools.engine"."ToolHints": "hints" {class: has}
 "miax.tools.engine"."ToolEngine" <-> "miax.tools.engine"."ProviderFailure": "_provider_failures" {class: has}
 "miax.tools.engine"."ToolEngine" <-> "miax.tools.engine"."SchemaValidator": "validator" {class: has}

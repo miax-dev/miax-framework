@@ -792,3 +792,90 @@ The host must use the guard for workflows governed by its grants; engine,
 provider, assistant and Roscoe defaults are unchanged. Model research,
 shortlisting and the choice of which permitted model best fits a task remain
 separate work.
+
+## Context and memory
+
+```python
+from miax.context import ContextService, InMemoryStore, NewEntry, WindowBudget, assemble
+from miax.context.postgres import PostgresStore   # pip install 'miax-framework[postgres]'
+
+service = ContextService(InMemoryStore(), device='laptop', embedder=None)
+await service.open()
+context = await service.create_context('task', 'Graphics engine', parent_id=None)
+await service.attach(context.id, 'agent-1')          # one writer at a time
+await service.append(context.id, [NewEntry('user', 'Start the renderer.')], agent_id='agent-1')
+window = await assemble(service, context.id, budget=WindowBudget(tokens=12000), query='renderer')
+```
+
+`attach` raises `ContextError('writer_conflict')` while another agent writes the
+context; `hand_over(context_id, to_agent)` moves the writer and records an
+event entry. `append` checks the writer when `agent_id` is given. History is
+append-only; `summarize(context_id, content, first=, last=)` adds a summary
+entry covering a range instead of rewriting it.
+
+Memories (`remember`, `forget`, `memories`), topics (`create_topic`,
+`find_topic`, `tag`, `open_topic`), entities (`note_entity`, `relate`) and
+`recall(query, kinds=...)` share the service. Recall fuses keyword, semantic
+(with an `Embedder`, e.g. `NeuralEmbedder`) and topic rankings and may rerank
+(`NeuralReranker`). `embed_pending` embeds records stored without vectors.
+`Consolidator(service, completer)` summarizes old entries and proposes
+memories under a `ConsolidationPolicy`. `context_tools(service)` exposes
+`list_topics`, `open_topic`, `recall`, `remember`, `forget` and `create_topic`
+as `ScopedTools` bound to the calling agent's context. `ContextServiceModule`
+runs the service under the module manager and publishes appends.
+
+`PostgresStore(dsn)` creates its schema (including `CREATE EXTENSION vector`)
+on `open`; the database user must be allowed to create the extension.
+
+## Agents
+
+```python
+from miax.agents import AgentProfile, AgentRuntime, ModelChoice, ProfileRegistry, Responder
+
+profiles = ProfileRegistry()
+profiles.add(AgentProfile('main', 'Main', 'You are the assistant.',
+                          ModelChoice('ollama', 'qwen3:8b'), tools=('get_weather', 'list_*')))
+runtime = AgentRuntime(neural_engine, context_service, profiles, tools=tool_engine, events=event_engine)
+await runtime.open()
+agent = await runtime.start('main', id='main', title='Main conversation')
+runtime.subscribe(lambda event: print(event.kind, event.data))   # delta, message, tool, paused, ...
+runtime.send('main', 'What is the weather?')
+```
+
+Each agent owns an inbox and runs turns: it records pending messages,
+assembles its window, calls `TextGeneration`, runs tool calls and repeats until
+the model answers. A reply of exactly `<no-follow-up/>` is silent. Agents see
+engine tools allowed by their profile globs, context tools and runtime tools
+(`start_agent`, `start_external_agent`, `message_agent`, `report`,
+`stop_agent`, `resume_agent`, `replace_agent`, `list_agents`, work item and
+schedule tools); spawning tools are hidden when `can_spawn` is false.
+
+`start(profile, task=, parent_id=)` creates a child with its own context under
+the parent's. Its final reply is reported to the parent as an event message.
+`AdvisoryLimits` (`max_depth`, `max_children`, `max_steps`, `max_tokens`) never
+stop an agent: reaching one pauses it and notifies the parent, which decides
+with `resume(id, proceed)`. `stop(id, subtree=True)` stops a branch;
+`replace(id, profile)` hands the context and children to a new agent.
+`tree()` lists the live hierarchy. `PostgresWorkBoard(store)` persists work
+items; `InMemoryWorkBoard` is the default. `schedule(agent_id, content,
+delay=, every=)` delivers later or recurring messages.
+
+`Responder(runtime, agent_id, fast=ModelChoice(...))` answers quickly with a
+small model, records that reply, then lets the deep agent continue with
+guidance to stay silent, extend or explicitly revise it.
+
+External agents run through adapters:
+
+```python
+from miax.agents import claude_code, codex, openhands
+
+runtime.adapters['codex'] = codex(allow_cwd=True)
+await runtime.start_external('codex', 'Fix the failing test.', parent_id='main', cwd='/path/to/repo')
+```
+
+`CommandAgent` runs a JSON-lines command and parses its events; presets cover
+Claude Code (`claude -p --output-format stream-json`), Codex (`codex exec
+--json`) and the legacy OpenHands CLI (`openhands --headless --json`, which
+auto-approves actions). Output is mirrored into an `external` context and a
+work item, and the result is reported to the starting agent. A different `cwd`
+is used only when the adapter sets `allow_cwd`.
