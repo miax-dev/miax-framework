@@ -14,25 +14,27 @@ direction: down
 }
 "miax.agents.agent"."Inbound": {
   shape: class
-  link: "../../../src/miax/agents/agent.py#L28"
+  link: "../../../src/miax/agents/agent.py#L29"
   "+content": "str"
   "+sender": "str"
   "+role": "Literal['user', 'event']"
   "+data": "Mapping[str, Any]"
   "+recorded": "bool"
   "+guidance": "str | None"
+  "+request_id": "str | None"
 }
 "miax.agents.agent"."AgentEvent": {
   shape: class
-  link: "../../../src/miax/agents/agent.py#L40"
+  link: "../../../src/miax/agents/agent.py#L42"
   "+agent_id": "str"
   "+kind": "str"
   "+data": "Mapping[str, Any]"
   "+at": "datetime"
+  "+request_id": "str | None"
 }
 "miax.agents.agent"."AgentInfo": {
   shape: class
-  link: "../../../src/miax/agents/agent.py#L50"
+  link: "../../../src/miax/agents/agent.py#L53"
   "+id": "str"
   "+profile_id": "str"
   "+name": "str"
@@ -47,7 +49,7 @@ direction: down
 }
 "miax.agents.agent"."Agent": {
   shape: class
-  link: "../../../src/miax/agents/agent.py#L136"
+  link: "../../../src/miax/agents/agent.py#L151"
   "+runtime": "'AgentRuntime'"
   "+id": "str"
   "+profile": "AgentProfile"
@@ -62,6 +64,8 @@ direction: down
   "+created_at": " "
   "-_token_budget": " "
   "-_inbox": "asyncio.Queue[Inbound]"
+  "-_pending": "Inbound | None"
+  "-_request_id": "str | None"
   "-_task": "asyncio.Task | None"
   "-_decision": "asyncio.Future[bool] | None"
   "-_hold": "tuple[str, Mapping[str, Any]] | None"
@@ -202,6 +206,8 @@ direction: down
   "+paused_for": " "
   "+created_at": " "
   "-_inbox": "asyncio.Queue[Inbound]"
+  "-_pending": "Inbound | None"
+  "-_request_id": "str | None"
   "-_task": "asyncio.Task | None"
   "+__init__(runtime, id, adapter, context_id, parent_id, depth, work_item_id, cwd)": " "
   "+info (property)": "AgentInfo"
@@ -212,6 +218,7 @@ direction: down
   "+async idle()": "None"
   "+async stop()": "None"
   "-_set(status)": "None"
+  "-_emit(kind, **data)": "None"
   "-async _append(role, content, **data)": "None"
   "-async _run()": "None"
   "-async _work(**changes)": "None"
@@ -305,8 +312,8 @@ direction: down
   "+budget": "WindowBudget"
   "+__init__(runtime, agent_id, fast, mode, instructions, budget)": " "
   "+effective_mode()": "ResponderMode"
-  "+async respond(content, sender, data)": "str | None"
-  "-async _fast(context_id, query)": "str"
+  "+async respond(content, sender, data, request_id)": "str | None"
+  "-async _fast(context_id, query, request_id)": "str"
 }
 "miax.agents.runtime": "miax.agents.runtime" {class: boundary; link: "../../../src/miax/agents/runtime.py"}
 "miax.agents.runtime"."(module)": {
@@ -359,7 +366,7 @@ direction: down
   "+connection(connection_id)": " "
   "+async start(profile, task, parent_id, context_id, title, sender, id)": "Agent"
   "+async start_external(adapter, task, parent_id, title, cwd)": "ExternalAgent"
-  "+send(agent_id, content, sender, role, data, recorded, guidance)": "None"
+  "+send(agent_id, content, sender, role, data, recorded, guidance, request_id)": "None"
   "+resume(agent_id, proceed)": "bool"
   "+async stop(agent_id, subtree, reason)": "None"
   "+async replace(agent_id, profile)": "Agent"

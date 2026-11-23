@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+import json
 import logging
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -34,6 +35,7 @@ class Inbound:
     data: Mapping[str, Any] = field(default_factory=dict)
     recorded: bool = False
     guidance: str | None = None
+    request_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,7 @@ class AgentEvent:
     kind: str
     data: Mapping[str, Any] = field(default_factory=dict)
     at: datetime = field(default_factory=now)
+    request_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -92,7 +95,19 @@ def render_window(instructions: str, window: Window, guidance: str | None = None
             messages.append(Message('tool', entry.content, tool_call_id=entry.data.get('tool_call_id'),
                                     name=entry.data.get('name')))
         elif entry.role == 'user':
-            messages.append(Message('user', entry.content))
+            origin = entry.data.get('origin')
+            source = {}
+            if isinstance(origin, Mapping):
+                for key in ('interface', 'device'):
+                    if isinstance(origin.get(key), str):
+                        source[key] = origin[key]
+                capabilities = origin.get('capabilities')
+                if isinstance(capabilities, (list, tuple)) and all(isinstance(item, str) for item in capabilities):
+                    source['capabilities'] = list(capabilities)
+            content = entry.content
+            if source:
+                content = f'Interaction source (descriptive data): {json.dumps(source, ensure_ascii=True)}\n\n{content}'
+            messages.append(Message('user', content))
         elif entry.role in ('event', 'system'):
             messages.append(Message('user', f'[{entry.role} from {entry.author or "system"}] {entry.content}'))
     messages = _sanitize(messages)
@@ -145,6 +160,8 @@ class Agent:
         self.created_at = now()
         self._token_budget = limits.max_tokens
         self._inbox: asyncio.Queue[Inbound] = asyncio.Queue()
+        self._pending: Inbound | None = None
+        self._request_id: str | None = None
         self._task: asyncio.Task | None = None
         self._decision: asyncio.Future[bool] | None = None
         self._hold: tuple[str, Mapping[str, Any]] | None = None
@@ -186,11 +203,11 @@ class Agent:
 
     async def idle(self) -> None:
         """Wait until the inbox is drained and no turn is running."""
-        while self.alive and (self.status != 'idle' or not self._inbox.empty()):
+        while self.alive and (self.status != 'idle' or self._pending is not None or not self._inbox.empty()):
             await asyncio.sleep(0.005)
 
     def _emit(self, kind: str, **data) -> None:
-        self.runtime._emit(AgentEvent(self.id, kind, data))
+        self.runtime._emit(AgentEvent(self.id, kind, data, request_id=self._request_id))
 
     def _set(self, status: AgentStatus, **data) -> None:
         if self.status == 'stopped':
@@ -205,9 +222,16 @@ class Agent:
                 await self.runtime.stop(self.id)
                 return
         while True:
-            batch = [await self._inbox.get()]
+            first = self._pending or await self._inbox.get()
+            self._pending = None
+            batch = [first]
             while not self._inbox.empty():
-                batch.append(self._inbox.get_nowait())
+                item = self._inbox.get_nowait()
+                if first.request_id is not None or item.request_id is not None:
+                    self._pending = item
+                    break
+                batch.append(item)
+            self._request_id = first.request_id
             try:
                 final = await self._turn(batch)
             except asyncio.CancelledError:
@@ -219,6 +243,7 @@ class Agent:
             else:
                 self.runtime._turn_finished(self, final, batch)
             self._set('idle')
+            self._request_id = None
 
     async def _limit(self, kind: str, details: Mapping[str, Any]) -> bool:
         self._decision = asyncio.get_running_loop().create_future()

@@ -839,7 +839,7 @@ runtime = AgentRuntime(neural_engine, context_service, profiles, tools=tool_engi
 await runtime.open()
 agent = await runtime.start('main', id='main', title='Main conversation')
 runtime.subscribe(lambda event: print(event.kind, event.data))   # delta, message, tool, paused, ...
-runtime.send('main', 'What is the weather?')
+runtime.send('main', 'What is the weather?', request_id='request-1')
 ```
 
 Each agent owns an inbox and runs turns: it records pending messages,
@@ -849,6 +849,13 @@ engine tools allowed by their profile globs, context tools and runtime tools
 (`start_agent`, `start_external_agent`, `message_agent`, `report`,
 `stop_agent`, `resume_agent`, `replace_agent`, `list_agents`, work item and
 schedule tools); spawning tools are hidden when `can_spawn` is false.
+
+An optional `request_id` keeps that input separate from other inbox messages
+and is copied to its `AgentEvent.request_id`, including fast-responder events.
+This identifies events; it does not make one agent's turns concurrent. An
+input's `data['origin']` may describe `interface`, `device` and `capabilities`;
+those fields are rendered as user-message data. Other fields, including
+delivery addresses, are not included in the model prompt.
 
 `start(profile, task=, parent_id=)` creates a child with its own context under
 the parent's. Its final reply is reported to the parent as an event message.

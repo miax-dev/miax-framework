@@ -94,7 +94,9 @@ class AgentRuntime:
         if self.events is not None and event.kind != 'delta':
             try:
                 self.events.publish(Event(AGENT_EVENT, {'agent_id': event.agent_id, 'kind': event.kind,
-                                                        **event.data}, self._origin))
+                                                        **event.data,
+                                                        **({'request_id': event.request_id}
+                                                           if event.request_id is not None else {})}, self._origin))
             except Exception:
                 log.exception('Publishing agent event failed')
 
@@ -194,11 +196,12 @@ class AgentRuntime:
         return agent
 
     def send(self, agent_id: str, content: str, *, sender: str = 'user', role: str = 'user',
-             data: Mapping[str, Any] | None = None, recorded: bool = False, guidance: str | None = None) -> None:
+             data: Mapping[str, Any] | None = None, recorded: bool = False, guidance: str | None = None,
+             request_id: str | None = None) -> None:
         agent = self.agent(agent_id)
         if not agent.alive:
             raise AgentError('agent_stopped', f'Agent {agent_id} is stopped.')
-        agent.send(Inbound(content, sender, role, dict(data or {}), recorded, guidance))
+        agent.send(Inbound(content, sender, role, dict(data or {}), recorded, guidance, request_id))
 
     def resume(self, agent_id: str, proceed: bool = True) -> bool:
         """Answer a paused agent's limit notice."""
