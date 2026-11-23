@@ -17,6 +17,7 @@ from miax.tools import ScopedTools
 from miax.tools.engine import ToolEngine, ToolResult
 
 from .agent import Agent, AgentEvent, AgentInfo, Inbound
+from .external import ExternalAgent, ExternalAgentAdapter
 from .board import InMemoryWorkBoard, WorkBoard, WorkItem, create_item, update_item
 from .profiles import AdvisoryLimits, AgentError, AgentProfile, ProfileRegistry
 
@@ -24,7 +25,7 @@ log = logging.getLogger(__name__)
 
 AGENT_RUNTIME = 'miax.agents/1'
 AGENT_EVENT = 'miax.agents.event/1'
-SPAWNING_TOOLS = frozenset({'start_agent', 'stop_agent', 'resume_agent', 'replace_agent'})
+SPAWNING_TOOLS = frozenset({'start_agent', 'start_external_agent', 'stop_agent', 'resume_agent', 'replace_agent'})
 
 type AgentListener = Callable[[AgentEvent], None]
 
@@ -53,7 +54,7 @@ class AgentRuntime:
 
     def __init__(self, neural: NeuralEngine, contexts: ContextService, profiles: ProfileRegistry | None = None, *,
                  tools: ToolEngine | None = None, board: WorkBoard | None = None, events=None,
-                 scoped: Sequence[ScopedTools] = ()):
+                 scoped: Sequence[ScopedTools] = (), adapters: Sequence['ExternalAgentAdapter'] = ()):
         self.neural, self.contexts = neural, contexts
         self.profiles = profiles or ProfileRegistry()
         self.tools, self.board, self.events = tools, board or InMemoryWorkBoard(), events
@@ -61,6 +62,7 @@ class AgentRuntime:
         self._agents: dict[str, Agent] = {}
         self._listeners: list[AgentListener] = []
         self._schedules: dict[str, tuple[Schedule, asyncio.Task]] = {}
+        self.adapters: dict[str, ExternalAgentAdapter] = {adapter.id: adapter for adapter in adapters}
         from .tools import runtime_tools
         self._scoped = context_tools(contexts).merge(runtime_tools(self), *scoped)
 
@@ -163,6 +165,32 @@ class AgentRuntime:
         agent.start(hold=hold)
         if task:
             agent.send(Inbound(task, sender=parent_id or sender))
+        return agent
+
+    async def start_external(self, adapter: str | ExternalAgentAdapter, task: str, *, parent_id: str | None = None,
+                             title: str | None = None, cwd: str | None = None) -> ExternalAgent:
+        """Run an external agent as a child, mirrored into its own context and a work item."""
+        if isinstance(adapter, str):
+            if adapter not in self.adapters:
+                raise AgentError('unknown_adapter', f'Unknown external agent {adapter}.')
+            adapter = self.adapters[adapter]
+        parent = self.agent(parent_id) if parent_id else None
+        agent_id = f'{adapter.id}-{new_id()[:8]}'
+        title = title or task[:80]
+        context = await self.contexts.create_context('external', title, parent_id=parent.context_id if parent else None,
+                                                     metadata={'adapter': adapter.id, 'agent_id': agent_id})
+        await self.contexts.attach(context.id, agent_id)
+        item = await self.create_work(title, created_by=parent_id, owner=agent_id, description=task,
+                                      context_id=context.id)
+        agent = ExternalAgent(self, agent_id, adapter, context.id, parent_id=parent_id,
+                              depth=parent.depth + 1 if parent else 0, work_item_id=item.id, cwd=cwd)
+        self._agents[agent_id] = agent
+        if parent:
+            parent.children.append(agent_id)
+        self._emit(AgentEvent(agent_id, 'started', {'adapter': adapter.id, 'parent_id': parent_id,
+                                                    'context_id': context.id, 'item_id': item.id}))
+        agent.start()
+        agent.send(Inbound(task, sender=parent_id or 'user'))
         return agent
 
     def send(self, agent_id: str, content: str, *, sender: str = 'user', role: str = 'user',
@@ -282,12 +310,12 @@ class AgentRuntime:
                                                                'title': item.title}))
         return item
 
-    async def update_work(self, item_id: str, *, by: str | None = None, **changes) -> WorkItem:
+    async def update_work(self, item_id: str, *, by: str | None = None, notify: bool = True, **changes) -> WorkItem:
         item = await update_item(self.board, item_id, **changes)
         self._emit(AgentEvent(by or 'system', 'work', {'item_id': item.id, 'status': item.status,
                                                        'title': item.title}))
         creator = self._agents.get(item.created_by) if item.created_by else None
-        if creator and creator.alive and item.created_by != by and 'status' in changes:
+        if notify and creator and creator.alive and item.created_by != by and 'status' in changes:
             creator.send(Inbound(f'Work item "{item.title}" ({item.id}) is now {item.status}'
                                  + (f': {item.result}' if item.result else '.'), sender=by or 'system',
                                  role='event', data={'kind': 'work', 'item_id': item.id}))

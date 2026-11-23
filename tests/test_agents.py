@@ -1,7 +1,8 @@
 import asyncio
+import sys
 import unittest
 
-from miax.agents import AdvisoryLimits, AgentProfile, AgentRuntime, ModelChoice, ProfileRegistry, Responder
+from miax.agents import claude_code, AdvisoryLimits, AgentProfile, AgentRuntime, ModelChoice, ProfileRegistry, Responder
 from miax.agents.agent import render_window
 from miax.context import ContextService, InMemoryStore, assemble
 from miax.neural import Capabilities, NeuralEngine
@@ -112,6 +113,28 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
                          [('user', 'user'), ('assistant', 'fast-responder')])
         self.assertTrue(self.kinds('main', 'message')[-1]['silent'])
         self.assertEqual(self.provider.seen[-1][1][-1].content, '[system] Continue as instructed above.')
+
+    async def test_external_agent_is_mirrored_and_reports(self):
+        lines = [{'type': 'system', 'subtype': 'init', 'session_id': 's1'},
+                 {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Edit', 'input': {}}]}},
+                 {'type': 'result', 'result': 'Fixed the bug.', 'session_id': 's1'}]
+        script = 'import json\nfor line in %r: print(json.dumps(line))' % lines
+        adapter = claude_code(executable=sys.executable)
+        adapter.command = lambda task, session: [sys.executable, '-c', script]
+        runtime = await self.runtime({'main': [['Thanks.']]}, profile('main', 'main'))
+        runtime.adapters[adapter.id] = adapter
+        main = await runtime.start('main', id='main')
+        external = await runtime.start_external('claude-code', 'Fix the bug.', parent_id='main')
+        await external.idle()
+        await main.idle()
+        self.assertEqual(external.session, 's1')
+        roles = [entry.role for entry in await self.contexts.history(external.context_id)]
+        self.assertEqual(roles, ['user', 'event', 'assistant'])
+        item = await runtime.board.get(external.work_item_id)
+        self.assertEqual((item.status, item.result), ('done', 'Fixed the bug.'))
+        reports = [entry.content for entry in await self.contexts.history(main.context_id) if entry.role == 'event']
+        self.assertEqual(len(reports), 1)
+        self.assertIn('Fixed the bug.', reports[0])
 
 
 if __name__ == '__main__':
