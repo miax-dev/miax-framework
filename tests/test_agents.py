@@ -72,7 +72,7 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
             'worker': [['Sunny, 21C.']],
         }, profile('main', 'main'), profile('worker', 'worker', can_spawn=False))
         main = await runtime.start('main', id='main')
-        runtime.send('main', 'Weather?')
+        runtime.send('main', 'Weather?', request_id='weather-request')
         for _ in range(200):
             if self.kinds('main', 'message')[-1:] == [{'text': 'It is sunny.', 'final': True}]:
                 break
@@ -83,6 +83,9 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('start_agent', next(tools for model, _, tools in self.provider.seen if model == 'worker'))
         reports = [entry for entry in await self.contexts.history(main.context_id) if entry.role == 'event']
         self.assertIn('Sunny, 21C.', reports[0].content)
+        follow_up = next(event for event in self.events if event.agent_id == 'main'
+                         and event.kind == 'message' and event.data.get('text') == 'It is sunny.')
+        self.assertEqual(follow_up.request_id, 'weather-request')
         await runtime.stop('main')
         self.assertEqual(runtime.agents(), ())
 
@@ -120,9 +123,10 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
             'reply_to': 'private-route',
         }})])
         messages = render_window('Instructions', await assemble(self.contexts, context.id))
-        self.assertIn('"interface": "chat"', messages[-1].content)
-        self.assertIn('"device": "laptop"', messages[-1].content)
-        self.assertNotIn('private-route', messages[-1].content)
+        self.assertIn('"interface": "chat"', messages[0].content)
+        self.assertIn('"device": "laptop"', messages[0].content)
+        self.assertNotIn('private-route', messages[0].content)
+        self.assertEqual(messages[-1].content, 'Hello')
 
     async def test_fast_reply_then_silent_deep_agent(self):
         runtime = await self.runtime({'fast': [['Hi there!']], 'deep': [['<no-follow-up/>']]},

@@ -854,8 +854,9 @@ An optional `request_id` keeps that input separate from other inbox messages
 and is copied to its `AgentEvent.request_id`, including fast-responder events.
 This identifies events; it does not make one agent's turns concurrent. An
 input's `data['origin']` may describe `interface`, `device` and `capabilities`;
-those fields are rendered as user-message data. Other fields, including
-delivery addresses, are not included in the model prompt.
+those fields are rendered as bounded user-message data. Child agents inherit
+their creator's request ID for later report routing. Other origin fields,
+including delivery addresses, are not included in the model prompt.
 
 `start(profile, task=, parent_id=)` creates a child with its own context under
 the parent's. Its final reply is reported to the parent as an event message.

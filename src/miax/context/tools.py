@@ -18,24 +18,28 @@ def context_tools(service: ContextService) -> ScopedTools:
         return [{'id': item.id, 'title': item.title, 'description': item.description}
                 for item in await service.topics()]
 
-    @tools.tool('open_topic', 'Read the memories and recent history grouped under one topic.',
+    @tools.tool('open_topic', 'Read shared memories and this context’s history grouped under one topic.',
                 {'type': 'object', 'additionalProperties': False, 'required': ['topic'],
                  'properties': {'topic': {'type': 'string', 'description': 'Topic id or exact title.'}}},
                 hints=ToolHints(read_only=True))
     async def open_topic(scope, topic: str):
         found = await service.find_topic(topic)
         view = await service.open_topic(found.id if found else topic)
+        context_id = scope.get('context_id')
         return {'title': view.topic.title, 'description': view.topic.description,
                 'memories': [item.content for item in view.memories],
-                'history': [f'{item.role}: {item.content}' for item in view.entries],
-                'contexts': [{'id': item.id, 'title': item.title, 'kind': item.kind} for item in view.contexts]}
+                'history': [f'{item.role}: {item.content}' for item in view.entries
+                            if item.context_id == context_id],
+                'contexts': [{'id': item.id, 'title': item.title, 'kind': item.kind} for item in view.contexts
+                             if item.id == context_id]}
 
-    @tools.tool('recall', 'Search memories, past conversation and topics by meaning, keywords and names.',
+    @tools.tool('recall', 'Search shared memories and topics plus this context’s history.',
                 {'type': 'object', 'additionalProperties': False, 'required': ['query'],
                  'properties': {'query': _STRING, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 25}}},
                 hints=ToolHints(read_only=True))
     async def recall(scope, query: str, limit: int = 8):
-        result = await service.recall(query, limit=limit)
+        context_id = scope.get('context_id')
+        result = await service.recall(query, context_ids=[context_id] if context_id else [], limit=limit)
         return [{'kind': hit.ref.kind, 'id': hit.ref.id, 'content': hit.content[:1500], 'title': hit.title,
                  'when': hit.created_at.isoformat() if hit.created_at else None} for hit in result.hits]
 
