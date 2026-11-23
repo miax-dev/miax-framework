@@ -12,7 +12,7 @@ os: "Service manager\n(launchd on macOS)" {class: external; tooltip: "Starts mia
 models: "Model servers\nOllama, OpenAI-compatible APIs" {class: external; tooltip: "Reached over HTTP by the provider adapters."}
 speech: "Speech engines\nPiper, whisper.cpp" {class: external; tooltip: "Run as child processes by the speech adapters."}
 catalog: "Primary package source\n(signed catalog or local build)" {class: external; tooltip: "The application configures one primary source; remote catalogs are signed, while local builds are explicitly trusted."}
-imports: "Explicit local imports\n(application-provisioned)" {class: external; tooltip: "Optional named, namespace-restricted local bundles. The application owns upstream verification, publication and consent."}
+imports: "Explicit local imports\n(application-provisioned)" {class: external; tooltip: "Optional named, namespace-restricted local sources. Import-only manifests need no bootstrap. The application owns upstream verification, publication and consent."}
 
 miax: "MIAX framework" {
   class: boundary

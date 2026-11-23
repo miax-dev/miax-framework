@@ -85,7 +85,8 @@ are not instructions to implement them.
   the Supervisor library and default binary; runtime control, package activation
   and shutdown share the `ManagedRuntime` contract. A host may configure
   explicitly selected, namespace-restricted local imports alongside its primary
-  package source; the host owns their provenance and consent. Configured auxiliary
+  package source. Import-only manifests do not require a bootstrap; the host owns
+  their provenance and consent. Configured auxiliary
   services (such as a database) start before and stop after the runtime.
 
 ## Behavioral guardrails

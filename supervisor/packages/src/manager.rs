@@ -441,7 +441,7 @@ impl PackageManager {
     /// Read a separately selected local bundle without changing the configured source.
     pub fn local_import_catalog(&self, directory: &Path) -> Result<Arc<VerifiedCatalog>> {
         Ok(Arc::new(
-            crate::local::LocalBundle::open(directory)?.catalog(),
+            crate::local::LocalImport::open(directory)?.catalog(),
         ))
     }
 
@@ -523,7 +523,7 @@ impl PackageManager {
         progress: &(dyn Fn(ProgressEvent) + Send + Sync),
         cancelled: &(dyn Fn() -> bool + Send + Sync),
     ) -> Result<Vec<InstalledPackage>> {
-        self.execute_from(plan, guard, progress, cancelled, None)
+        self.execute_from(plan, guard, progress, cancelled, None, None)
             .await
     }
 
@@ -537,8 +537,29 @@ impl PackageManager {
         progress: &(dyn Fn(ProgressEvent) + Send + Sync),
         cancelled: &(dyn Fn() -> bool + Send + Sync),
     ) -> Result<Vec<InstalledPackage>> {
-        self.execute_from(plan, guard, progress, cancelled, Some(directory))
+        self.execute_from(plan, guard, progress, cancelled, Some(directory), None)
             .await
+    }
+
+    /// Also bind execution to the exact import manifest selected by the caller.
+    pub async fn execute_cancellable_from_local_import_checked<G: ActivationGuard>(
+        &self,
+        directory: &Path,
+        expected_sha256: &str,
+        plan: &Plan,
+        guard: &G,
+        progress: &(dyn Fn(ProgressEvent) + Send + Sync),
+        cancelled: &(dyn Fn() -> bool + Send + Sync),
+    ) -> Result<Vec<InstalledPackage>> {
+        self.execute_from(
+            plan,
+            guard,
+            progress,
+            cancelled,
+            Some(directory),
+            Some(expected_sha256),
+        )
+        .await
     }
 
     async fn execute_from<G: ActivationGuard>(
@@ -548,28 +569,41 @@ impl PackageManager {
         progress: &(dyn Fn(ProgressEvent) + Send + Sync),
         cancelled: &(dyn Fn() -> bool + Send + Sync),
         import: Option<&Path>,
+        expected_import_sha256: Option<&str>,
     ) -> Result<Vec<InstalledPackage>> {
         let _lock = self.operation_lock.lock().await;
         if cancelled() {
             return Err(PackageError::Cancelled);
         }
-        let (catalog, local_directory) =
-            match import.or(self.options.local_bundle_directory.as_deref()) {
-                Some(directory) => {
-                    let _catalog_guard = if import.is_none() {
-                        Some(self.catalog_lock.lock().await)
-                    } else {
-                        None
-                    };
-                    let bundle = crate::local::LocalBundle::open(directory)?;
-                    let catalog = Arc::new(bundle.catalog());
-                    if import.is_none() {
-                        *self.catalog.lock().expect("catalog lock") = Some(catalog.clone());
+        let (catalog, local_directory) = match import
+            .or(self.options.local_bundle_directory.as_deref())
+        {
+            Some(directory) => {
+                let _catalog_guard = if import.is_none() {
+                    Some(self.catalog_lock.lock().await)
+                } else {
+                    None
+                };
+                let (source_directory, catalog) = if import.is_some() {
+                    let source = crate::local::LocalImport::open(directory)?;
+                    if expected_import_sha256.is_some_and(|expected| source.sha256 != expected) {
+                        return Err(PackageError::Verification(
+                            "the selected local import changed since planning".into(),
+                        ));
                     }
-                    (catalog, Some(bundle.directory))
+                    (source.directory.clone(), source.catalog())
+                } else {
+                    let source = crate::local::LocalBundle::open(directory)?;
+                    (source.directory.clone(), source.catalog())
+                };
+                let catalog = Arc::new(catalog);
+                if import.is_none() {
+                    *self.catalog.lock().expect("catalog lock") = Some(catalog.clone());
                 }
-                None => (self.fresh_catalog().await?, None),
-            };
+                (catalog, Some(source_directory))
+            }
+            None => (self.fresh_catalog().await?, None),
+        };
         if catalog.catalog.sequence != plan.catalog_sequence
             || resolve::catalog_sha256(&catalog.catalog)? != plan.catalog_sha256
         {

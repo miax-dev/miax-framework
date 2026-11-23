@@ -12,6 +12,7 @@ use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 pub const LOCAL_BUNDLE_FORMAT: &str = "miax-local-bundle/1";
+pub const LOCAL_IMPORT_FORMAT: &str = "miax-local-import/1";
 const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -38,6 +39,21 @@ pub struct LocalBundle {
     pub manifest: BundleManifest,
     pub sha256: String,
     bytes: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ImportManifest {
+    format: String,
+    catalog: Catalog,
+}
+
+/// A separately selected package source, which need not be a bootstrap installer.
+#[derive(Clone, Debug)]
+pub struct LocalImport {
+    pub directory: PathBuf,
+    pub sha256: String,
+    catalog: Catalog,
 }
 
 pub(crate) fn is_bundle_path(value: &str) -> bool {
@@ -75,28 +91,69 @@ pub fn bundle_file(directory: &Path, relative: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+fn read_manifest(directory: &Path) -> Result<(PathBuf, Vec<u8>)> {
+    let directory =
+        fs::canonicalize(directory).map_err(|error| PackageError::io(directory, error))?;
+    let path = directory.join("bundle.json");
+    let metadata = fs::symlink_metadata(&path).map_err(|error| PackageError::io(&path, error))?;
+    if !metadata.file_type().is_file() {
+        return Err(PackageError::InvalidCatalog(
+            "bundle.json must be a regular file, not a symlink".into(),
+        ));
+    }
+    let file = File::open(&path).map_err(|error| PackageError::io(&path, error))?;
+    let mut bytes = Vec::new();
+    file.take(MAX_MANIFEST_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| PackageError::io(&path, error))?;
+    if bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err(PackageError::InvalidCatalog(
+            "local bundle manifest is too large".into(),
+        ));
+    }
+    Ok((directory, bytes))
+}
+
+fn declared_files(
+    catalog: &Catalog,
+    extra: impl IntoIterator<Item = BundleFile>,
+) -> Result<BTreeMap<String, BundleFile>> {
+    let mut files = BTreeMap::new();
+    let mut add = |file: BundleFile| -> Result<()> {
+        if !is_sha256_hex(&file.sha256) || !is_bundle_path(&file.path) {
+            return Err(PackageError::Verification(
+                "invalid local bundle file".into(),
+            ));
+        }
+        if let Some(previous) = files.insert(file.path.clone(), file.clone())
+            && (previous.sha256 != file.sha256 || previous.size != file.size)
+        {
+            return Err(PackageError::Verification(
+                "conflicting bundle file declarations".into(),
+            ));
+        }
+        Ok(())
+    };
+    for file in extra {
+        add(file)?;
+    }
+    for package in &catalog.packages {
+        for version in &package.versions {
+            for artifact in version.artifacts.values() {
+                add(BundleFile {
+                    path: artifact.url.clone(),
+                    sha256: artifact.sha256.clone(),
+                    size: artifact.size,
+                })?;
+            }
+        }
+    }
+    Ok(files)
+}
+
 impl LocalBundle {
     pub fn open(directory: &Path) -> Result<Self> {
-        let directory =
-            fs::canonicalize(directory).map_err(|error| PackageError::io(directory, error))?;
-        let path = directory.join("bundle.json");
-        let metadata =
-            fs::symlink_metadata(&path).map_err(|error| PackageError::io(&path, error))?;
-        if !metadata.file_type().is_file() {
-            return Err(PackageError::InvalidCatalog(
-                "bundle.json must be a regular file, not a symlink".into(),
-            ));
-        }
-        let file = File::open(&path).map_err(|error| PackageError::io(&path, error))?;
-        let mut bytes = Vec::new();
-        file.take(MAX_MANIFEST_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| PackageError::io(&path, error))?;
-        if bytes.len() as u64 > MAX_MANIFEST_BYTES {
-            return Err(PackageError::InvalidCatalog(
-                "local bundle manifest is too large".into(),
-            ));
-        }
+        let (directory, bytes) = read_manifest(directory)?;
         let manifest: BundleManifest = serde_json::from_slice(&bytes)
             .map_err(|error| PackageError::json("local bundle", error))?;
         if manifest.format != LOCAL_BUNDLE_FORMAT {
@@ -124,38 +181,10 @@ impl LocalBundle {
     }
 
     fn files(&self) -> Result<BTreeMap<String, BundleFile>> {
-        let mut files = BTreeMap::new();
-        let mut add = |file: BundleFile| -> Result<()> {
-            if !is_sha256_hex(&file.sha256) || !is_bundle_path(&file.path) {
-                return Err(PackageError::Verification(
-                    "invalid local bundle file".into(),
-                ));
-            }
-            if let Some(previous) = files.insert(file.path.clone(), file.clone())
-                && (previous.sha256 != file.sha256 || previous.size != file.size)
-            {
-                return Err(PackageError::Verification(
-                    "conflicting bundle file declarations".into(),
-                ));
-            }
-            Ok(())
-        };
-        add(self.manifest.bootstrap.clone())?;
-        if let Some(manager) = &self.manifest.manager {
-            add(manager.clone())?;
-        }
-        for package in &self.manifest.catalog.packages {
-            for version in &package.versions {
-                for artifact in version.artifacts.values() {
-                    add(BundleFile {
-                        path: artifact.url.clone(),
-                        sha256: artifact.sha256.clone(),
-                        size: artifact.size,
-                    })?;
-                }
-            }
-        }
-        Ok(files)
+        declared_files(
+            &self.manifest.catalog,
+            std::iter::once(self.manifest.bootstrap.clone()).chain(self.manifest.manager.clone()),
+        )
     }
 
     /// Copy only manifest-declared files into a new owned snapshot, checking bytes while copying.
@@ -174,6 +203,56 @@ impl LocalBundle {
         }
         write_atomic(&destination.join("bundle.json"), &self.bytes)?;
         Self::open(destination)
+    }
+}
+
+impl LocalImport {
+    /// Accept import-only manifests as well as existing complete local bundles.
+    pub fn open(directory: &Path) -> Result<Self> {
+        #[derive(Deserialize)]
+        struct Format {
+            format: String,
+        }
+        let (directory, bytes) = read_manifest(directory)?;
+        let format: Format = serde_json::from_slice(&bytes)
+            .map_err(|error| PackageError::json("local import", error))?;
+        let catalog = match format.format.as_str() {
+            LOCAL_IMPORT_FORMAT => {
+                let manifest: ImportManifest = serde_json::from_slice(&bytes)
+                    .map_err(|error| PackageError::json("local import", error))?;
+                manifest.catalog.validate_local()?;
+                declared_files(&manifest.catalog, std::iter::empty())?;
+                manifest.catalog
+            }
+            LOCAL_BUNDLE_FORMAT => {
+                let manifest: BundleManifest = serde_json::from_slice(&bytes)
+                    .map_err(|error| PackageError::json("local bundle", error))?;
+                manifest.catalog.validate_local()?;
+                declared_files(
+                    &manifest.catalog,
+                    std::iter::once(manifest.bootstrap).chain(manifest.manager),
+                )?;
+                manifest.catalog
+            }
+            _ => {
+                return Err(PackageError::InvalidCatalog(
+                    "unsupported local import format".into(),
+                ));
+            }
+        };
+        Ok(Self {
+            directory,
+            sha256: sha256_hex(&bytes),
+            catalog,
+        })
+    }
+
+    pub fn catalog(&self) -> VerifiedCatalog {
+        VerifiedCatalog {
+            catalog: self.catalog.clone(),
+            key_id: "local-build".into(),
+            sha256: self.sha256.clone(),
+        }
     }
 }
 
@@ -323,6 +402,8 @@ mod tests {
             let path = directory.join("bundle.json");
             let mut manifest: serde_json::Value =
                 serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            manifest["format"] = json!(LOCAL_IMPORT_FORMAT);
+            manifest.as_object_mut().unwrap().remove("bootstrap");
             manifest["catalog"]["packages"][0]["id"] = json!("speech-upstream-example");
             manifest["catalog"]["packages"][0]["selection"] = json!("optional");
             fs::write(path, serde_json::to_vec(&manifest).unwrap()).unwrap();
@@ -379,8 +460,9 @@ mod tests {
     fn local_import_copy_reports_progress_and_can_stop_before_completion() {
         let workspace = Workspace::new();
         let directory = workspace.import("large", &vec![7; 256 * 1024], "1.0.0");
-        let bundle = LocalBundle::open(&directory).unwrap();
-        let artifact = &bundle.manifest.catalog.packages[0].versions[0].artifacts["macos-arm64"];
+        let bundle = LocalImport::open(&directory).unwrap();
+        let catalog = bundle.catalog();
+        let artifact = &catalog.catalog.packages[0].versions[0].artifacts["macos-arm64"];
         let stop = AtomicBool::new(false);
         let output = workspace.0.join("partial");
         let result = copy_artifact_cancellable(
@@ -397,6 +479,24 @@ mod tests {
         );
         assert!(matches!(result, Err(PackageError::Cancelled)));
         assert!(fs::metadata(output).unwrap().len() < artifact.size);
+    }
+
+    #[test]
+    fn import_only_sources_do_not_relax_primary_bundle_requirements() {
+        let workspace = Workspace::new();
+        let import = workspace.import("import", b"resource", "1.0.0");
+        let primary = workspace.build("primary", b"bootstrap", "1.0.0");
+        assert!(LocalImport::open(&import).is_ok());
+        assert!(LocalBundle::open(&import).is_err());
+        assert!(LocalImport::open(&primary).is_ok());
+
+        let path = import.join("bundle.json");
+        let mut manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        manifest["catalog"]["packages"][0]["versions"][0]["artifacts"]["macos-arm64"]["url"] =
+            json!("../outside");
+        fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        assert!(LocalImport::open(&import).is_err());
     }
 
     #[tokio::test]
@@ -511,6 +611,25 @@ mod tests {
         let first_plan = plan_for(&first, "1.0.0");
         let manifest_path = first.join("bundle.json");
         let original_manifest = fs::read(&manifest_path).unwrap();
+        let selected_hash = LocalImport::open(&first).unwrap().sha256;
+        let mut reformatted = original_manifest.clone();
+        reformatted.push(b'\n');
+        fs::write(&manifest_path, reformatted).unwrap();
+        assert!(
+            manager
+                .execute_cancellable_from_local_import_checked(
+                    &first,
+                    &selected_hash,
+                    &first_plan,
+                    &NoActivationGuard,
+                    &|_| {},
+                    &|| false
+                )
+                .await
+                .is_err()
+        );
+        assert!(manager.inventory().unwrap().packages.is_empty());
+        fs::write(&manifest_path, &original_manifest).unwrap();
         let mut changed: serde_json::Value = serde_json::from_slice(&original_manifest).unwrap();
         changed["catalog"]["packages"][0]["kind"] = json!("plugin");
         fs::write(&manifest_path, serde_json::to_vec(&changed).unwrap()).unwrap();
