@@ -54,13 +54,17 @@ are not instructions to implement them.
   that pause and notify instead of stopping, a fast/deep responder and adapters
   that mirror external agent products. It ships no persona, chat server or
   interaction policy; the host supplies profiles and decides what reaches the
-  user. Recovery and spending controls remain explicit opt-ins.
+  user. Model-requested context, runtime and host tools use the supplied Tool
+  Engine; without one agents still assemble context but offer no tools.
+  Recovery and spending controls remain explicit opt-ins.
 - `miax.tools` gives each tool and each attempt its own `Identity`. Tools are
   keyed by provider and name, and the engine does not depend on `miax.neural`;
   schema validation is replaceable. The host calls `invoke`
   and may set a gate. The engine checks arguments before the function runs,
   returns ordinary failures as results, and does not open a dialog or treat
-  hints as permission. Providers can be added, refreshed, and removed at
+  hints as permission. An optional context-aware gate and providers receive
+  host-supplied caller information; that information is not itself approval.
+  Providers can be added, refreshed, and removed at
   runtime; failures are reported per provider. The module manager drains
   accepted tool calls before stopping provider modules. There is no MCP client.
 - Speech providers and audio processing are reusable without application wiring.

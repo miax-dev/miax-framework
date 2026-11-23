@@ -25,19 +25,19 @@ tools: "miax.tools" {
   }
   gate: "Host gate" {
     class: component
-    tooltip: "Optional. Sees the registered tool, the checked arguments, and the call identity. Return True to run the tool. Denial is an error result and does not run it. No gate means the host already decided by calling invoke. The engine does not open a dialog. Hints are data, not a permission decision."
+    tooltip: "Optional gates see the registered tool, checked arguments and call identity. The context-aware gate also sees host-supplied caller provenance. Both must allow when configured. Context and hints are not permission. The engine does not open a dialog."
   }
   call: "Call identity\nIdentity.new()" {
     class: component
     tooltip: "Created for every attempt on a known tool. The result carries it, including denial, invalid arguments, timeout, and a tool exception."
   }
-  invoke: "Invocation\ninvoke(name, arguments)" {
+  invoke: "Invocation\ninvoke(name, arguments, context)" {
     class: component
     tooltip: "Validates detached arguments before invocation. A name offered by several providers is ambiguous without provider=. A tool replaced while the gate waits is changed and does not run. While draining, new calls return unavailable; accepted calls finish before provider shutdown."
   }
   provider: "Tool provider protocol\nToolProvider" {
     class: contract
-    tooltip: "id, tools(), and invoke()."
+    tooltip: "id, tools(), and invoke(); contextual providers may also receive the host-supplied invocation context."
   }
   pmodule: "Tool provider module\nToolProviderModule" {
     class: component
@@ -68,7 +68,7 @@ tools: "miax.tools" {
 
 mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would implement the provider protocol. Remote annotations stay untrusted data. No client in this engine."}
 
-host -> tools.engine: "specs() → RegisteredTool\ninvoke(name, arguments, provider) → ToolResult" {class: calls}
+host -> tools.engine: "specs() → RegisteredTool\ninvoke(name, arguments, provider, context) → ToolResult" {class: calls}
 host -> tools.gate: "optional allow or deny" {class: calls}
 tools.module -> core: "subscribe(miax.tools.provider/1),\nprovide(miax.tools/1)" {class: contract-use}
 tools.pmodule -> core: "provide(miax.tools.provider/1)" {class: contract-use}

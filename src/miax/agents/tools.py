@@ -28,6 +28,16 @@ def _string(description: str) -> dict:
     return {'type': 'string', 'description': description}
 
 
+def _includes_caller(runtime: 'AgentRuntime', target: str, caller, subtree: bool) -> bool:
+    if caller.id == target:
+        return True
+    while subtree and caller.parent_id:
+        if caller.parent_id == target:
+            return True
+        caller = runtime.agent(caller.parent_id)
+    return False
+
+
 def runtime_tools(runtime: 'AgentRuntime') -> ScopedTools:
     tools = ScopedTools('miax.agents')
 
@@ -89,6 +99,10 @@ def runtime_tools(runtime: 'AgentRuntime') -> ScopedTools:
                                          'subtree': {'type': 'boolean', 'default': True}},
         'required': ['agent_id']})
     async def stop_agent(scope, agent_id, subtree=True):
+        if scope.get('agent_turn') and _includes_caller(runtime, agent_id, scope['agent'], subtree):
+            scope['agent']._after_current_tool(
+                lambda: runtime.stop(agent_id, subtree=subtree, reason=f'stopped by {scope["agent_id"]}'))
+            return 'Stop requested.'
         await runtime.stop(agent_id, subtree=subtree, reason=f'stopped by {scope["agent_id"]}')
         return 'Stopped.'
 
@@ -104,6 +118,10 @@ def runtime_tools(runtime: 'AgentRuntime') -> ScopedTools:
                                                               'profile': _string('New profile id.')},
                              'required': ['agent_id', 'profile']})
     async def replace_agent(scope, agent_id, profile):
+        if scope.get('agent_turn') and agent_id == scope['agent_id']:
+            selected = runtime.profiles.get(profile)
+            scope['agent']._after_current_tool(lambda: runtime.replace(agent_id, selected))
+            return {'status': 'replacement_requested'}
         agent = await runtime.replace(agent_id, profile)
         return {'agent_id': agent.id, 'context_id': agent.context_id}
 

@@ -45,7 +45,7 @@ def context_tools(service: ContextService) -> ScopedTools:
 
     @tools.tool('remember', 'Store a durable memory. To correct an existing memory, pass its id as supersedes.',
                 {'type': 'object', 'additionalProperties': False, 'required': ['content'],
-                 'properties': {'content': _STRING, 'kind': {'enum': ['fact', 'preference', 'decision', 'commitment']},
+                 'properties': {'content': _STRING, 'kind': {'type': 'string', 'enum': ['fact', 'preference', 'decision', 'commitment']},
                                 'topic': _STRING, 'supersedes': _STRING}})
     async def remember(scope, content: str, kind: str = 'fact', topic: str | None = None,
                        supersedes: str | None = None):

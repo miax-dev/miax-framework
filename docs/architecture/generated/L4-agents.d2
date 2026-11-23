@@ -49,7 +49,7 @@ direction: down
 }
 "miax.agents.agent"."Agent": {
   shape: class
-  link: "../../../src/miax/agents/agent.py#L151"
+  link: "../../../src/miax/agents/agent.py#L158"
   "+runtime": "'AgentRuntime'"
   "+id": "str"
   "+profile": "AgentProfile"
@@ -57,6 +57,7 @@ direction: down
   "+parent_id": "str | None"
   "+depth": "int"
   "+limits": "AdvisoryLimits"
+  "+origin_request_id": "str | None"
   "+children": "list[str]"
   "+status": "AgentStatus"
   "+tokens": " "
@@ -69,11 +70,13 @@ direction: down
   "-_task": "asyncio.Task | None"
   "-_decision": "asyncio.Future[bool] | None"
   "-_hold": "tuple[str, Mapping[str, Any]] | None"
-  "+__init__(runtime, id, profile, context_id, parent_id, depth, limits)": " "
+  "-_after_tool": "Callable[[], Awaitable[object]] | None"
+  "+__init__(runtime, id, profile, context_id, parent_id, depth, limits, origin_request_id)": " "
   "+info (property)": "AgentInfo"
   "+alive (property)": "bool"
   "+start(hold)": "None"
   "+send(inbound)": "None"
+  "-_after_current_tool(action)": "None"
   "+decide(proceed)": "bool"
   "+async stop()": "None"
   "+async idle()": "None"
@@ -197,6 +200,7 @@ direction: down
   "+depth": "int"
   "+work_item_id": "str | None"
   "+cwd": "str | None"
+  "+origin_request_id": "str | None"
   "+profile": " "
   "+limits": " "
   "+children": "list[str]"
@@ -209,7 +213,7 @@ direction: down
   "-_pending": "Inbound | None"
   "-_request_id": "str | None"
   "-_task": "asyncio.Task | None"
-  "+__init__(runtime, id, adapter, context_id, parent_id, depth, work_item_id, cwd)": " "
+  "+__init__(runtime, id, adapter, context_id, parent_id, depth, work_item_id, cwd, origin_request_id)": " "
   "+info (property)": "AgentInfo"
   "+alive (property)": "bool"
   "+start(hold)": "None"
@@ -327,13 +331,13 @@ direction: down
 }
 "miax.agents.runtime"."AgentNode": {
   shape: class
-  link: "../../../src/miax/agents/runtime.py#L34"
+  link: "../../../src/miax/agents/runtime.py#L36"
   "+info": "AgentInfo"
   "+children": "tuple['AgentNode', ...]"
 }
 "miax.agents.runtime"."Schedule": {
   shape: class
-  link: "../../../src/miax/agents/runtime.py#L40"
+  link: "../../../src/miax/agents/runtime.py#L42"
   "+id": "str"
   "+agent_id": "str"
   "+content": "str"
@@ -342,7 +346,7 @@ direction: down
 }
 "miax.agents.runtime"."AgentRuntime": {
   shape: class
-  link: "../../../src/miax/agents/runtime.py#L52"
+  link: "../../../src/miax/agents/runtime.py#L54"
   "+neural": "NeuralEngine"
   "+contexts": "ContextService"
   "+profiles": "ProfileRegistry | None"
@@ -355,6 +359,7 @@ direction: down
   "-_schedules": "dict[str, tuple[Schedule, asyncio.Task]]"
   "+adapters": "dict[str, ExternalAgentAdapter]"
   "-_scoped": " "
+  "-_registered_tools": "ToolEngine | None"
   "+__init__(neural, contexts, profiles, tools, board, events, scoped, adapters)": " "
   "+async open()": "None"
   "+async close()": "None"
@@ -376,7 +381,7 @@ direction: down
   "-_turn_failed(agent, error)": "None"
   "-_offered(agent)": "tuple[dict[str, Any], dict[str, tuple[str, st..."
   "+tool_specs(agent)": "list[ToolSpec]"
-  "+async call_tool(agent, call)": "ToolResult"
+  "+async call_tool(agent, call, inputs)": "ToolResult"
   "+async create_work(title, created_by, **details)": "WorkItem"
   "+async update_work(item_id, by, notify, **changes)": "WorkItem"
   "+schedule(agent_id, content, delay, every)": "Schedule"
@@ -391,6 +396,7 @@ direction: down
   "-_node(node)": "dict"
   "-_item(item)": "dict"
   "-_string(description)": "dict"
+  "-_includes_caller(runtime, target, caller, subtree)": "bool"
   "+runtime_tools(runtime)": "ScopedTools"
 }
 

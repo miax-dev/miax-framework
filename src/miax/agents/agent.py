@@ -1,7 +1,7 @@
 """One running agent: a loop over an inbox, a shared context and a model."""
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 import json
@@ -174,6 +174,7 @@ class Agent:
         self._task: asyncio.Task | None = None
         self._decision: asyncio.Future[bool] | None = None
         self._hold: tuple[str, Mapping[str, Any]] | None = None
+        self._after_tool: Callable[[], Awaitable[object]] | None = None
 
     @property
     def info(self) -> AgentInfo:
@@ -190,6 +191,11 @@ class Agent:
 
     def send(self, inbound: Inbound) -> None:
         self._inbox.put_nowait(inbound)
+
+    def _after_current_tool(self, action: Callable[[], Awaitable[object]]) -> None:
+        if self._after_tool is not None:
+            raise RuntimeError('A post-tool agent action is already pending.')
+        self._after_tool = action
 
     def decide(self, proceed: bool) -> bool:
         if self._decision is None or self._decision.done():
@@ -230,7 +236,7 @@ class Agent:
             if not await self._limit(kind, details):
                 await self.runtime.stop(self.id)
                 return
-        while True:
+        while self.alive:
             first = self._pending or await self._inbox.get()
             self._pending = None
             batch = [first]
@@ -323,9 +329,14 @@ class Agent:
                 return content or None
             for call in message.tool_calls:
                 self._emit('tool_call', id=call.id, name=call.name, arguments=dict(call.arguments))
-                result = await self.runtime.call_tool(self, call)
+                result = await self.runtime.call_tool(self, call, inputs=batch)
                 await contexts.append(self.context_id, [NewEntry('tool', result.content, author=self.id, data={
                     'tool_call_id': call.id, 'name': call.name, 'is_error': result.is_error, 'code': result.code})],
                     agent_id=self.id)
                 self._emit('tool_result', id=call.id, name=call.name, is_error=result.is_error, code=result.code,
                            content=result.content)
+                if self._after_tool is not None:
+                    action, self._after_tool = self._after_tool, None
+                    await action()
+                    if not self.alive:
+                        return None

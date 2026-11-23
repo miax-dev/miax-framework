@@ -239,7 +239,10 @@ infrastructure merely to reorganize consumer code.
   converting a registered tool into a model-facing `ToolSpec` is the host's
   job. `invoke` validates a detached copy of the arguments before the function
   runs. The host may set a gate that sees the registered tool, its own copy of
-  the checked arguments, and the call identity. Denial is an error result. If
+  the checked arguments, and the call identity. A separate optional
+  context-aware gate and scoped providers can also receive host-supplied
+  invocation context. It describes the caller and inputs but is not proof of
+  user approval. Denial is an error result. If
   the tool is replaced or removed while the gate waits, the result is
   `changed` and nothing runs. With no gate, calling `invoke`
   is the host's decision. The engine does not open a dialog. Hints
@@ -285,8 +288,10 @@ infrastructure merely to reorganize consumer code.
   Storage is `InMemoryStore` or `PostgresStore` (pgvector).
 - **Agents** (`miax.agents`) run profiles (instructions, model, tool globs,
   context policy, advisory limits) as a supervised tree. Each agent has an
-  inbox and a tool loop over the Neural and Tool engines plus scoped context
-  and runtime tools; any agent may start, message, stop or replace others.
+  inbox and a tool loop over the Neural and Tool engines. Context, runtime and
+  host-supplied scoped tools are registered with the Tool Engine for model
+  calls; automatic window assembly continues independently. Without a Tool
+  Engine, agents offer no tools. Any agent may start, message, stop or replace others.
   Limits pause the agent and notify its parent rather than stopping it. A work
   board and schedules coordinate long-running work, and events publish agent
   activity. `Responder` gives a fast first reply that the deep agent may
