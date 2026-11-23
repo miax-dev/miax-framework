@@ -33,8 +33,10 @@ def runtime_tools(runtime: 'AgentRuntime') -> ScopedTools:
 
     @tools.tool('list_profiles', 'List agent profiles that can be started.')
     def list_profiles(scope):
-        return [{'id': profile.id, 'name': profile.name, 'description': profile.description}
-                for profile in runtime.profiles.profiles() if not profile.id.startswith('adhoc:')]
+        return {'profiles': [{'id': profile.id, 'name': profile.name, 'description': profile.description}
+                             for profile in runtime.profiles.profiles() if not profile.id.startswith('adhoc:')],
+                'external_agents': [{'id': adapter.id, 'name': adapter.name, 'description': adapter.description}
+                                    for adapter in runtime.adapters.values()]}
 
     @tools.tool('start_agent', 'Start a sub-agent for a task. Use a profile, or give a name and instructions to '
                 'define a new kind of agent. Its reports arrive as events.', {
@@ -54,6 +56,16 @@ def runtime_tools(runtime: 'AgentRuntime') -> ScopedTools:
             profile = runtime.profiles.ad_hoc(name, instructions, base=caller.profile)
         agent = await runtime.start(profile, task=task, parent_id=caller.id, title=title, context_id=context_id)
         return {'agent_id': agent.id, 'context_id': agent.context_id, 'status': agent.status}
+
+    @tools.tool('start_external_agent', 'Hand a task to an external agent product such as a coding agent. '
+                'list_profiles shows the available ones. Progress is mirrored and its result is reported to you.', {
+                    'type': 'object', 'properties': {
+                        'agent': _string('External agent id.'), 'task': _string('Complete task description.'),
+                        'title': _string('Short title.'), 'cwd': _string('Working directory, if the agent allows.')},
+                    'required': ['agent', 'task']})
+    async def start_external_agent(scope, agent, task, title=None, cwd=None):
+        external = await runtime.start_external(agent, task, parent_id=scope['agent_id'], title=title, cwd=cwd)
+        return {'agent_id': external.id, 'context_id': external.context_id, 'item_id': external.work_item_id}
 
     @tools.tool('message_agent', 'Send a message to another running agent.', {
         'type': 'object', 'properties': {'agent_id': _string('Recipient.'), 'content': _string('Message.')},
