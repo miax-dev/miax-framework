@@ -43,14 +43,17 @@ selected version; it cannot contain a runtime or supervisor package.
 
 `install_local_import` selects one named source and supplies the SHA-256 of
 its exact `bundle.json`. The supervisor rejects an unknown source, a missing
-package, a changed manifest, or a conflicting primary namespace; it never
-falls back to the primary source. The bundle uses the same
-`miax-local-bundle/1` format, including its `bootstrap` declaration. The
-application is responsible for making the directory service-readable,
-verifying any upstream downloads, obtaining consent, and publishing a complete
-bundle. A local checksum is not publisher authentication. Import sources are
-not fetched by the supervisor and do not alter its primary source or automatic
-update checks.
+package, a changed manifest (including between planning and execution), or a
+conflicting primary namespace; it never falls back to the primary source. An
+import can use `miax-local-import/1`,
+containing only `format` and `catalog`; it is not a standalone installer and
+does not declare a bootstrap. Existing `miax-local-bundle/1` imports remain
+supported. A primary local build still requires its bootstrap and cannot use
+the import-only format. The application is responsible for making the directory
+service-readable, verifying any upstream downloads, obtaining consent, and
+publishing a complete bundle. A local checksum is not publisher authentication.
+Import sources are not fetched by the supervisor and do not alter its primary
+source or automatic update checks.
 
 Imported packages use the same inventory, journal, extraction limits,
 activation and rollback as other packages. `list_packages` shows installed

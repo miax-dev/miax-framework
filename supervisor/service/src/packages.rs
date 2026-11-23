@@ -634,8 +634,13 @@ impl Inner {
                 let plan = self
                     .plan_install(&request, Some((source, &expected_bundle)))
                     .await?;
-                self.apply(operation_id, plan, true, Some(&source.directory))
-                    .await
+                self.apply(
+                    operation_id,
+                    plan,
+                    true,
+                    Some((&source.directory, &expected_bundle)),
+                )
+                .await
             }
             Job::Update(params) => {
                 let explicit = params.packages.is_some();
@@ -848,9 +853,21 @@ impl Inner {
         operation_id: Uuid,
         plan: Plan,
         explicit: bool,
-        import: Option<&Path>,
+        import: Option<(&Path, &str)>,
     ) -> Result<Outcome, ControlError> {
         if plan.is_empty() {
+            if let Some((directory, expected_sha256)) = import {
+                let source = self
+                    .manager
+                    .local_import_catalog(directory)
+                    .map_err(|failure| map_error(failure, true))?;
+                if source.sha256 != expected_sha256 {
+                    return Err(error(
+                        ControlErrorCode::CatalogInvalid,
+                        "the selected local import changed; review it before installing",
+                    ));
+                }
+            }
             let switch = if import.is_some() {
                 None
             } else {
@@ -888,10 +905,15 @@ impl Inner {
         };
         let progress = |event| tracker.event(event);
         let installed = match import {
-            Some(directory) => {
+            Some((directory, expected_sha256)) => {
                 self.manager
-                    .execute_cancellable_from_local_import(
-                        directory, &plan, &guard, &progress, &cancelled,
+                    .execute_cancellable_from_local_import_checked(
+                        directory,
+                        expected_sha256,
+                        &plan,
+                        &guard,
+                        &progress,
+                        &cancelled,
                     )
                     .await
             }
@@ -1552,8 +1574,8 @@ mod tests {
         let primary = root.join("primary");
         let imported = root.join("imported");
         let payload_hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-        for (directory, packages) in [
-            (&primary, json!([])),
+        for (directory, packages, format) in [
+            (&primary, json!([]), "miax-local-bundle/1"),
             (
                 &imported,
                 json!([{
@@ -1569,21 +1591,25 @@ mod tests {
                         }
                     }]
                 }]),
+                "miax-local-import/1",
             ),
         ] {
             fs::create_dir(&directory).unwrap();
             fs::write(directory.join("payload"), b"abc").unwrap();
+            let mut manifest = json!({
+                "format": format,
+                "catalog": {
+                    "schema_version": 1, "generated_at": "2026-01-01T00:00:00Z",
+                    "sequence": 1, "channels": {"stable": {}}, "packages": packages
+                }
+            });
+            if format == "miax-local-bundle/1" {
+                manifest["bootstrap"] =
+                    json!({"path": "payload", "sha256": payload_hash, "size": 3});
+            }
             fs::write(
                 directory.join("bundle.json"),
-                serde_json::to_vec(&json!({
-                    "format": "miax-local-bundle/1",
-                    "bootstrap": {"path": "payload", "sha256": payload_hash, "size": 3},
-                    "catalog": {
-                        "schema_version": 1, "generated_at": "2026-01-01T00:00:00Z",
-                        "sequence": 1, "channels": {"stable": {}}, "packages": packages
-                    }
-                }))
-                .unwrap(),
+                serde_json::to_vec(&manifest).unwrap(),
             )
             .unwrap();
         }
@@ -1606,7 +1632,7 @@ mod tests {
             id: "speech-upstream-model".into(),
             version: None,
         };
-        let bundle_hash = miax_supervisor_packages::local::LocalBundle::open(&imported)
+        let bundle_hash = miax_supervisor_packages::local::LocalImport::open(&imported)
             .unwrap()
             .sha256;
         service.handle.block_on(async {
@@ -1645,8 +1671,8 @@ mod tests {
             );
             let selected = Job::InstallLocalImport(InstallLocalImportParams {
                 source: "speech".into(),
-                bundle_sha256: bundle_hash,
-                packages: vec![spec],
+                bundle_sha256: bundle_hash.clone(),
+                packages: vec![spec.clone()],
                 channel: None,
             });
             assert!(service.inner.run(Uuid::new_v4(), selected).await.is_ok());
@@ -1654,18 +1680,50 @@ mod tests {
             let model = inventory.get("speech-upstream-model").unwrap();
             assert_eq!(fs::read(model.path.join("model")).unwrap(), b"abc");
 
+            let source = service.inner.local_import_sources.get("speech").unwrap();
+            let plan = service
+                .inner
+                .plan_install(
+                    &InstallParams {
+                        packages: vec![spec],
+                        channel: None,
+                    },
+                    Some((source, &bundle_hash)),
+                )
+                .await
+                .unwrap();
+            assert!(plan.is_empty());
+            let manifest_path = imported.join("bundle.json");
+            let original = fs::read(&manifest_path).unwrap();
+            let mut changed = original.clone();
+            changed.push(b'\n');
+            fs::write(&manifest_path, changed).unwrap();
+            let failure = match service
+                .inner
+                .apply(
+                    Uuid::new_v4(),
+                    plan,
+                    true,
+                    Some((&source.directory, &bundle_hash)),
+                )
+                .await
+            {
+                Err(failure) => failure,
+                Ok(_) => panic!("a changed empty plan must not succeed"),
+            };
+            assert_eq!(failure.code, ControlErrorCode::CatalogInvalid);
+            fs::write(&manifest_path, original).unwrap();
+
             let replacement_hash = "cb8379ac2098aa165029e3938a51da0bcecfc008fd6795f401178647f96c5b34";
             fs::write(imported.join("payload"), b"def").unwrap();
-            let manifest_path = imported.join("bundle.json");
             let mut manifest: serde_json::Value =
                 serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
-            manifest["bootstrap"]["sha256"] = json!(replacement_hash);
             manifest["catalog"]["packages"][0]["versions"][0]["artifacts"][current_target()]
                 ["sha256"] = json!(replacement_hash);
             fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
             let replacement = Job::InstallLocalImport(InstallLocalImportParams {
                 source: "speech".into(),
-                bundle_sha256: miax_supervisor_packages::local::LocalBundle::open(&imported)
+                bundle_sha256: miax_supervisor_packages::local::LocalImport::open(&imported)
                     .unwrap()
                     .sha256,
                 packages: vec![PackageSpec {
