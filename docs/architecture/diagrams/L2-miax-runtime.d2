@@ -81,7 +81,16 @@ capabilities: "Capabilities" {
     link: ./L3-event.svg
   }
   daemons: "Daemons" {class: planned; tooltip: "Planned. Not part of the Event Engine."}
-  deferred: "Memory, context" {class: planned; tooltip: "Placeholders only. Memory and context may become one capability. No implementation or API."}
+  context: "Context and memory\nContextService" {
+    class: component
+    tooltip: "Implemented. Append-only contexts owned by the service with one writer at a time and handover, memories, topics, entities and hybrid recall. In-memory or PostgreSQL with pgvector."
+    link: ../../../src/miax/context/service.py
+  }
+  agents: "Agent runtime\nAgentRuntime, Responder" {
+    class: component
+    tooltip: "Implemented. Profiles run as a supervised agent tree with inboxes and a tool loop, advisory limits, a work board, schedules, a fast/deep responder and external agent adapters. No persona or interaction policy. Click for internals."
+    link: ./L3-agents.svg
+  }
 }
 
 
@@ -101,3 +110,8 @@ capabilities.tools -> capabilities.identity: "Identity.new() per tool and call" 
 host -> capabilities.neural: "submit inference" {class: calls}
 host -> capabilities.events: "publish; owning module pulls" {class: calls}
 host -> capabilities.tools: "list specs; invoke by name; optional gate" {class: calls}
+host -> capabilities.agents: "profiles; start, send, stop" {class: calls}
+capabilities.agents -> capabilities.neural: "TextGeneration per step" {class: calls}
+capabilities.agents -> capabilities.tools: "invoke allowed tools" {class: calls}
+capabilities.agents -> capabilities.context: "attach, append, assemble window" {class: calls}
+capabilities.agents -> capabilities.events: "publish agent events" {class: calls}

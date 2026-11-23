@@ -49,9 +49,12 @@ are not instructions to implement them.
   may add `EventEngineModule` through the module manager. Core does not construct
   the engine. Owners pull; the engine does not call handlers, acknowledge,
   retry, replay, or leave the process.
-- MIAX does not ship an assistant runtime, chat server, assistant database, or
-  automatic tool loop. Hosts compose inference, tool execution, and their own
-  interaction policies. Recovery and spending controls are explicit opt-ins.
+- `miax.agents` is the agent mechanism: profiles, a supervised agent tree with
+  per-agent inboxes and a tool loop, a work board, schedules, advisory limits
+  that pause and notify instead of stopping, a fast/deep responder and adapters
+  that mirror external agent products. It ships no persona, chat server or
+  interaction policy; the host supplies profiles and decides what reaches the
+  user. Recovery and spending controls remain explicit opt-ins.
 - `miax.tools` gives each tool and each attempt its own `Identity`. Tools are
   keyed by provider and name, and the engine does not depend on `miax.neural`;
   schema validation is replaceable. The host calls `invoke`
@@ -69,10 +72,15 @@ are not instructions to implement them.
   The module id is the module's only identifier. Identities name modules,
   requests, event subscriptions, tools, calls, and later daemons, not product
   or user identity. Catalog weight evidence stays a separate fact.
-- Memory and context are placeholders, not APIs. They may become one capability.
+- `miax.context` is one service for contexts and memory. Contexts are
+  append-only, owned by the service and written by one attached agent at a
+  time, so they outlive agents and can be handed over. Memories, topics,
+  entities and hybrid recall sit beside them. Storage is replaceable (in-memory
+  or PostgreSQL with pgvector); records carry device and time for later sync.
 - `supervisor/` is the optional Rust workspace. Its `service/` crate supplies
   the Supervisor library and default binary; runtime control, package activation
-  and shutdown share the `ManagedRuntime` contract.
+  and shutdown share the `ManagedRuntime` contract. Configured auxiliary
+  services (such as a database) start before and stop after the runtime.
 
 ## Behavioral guardrails
 

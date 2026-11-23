@@ -4,11 +4,29 @@
 direction: right
 
 "miax": "miax" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/__init__.py"}
+"miax.agents": "miax.agents" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/agents/__init__.py"}
+"miax.agents"."miax.agents.agent": "miax.agents.agent" {class: component; tooltip: "agent.py"; link: "../../../src/miax/agents/agent.py"}
+"miax.agents"."miax.agents.board": "miax.agents.board" {class: component; tooltip: "board.py"; link: "../../../src/miax/agents/board.py"}
+"miax.agents"."miax.agents.external": "miax.agents.external" {class: component; tooltip: "external.py"; link: "../../../src/miax/agents/external.py"}
+"miax.agents"."miax.agents.module": "miax.agents.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/agents/module.py"}
+"miax.agents"."miax.agents.profiles": "miax.agents.profiles" {class: component; tooltip: "profiles.py"; link: "../../../src/miax/agents/profiles.py"}
+"miax.agents"."miax.agents.responder": "miax.agents.responder" {class: component; tooltip: "responder.py"; link: "../../../src/miax/agents/responder.py"}
+"miax.agents"."miax.agents.runtime": "miax.agents.runtime" {class: component; tooltip: "runtime.py"; link: "../../../src/miax/agents/runtime.py"}
+"miax.agents"."miax.agents.tools": "miax.agents.tools" {class: component; tooltip: "tools.py"; link: "../../../src/miax/agents/tools.py"}
 "miax.audio": "miax.audio" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/audio/__init__.py"}
 "miax.audio"."miax.audio._process": "miax.audio._process" {class: component; tooltip: "_process.py"; link: "../../../src/miax/audio/_process.py"}
 "miax.audio"."miax.audio.clip": "miax.audio.clip" {class: component; tooltip: "clip.py"; link: "../../../src/miax/audio/clip.py"}
 "miax.audio"."miax.audio.ffmpeg": "miax.audio.ffmpeg" {class: component; tooltip: "ffmpeg.py"; link: "../../../src/miax/audio/ffmpeg.py"}
 "miax.context": "miax.context" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/context/__init__.py"}
+"miax.context"."miax.context.consolidation": "miax.context.consolidation" {class: component; tooltip: "consolidation.py"; link: "../../../src/miax/context/consolidation.py"}
+"miax.context"."miax.context.module": "miax.context.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/context/module.py"}
+"miax.context"."miax.context.postgres": "miax.context.postgres" {class: component; tooltip: "postgres.py"; link: "../../../src/miax/context/postgres.py"}
+"miax.context"."miax.context.recall": "miax.context.recall" {class: component; tooltip: "recall.py"; link: "../../../src/miax/context/recall.py"}
+"miax.context"."miax.context.records": "miax.context.records" {class: component; tooltip: "records.py"; link: "../../../src/miax/context/records.py"}
+"miax.context"."miax.context.service": "miax.context.service" {class: component; tooltip: "service.py"; link: "../../../src/miax/context/service.py"}
+"miax.context"."miax.context.store": "miax.context.store" {class: component; tooltip: "store.py"; link: "../../../src/miax/context/store.py"}
+"miax.context"."miax.context.tools": "miax.context.tools" {class: component; tooltip: "tools.py"; link: "../../../src/miax/context/tools.py"}
+"miax.context"."miax.context.window": "miax.context.window" {class: component; tooltip: "window.py"; link: "../../../src/miax/context/window.py"}
 "miax.core": "miax.core" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/core/__init__.py"}
 "miax.core"."miax.core.kernel": "miax.core.kernel" {class: component; tooltip: "kernel.py"; link: "../../../src/miax/core/kernel.py"}
 "miax.core"."miax.core.manager": "miax.core.manager" {class: component; tooltip: "manager.py"; link: "../../../src/miax/core/manager.py"}
@@ -20,7 +38,6 @@ direction: right
 "miax.identity": "miax.identity" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/identity/__init__.py"}
 "miax.identity"."miax.identity.registry": "miax.identity.registry" {class: component; tooltip: "registry.py"; link: "../../../src/miax/identity/registry.py"}
 "miax.identity"."miax.identity.value": "miax.identity.value" {class: component; tooltip: "value.py"; link: "../../../src/miax/identity/value.py"}
-"miax.memory": "miax.memory" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/memory/__init__.py"}
 "miax.neural": "miax.neural" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/__init__.py"}
 "miax.neural"."miax.neural.budget": "miax.neural.budget" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/budget/__init__.py"}
 "miax.neural"."miax.neural.budget.spending": "miax.neural.budget.spending" {class: component; tooltip: "spending.py"; link: "../../../src/miax/neural/budget/spending.py"}
@@ -62,18 +79,100 @@ direction: right
 "miax.tools": "miax.tools" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/tools/__init__.py"}
 "miax.tools"."miax.tools.engine": "miax.tools.engine" {class: component; tooltip: "engine.py"; link: "../../../src/miax/tools/engine.py"}
 "miax.tools"."miax.tools.module": "miax.tools.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/tools/module.py"}
+"miax.tools"."miax.tools.scoped": "miax.tools.scoped" {class: component; tooltip: "scoped.py"; link: "../../../src/miax/tools/scoped.py"}
 "miax.tools"."miax.tools.system": "miax.tools.system" {class: component; tooltip: "system.py"; link: "../../../src/miax/tools/system.py"}
+"miax.agents".class: boundary
 "miax.audio".class: boundary
+"miax.context".class: boundary
 "miax.core".class: boundary
 "miax.event".class: boundary
 "miax.identity".class: boundary
 "miax.neural".class: boundary
 "miax.supervisor".class: boundary
 "miax.tools".class: boundary
+"miax.agents" -> "miax.agents"."miax.agents.agent" {class: knows}
+"miax.agents" -> "miax.agents"."miax.agents.board" {class: knows}
+"miax.agents" -> "miax.agents"."miax.agents.external" {class: knows}
+"miax.agents" -> "miax.agents"."miax.agents.module" {class: knows}
+"miax.agents" -> "miax.agents"."miax.agents.profiles" {class: knows}
+"miax.agents" -> "miax.agents"."miax.agents.responder" {class: knows}
+"miax.agents" -> "miax.agents"."miax.agents.runtime" {class: knows}
+"miax.agents" -> "miax.agents"."miax.agents.tools" {class: knows}
+"miax.agents"."miax.agents.agent" -> "miax.agents"."miax.agents.profiles" {class: knows}
+"miax.agents"."miax.agents.agent" -> "miax.agents"."miax.agents.runtime" {class: knows}
+"miax.agents"."miax.agents.agent" -> "miax.context" {class: knows}
+"miax.agents"."miax.agents.agent" -> "miax.context"."miax.context.records" {class: knows}
+"miax.agents"."miax.agents.agent" -> "miax.neural" {class: knows}
+"miax.agents"."miax.agents.agent" -> "miax.neural"."miax.neural.text.messages" {class: knows}
+"miax.agents"."miax.agents.board" -> "miax.agents"."miax.agents.profiles" {class: knows}
+"miax.agents"."miax.agents.board" -> "miax.context"."miax.context.records" {class: knows}
+"miax.agents"."miax.agents.external" -> "miax.agents"."miax.agents.agent" {class: knows}
+"miax.agents"."miax.agents.external" -> "miax.agents"."miax.agents.profiles" {class: knows}
+"miax.agents"."miax.agents.external" -> "miax.agents"."miax.agents.runtime" {class: knows}
+"miax.agents"."miax.agents.external" -> "miax.context" {class: knows}
+"miax.agents"."miax.agents.external" -> "miax.context"."miax.context.records" {class: knows}
+"miax.agents"."miax.agents.module" -> "miax.agents"."miax.agents.runtime" {class: knows}
+"miax.agents"."miax.agents.module" -> "miax.core"."miax.core.module" {class: knows}
+"miax.agents"."miax.agents.module" -> "miax.event" {class: knows}
+"miax.agents"."miax.agents.profiles" -> "miax.context" {class: knows}
+"miax.agents"."miax.agents.profiles" -> "miax.context"."miax.context.records" {class: knows}
+"miax.agents"."miax.agents.profiles" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
+"miax.agents"."miax.agents.responder" -> "miax.agents"."miax.agents.agent" {class: knows}
+"miax.agents"."miax.agents.responder" -> "miax.agents"."miax.agents.profiles" {class: knows}
+"miax.agents"."miax.agents.responder" -> "miax.agents"."miax.agents.runtime" {class: knows}
+"miax.agents"."miax.agents.responder" -> "miax.context" {class: knows}
+"miax.agents"."miax.agents.responder" -> "miax.neural" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.agents"."miax.agents.agent" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.agents"."miax.agents.board" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.agents"."miax.agents.external" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.agents"."miax.agents.profiles" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.agents"."miax.agents.tools" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.context" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.context"."miax.context.records" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.event" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.identity" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.neural" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.neural"."miax.neural.text.messages" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.tools" {class: knows}
+"miax.agents"."miax.agents.runtime" -> "miax.tools"."miax.tools.engine" {class: knows}
+"miax.agents"."miax.agents.tools" -> "miax.agents"."miax.agents.board" {class: knows}
+"miax.agents"."miax.agents.tools" -> "miax.agents"."miax.agents.runtime" {class: knows}
+"miax.agents"."miax.agents.tools" -> "miax.tools" {class: knows}
 "miax.audio" -> "miax.audio"."miax.audio.clip" {class: knows}
 "miax.audio" -> "miax.audio"."miax.audio.ffmpeg" {class: knows}
 "miax.audio"."miax.audio.ffmpeg" -> "miax.audio"."miax.audio._process" {class: knows}
 "miax.audio"."miax.audio.ffmpeg" -> "miax.audio"."miax.audio.clip" {class: knows}
+"miax.context" -> "miax.context"."miax.context.consolidation" {class: knows}
+"miax.context" -> "miax.context"."miax.context.module" {class: knows}
+"miax.context" -> "miax.context"."miax.context.recall" {class: knows}
+"miax.context" -> "miax.context"."miax.context.records" {class: knows}
+"miax.context" -> "miax.context"."miax.context.service" {class: knows}
+"miax.context" -> "miax.context"."miax.context.store" {class: knows}
+"miax.context" -> "miax.context"."miax.context.tools" {class: knows}
+"miax.context" -> "miax.context"."miax.context.window" {class: knows}
+"miax.context"."miax.context.consolidation" -> "miax.context"."miax.context.records" {class: knows}
+"miax.context"."miax.context.consolidation" -> "miax.context"."miax.context.service" {class: knows}
+"miax.context"."miax.context.consolidation" -> "miax.neural"."miax.neural.text.generation" {class: knows}
+"miax.context"."miax.context.consolidation" -> "miax.neural"."miax.neural.text.messages" {class: knows}
+"miax.context"."miax.context.module" -> "miax.context"."miax.context.consolidation" {class: knows}
+"miax.context"."miax.context.module" -> "miax.context"."miax.context.service" {class: knows}
+"miax.context"."miax.context.module" -> "miax.core"."miax.core.module" {class: knows}
+"miax.context"."miax.context.module" -> "miax.event" {class: knows}
+"miax.context"."miax.context.module" -> "miax.identity" {class: knows}
+"miax.context"."miax.context.postgres" -> "miax.context"."miax.context.records" {class: knows}
+"miax.context"."miax.context.postgres" -> "miax.context"."miax.context.store" {class: knows}
+"miax.context"."miax.context.recall" -> "miax.context"."miax.context.records" {class: knows}
+"miax.context"."miax.context.recall" -> "miax.neural"."miax.neural.vectors.operations" {class: knows}
+"miax.context"."miax.context.service" -> "miax.context"."miax.context.recall" {class: knows}
+"miax.context"."miax.context.service" -> "miax.context"."miax.context.records" {class: knows}
+"miax.context"."miax.context.service" -> "miax.context"."miax.context.store" {class: knows}
+"miax.context"."miax.context.store" -> "miax.context"."miax.context.records" {class: knows}
+"miax.context"."miax.context.tools" -> "miax.context"."miax.context.records" {class: knows}
+"miax.context"."miax.context.tools" -> "miax.context"."miax.context.service" {class: knows}
+"miax.context"."miax.context.tools" -> "miax.tools"."miax.tools.engine" {class: knows}
+"miax.context"."miax.context.tools" -> "miax.tools"."miax.tools.scoped" {class: knows}
+"miax.context"."miax.context.window" -> "miax.context"."miax.context.records" {class: knows}
+"miax.context"."miax.context.window" -> "miax.context"."miax.context.service" {class: knows}
 "miax.core" -> "miax.core"."miax.core.kernel" {class: knows}
 "miax.core" -> "miax.core"."miax.core.manager" {class: knows}
 "miax.core" -> "miax.core"."miax.core.module" {class: knows}
@@ -202,7 +301,9 @@ direction: right
 "miax.neural"."miax.neural.vectors.operations" -> "miax.neural"."miax.neural.vectors.contracts" {class: knows}
 "miax.tools" -> "miax.tools"."miax.tools.engine" {class: knows}
 "miax.tools" -> "miax.tools"."miax.tools.module" {class: knows}
+"miax.tools" -> "miax.tools"."miax.tools.scoped" {class: knows}
 "miax.tools"."miax.tools.engine" -> "miax.identity" {class: knows}
 "miax.tools"."miax.tools.module" -> "miax.core"."miax.core.module" {class: knows}
 "miax.tools"."miax.tools.module" -> "miax.tools"."miax.tools.engine" {class: knows}
+"miax.tools"."miax.tools.scoped" -> "miax.tools"."miax.tools.engine" {class: knows}
 "miax.tools"."miax.tools.system" -> "miax.tools"."miax.tools.engine" {class: knows}

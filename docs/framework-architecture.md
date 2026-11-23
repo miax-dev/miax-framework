@@ -272,10 +272,30 @@ infrastructure merely to reorganize consumer code.
 - **Supervisor client** (`miax.supervisor.client`) speaks the local control
   protocol independently of any consuming application.
 
-There is no preassembled assistant, conversation runner, automatic tool loop,
-chat HTTP app, or assistant database. The application assembles the building
-blocks and owns those choices. `miax.memory` and `miax.context` are placeholders;
-whether they become one capability is open. Component identity is the
+- **Context and memory** (`miax.context`) is one service. A context is an
+  append-only history owned by the service, not by an agent; one agent writes
+  it at a time and it can be handed to another (for example an upgraded
+  agent). Contexts nest, so a task context can sit under the context of the
+  agent that started it. Memories are durable knowledge promoted from contexts;
+  topics are overlapping relevance labels; entities and relations link them.
+  Recall fuses keyword, semantic and topic rankings, with optional reranking.
+  Windows are assembled within a token budget from a summary, recent entries,
+  memories, a topic index and opened topics, so agents see headings first and
+  open what they need. A consolidator summarizes and promotes memories.
+  Storage is `InMemoryStore` or `PostgresStore` (pgvector).
+- **Agents** (`miax.agents`) run profiles (instructions, model, tool globs,
+  context policy, advisory limits) as a supervised tree. Each agent has an
+  inbox and a tool loop over the Neural and Tool engines plus scoped context
+  and runtime tools; any agent may start, message, stop or replace others.
+  Limits pause the agent and notify its parent rather than stopping it. A work
+  board and schedules coordinate long-running work, and events publish agent
+  activity. `Responder` gives a fast first reply that the deep agent may
+  extend or revise. External agent products (Claude Code, Codex, OpenHands)
+  join the tree through adapters mirrored into a context and a work item.
+
+There is no preassembled assistant persona, conversation policy, chat HTTP app,
+or assistant database. The application assembles the building blocks and owns
+those choices. Component identity is the
 `Identity` value in `miax.identity`, not product or user identity. Use an
 `IdentityRegistry` with a path only when identities must be tracked across
 processes.

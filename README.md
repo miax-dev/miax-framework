@@ -1,8 +1,9 @@
 # MIAX framework
 
 Reusable building blocks for AI applications: a Core kernel, inference, tools,
-speech/audio, and optional supervision. Consumers choose and compose the parts
-they need. MIAX does not implement a finished assistant or prescribe a tool loop.
+context and memory, an agent runtime, speech/audio, and optional supervision.
+Consumers choose and compose the parts they need. MIAX supplies agent mechanisms
+but no finished assistant, persona or interaction policy.
 
 ## Repository layout
 
