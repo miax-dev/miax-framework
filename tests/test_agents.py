@@ -4,7 +4,7 @@ import unittest
 
 from miax.agents import claude_code, AdvisoryLimits, AgentProfile, AgentRuntime, ModelChoice, ProfileRegistry, Responder
 from miax.agents.agent import render_window
-from miax.context import ContextService, InMemoryStore, assemble
+from miax.context import ContextService, InMemoryStore, NewEntry, assemble
 from miax.neural import Capabilities, NeuralEngine
 from miax.neural.providers.contracts import ModelConnection
 from miax.neural.text.messages import ToolCall
@@ -101,17 +101,41 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
         await agent.idle()
         self.assertEqual(self.kinds('main', 'message')[-1]['text'], 'Finished.')
 
+    async def test_identified_requests_have_separate_events_and_are_not_batched(self):
+        runtime = await self.runtime({'main': [['First.'], ['Second.']]}, profile('main', 'main'))
+        agent = await runtime.start('main', id='main')
+        runtime.send('main', 'First request', request_id='request-1')
+        runtime.send('main', 'Second request', request_id='request-2')
+        await agent.idle()
+        messages = [event for event in self.events if event.kind == 'message']
+        self.assertEqual([(event.request_id, event.data['text']) for event in messages],
+                         [('request-1', 'First.'), ('request-2', 'Second.')])
+        self.assertEqual(len(self.provider.seen), 2)
+
+    async def test_origin_is_descriptive_data_not_a_delivery_address(self):
+        context = await self.contexts.create_context('conversation', 'Conversation')
+        await self.contexts.append(context.id, [NewEntry('user', 'Hello', data={'origin': {
+            'interface': 'chat', 'device': 'laptop', 'capabilities': ['text'],
+            'reply_to': 'private-route',
+        }})])
+        messages = render_window('Instructions', await assemble(self.contexts, context.id))
+        self.assertIn('"interface": "chat"', messages[-1].content)
+        self.assertIn('"device": "laptop"', messages[-1].content)
+        self.assertNotIn('private-route', messages[-1].content)
+
     async def test_fast_reply_then_silent_deep_agent(self):
         runtime = await self.runtime({'fast': [['Hi there!']], 'deep': [['<no-follow-up/>']]},
                                      profile('main', 'deep'))
         agent = await runtime.start('main', id='main')
         responder = Responder(runtime, 'main', fast=ModelChoice('test', 'fast'))
-        self.assertEqual(await responder.respond('Hello'), 'Hi there!')
+        self.assertEqual(await responder.respond('Hello', request_id='request-1'), 'Hi there!')
         await agent.idle()
         history = await self.contexts.history(agent.context_id)
         self.assertEqual([(entry.role, entry.author) for entry in history],
                          [('user', 'user'), ('assistant', 'fast-responder')])
         self.assertTrue(self.kinds('main', 'message')[-1]['silent'])
+        self.assertEqual([event.request_id for event in self.events if event.kind == 'message'],
+                         ['request-1', 'request-1'])
         self.assertEqual(self.provider.seen[-1][1][-1].content, '[system] Continue as instructed above.')
 
     async def test_external_agent_is_mirrored_and_reports(self):
@@ -135,6 +159,20 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
         reports = [entry.content for entry in await self.contexts.history(main.context_id) if entry.role == 'event']
         self.assertEqual(len(reports), 1)
         self.assertIn('Fixed the bug.', reports[0])
+
+    async def test_external_requests_are_correlated_individually(self):
+        script = 'import json; print(json.dumps({"type": "result", "result": "Done."}))'
+        adapter = claude_code(executable=sys.executable)
+        adapter.command = lambda task, session: [sys.executable, '-c', script]
+        runtime = await self.runtime({})
+        external = await runtime.start_external(adapter, 'Initial task')
+        await external.idle()
+        runtime.send(external.id, 'First request', request_id='request-1')
+        runtime.send(external.id, 'Second request', request_id='request-2')
+        await external.idle()
+        finals = [event for event in self.events
+                  if event.agent_id == external.id and event.kind == 'message' and event.data.get('final')]
+        self.assertEqual([event.request_id for event in finals], [None, 'request-1', 'request-2'])
 
 
 if __name__ == '__main__':

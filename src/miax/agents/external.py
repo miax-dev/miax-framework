@@ -209,6 +209,8 @@ class ExternalAgent:
         self.paused_for = None
         self.created_at = now()
         self._inbox: asyncio.Queue[Inbound] = asyncio.Queue()
+        self._pending: Inbound | None = None
+        self._request_id: str | None = None
         self._task: asyncio.Task | None = None
 
     @property
@@ -230,7 +232,7 @@ class ExternalAgent:
         return False
 
     async def idle(self) -> None:
-        while self.alive and (self.status != 'idle' or not self._inbox.empty()):
+        while self.alive and (self.status != 'idle' or self._pending is not None or not self._inbox.empty()):
             await asyncio.sleep(0.005)
 
     async def stop(self) -> None:
@@ -247,7 +249,10 @@ class ExternalAgent:
     def _set(self, status: str) -> None:
         if self.status != 'stopped':
             self.status = status
-            self.runtime._emit(AgentEvent(self.id, 'status', {'status': status}))
+            self._emit('status', status=status)
+
+    def _emit(self, kind: str, **data) -> None:
+        self.runtime._emit(AgentEvent(self.id, kind, data, request_id=self._request_id))
 
     async def _append(self, role: str, content: str, **data) -> None:
         await self.runtime.contexts.append(self.context_id, [NewEntry(role, content, author=self.id, data=data)],
@@ -255,9 +260,16 @@ class ExternalAgent:
 
     async def _run(self) -> None:
         while True:
-            batch = [await self._inbox.get()]
+            first = self._pending or await self._inbox.get()
+            self._pending = None
+            batch = [first]
             while not self._inbox.empty():
-                batch.append(self._inbox.get_nowait())
+                item = self._inbox.get_nowait()
+                if first.request_id is not None or item.request_id is not None:
+                    self._pending = item
+                    break
+                batch.append(item)
+            self._request_id = first.request_id
             self._set('working')
             new = [NewEntry(item.role, item.content, author=item.sender, data=item.data)
                    for item in batch if not item.recorded]
@@ -273,11 +285,10 @@ class ExternalAgent:
                     elif event.kind == 'text' and event.text:
                         last = event.text
                         await self._append('assistant', event.text)
-                        self.runtime._emit(AgentEvent(self.id, 'message', {'text': event.text, 'final': False}))
+                        self._emit('message', text=event.text, final=False)
                     elif event.kind == 'tool':
                         await self._append('event', _summary(event), external_tool=event.text)
-                        self.runtime._emit(AgentEvent(self.id, 'tool_call', {'name': event.text,
-                                                                             'arguments': dict(event.data)}))
+                        self._emit('tool_call', name=event.text, arguments=dict(event.data))
                     elif event.kind == 'result':
                         final = event.text or last
                         if event.text and event.text != last:
@@ -291,15 +302,16 @@ class ExternalAgent:
                 log.exception('External agent %s failed', self.id)
                 failure = str(error)
             if failure and not final:
-                self.runtime._emit(AgentEvent(self.id, 'error', {'message': failure}))
+                self._emit('error', message=failure)
                 await self._work(status='blocked', note=failure[:MAX_MIRRORED])
                 self.runtime._turn_failed(self, RuntimeError(failure))
             else:
                 final = final or last
-                self.runtime._emit(AgentEvent(self.id, 'message', {'text': final or '', 'final': True}))
+                self._emit('message', text=final or '', final=True)
                 await self._work(status='done', result=(final or '')[:MAX_MIRRORED])
                 self.runtime._turn_finished(self, final, batch)
             self._set('idle')
+            self._request_id = None
 
     async def _work(self, **changes) -> None:
         if self.work_item_id:

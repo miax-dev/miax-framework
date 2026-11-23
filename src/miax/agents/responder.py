@@ -46,12 +46,13 @@ class Responder:
             return 'deep_only'
         return self.mode
 
-    async def respond(self, content: str, *, sender: str = 'user', data: Mapping[str, Any] | None = None
+    async def respond(self, content: str, *, sender: str = 'user', data: Mapping[str, Any] | None = None,
+                      request_id: str | None = None
                       ) -> str | None:
         """Record the message, give the fast reply if any, then hand over to the deep agent."""
         mode = self.effective_mode()
         if mode == 'deep_only':
-            self.runtime.send(self.agent_id, content, sender=sender, data=data)
+            self.runtime.send(self.agent_id, content, sender=sender, data=data, request_id=request_id)
             return None
         agent = self.runtime.agent(self.agent_id)
         contexts = self.runtime.contexts
@@ -59,21 +60,22 @@ class Responder:
                               agent_id=agent.id)
         reply = None
         try:
-            reply = await self._fast(agent.context_id, content)
+            reply = await self._fast(agent.context_id, content, request_id)
         except Exception as error:
             log.warning('Fast responder failed: %s', error)
-            self.runtime._emit(AgentEvent(agent.id, 'error', {'responder': 'fast', 'message': str(error)}))
+            self.runtime._emit(AgentEvent(agent.id, 'error', {'responder': 'fast', 'message': str(error)},
+                                          request_id=request_id))
         if reply:
             await contexts.append(agent.context_id, [NewEntry('assistant', reply, author='fast-responder',
                                                               data={'responder': 'fast'})], agent_id=agent.id)
             self.runtime._emit(AgentEvent(agent.id, 'message', {'text': reply, 'final': mode == 'fast_only',
-                                                                'responder': 'fast'}))
+                                                                'responder': 'fast'}, request_id=request_id))
         if mode == 'dual' or not reply:
             self.runtime.send(self.agent_id, content, sender=sender, data=data, recorded=True,
-                              guidance=FOLLOW_UP if reply else None)
+                              guidance=FOLLOW_UP if reply else None, request_id=request_id)
         return reply
 
-    async def _fast(self, context_id: str, query: str) -> str:
+    async def _fast(self, context_id: str, query: str, request_id: str | None) -> str:
         window = await assemble(self.runtime.contexts, context_id, budget=self.budget, query=query,
                                 topic_index=False)
         handle = self.runtime.neural.infer(TextGeneration(
@@ -82,7 +84,8 @@ class Responder:
         try:
             async for event in handle.events():
                 if isinstance(event, InferenceDelta) and isinstance(event.delta, str):
-                    self.runtime._emit(AgentEvent(self.agent_id, 'delta', {'text': event.delta, 'responder': 'fast'}))
+                    self.runtime._emit(AgentEvent(self.agent_id, 'delta', {'text': event.delta, 'responder': 'fast'},
+                                                  request_id=request_id))
         except ObserverLagged:
             pass
         return (await handle.result()).content.strip()

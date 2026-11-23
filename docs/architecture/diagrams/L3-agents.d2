@@ -24,7 +24,7 @@ agents: "miax.agents" {
   }
   agent: "Agent\ninbox + tool loop" {
     class: component
-    tooltip: "Batches inbox messages, assembles its window, calls TextGeneration, runs tool calls and repeats. Reaching an advisory limit pauses and notifies the parent; it never auto-stops."
+    tooltip: "Batches uncorrelated inbox messages; identified requests stay separate and their events carry request IDs. Assembles a window, calls TextGeneration, runs tool calls and repeats. Reaching an advisory limit pauses and notifies the parent."
     link: ../../../src/miax/agents/agent.py
   }
   external: "ExternalAgent\nCommandAgent adapters" {
