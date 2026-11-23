@@ -145,6 +145,8 @@ pub enum ControlCommand {
     CheckUpdates,
     /// Install packages (and their dependencies); long-running operation.
     Install,
+    /// Install from a separately configured local import; never falls back.
+    InstallLocalImport,
     /// Update installed packages; long-running operation.
     Update,
     /// Remove one installed package; long-running operation.
@@ -171,6 +173,7 @@ impl ControlCommand {
             Self::ListPackages
                 | Self::CheckUpdates
                 | Self::Install
+                | Self::InstallLocalImport
                 | Self::Update
                 | Self::Remove
                 | Self::Rollback
@@ -202,6 +205,18 @@ pub struct InstallParams {
     pub channel: Option<String>,
 }
 
+/// A separate command ensures older supervisors cannot ignore the selected source.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstallLocalImportParams {
+    pub source: String,
+    /// SHA-256 of the exact bundle manifest the caller selected.
+    pub bundle_sha256: String,
+    pub packages: Vec<PackageSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct UpdateParams {
     /// Package ids to update; every installed package when omitted.
@@ -223,6 +238,7 @@ pub enum CommandParams {
     None,
     CheckUpdates(CheckUpdatesParams),
     Install(InstallParams),
+    InstallLocalImport(InstallLocalImportParams),
     Update(UpdateParams),
     Remove(PackageIdParams),
     Rollback(PackageIdParams),
@@ -267,6 +283,23 @@ impl CommandParams {
                 }
                 Self::Install(params)
             }
+            ControlCommand::InstallLocalImport => {
+                let params: InstallLocalImportParams = typed(command, params, None)?;
+                let digest = params.bundle_sha256.as_bytes();
+                if params.source.trim().is_empty()
+                    || params.packages.is_empty()
+                    || digest.len() != 64
+                    || !digest
+                        .iter()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+                {
+                    return Err(ControlError {
+                        code: ControlErrorCode::InvalidRequest,
+                        message: "install_local_import requires a source, a bundle SHA-256 and at least one package".to_owned(),
+                    });
+                }
+                Self::InstallLocalImport(params)
+            }
             ControlCommand::Update => {
                 Self::Update(typed(command, params, Some(UpdateParams::default()))?)
             }
@@ -292,6 +325,7 @@ impl ControlCommand {
             Self::ListPackages => "list_packages",
             Self::CheckUpdates => "check_updates",
             Self::Install => "install",
+            Self::InstallLocalImport => "install_local_import",
             Self::Update => "update",
             Self::Remove => "remove",
             Self::Rollback => "rollback",
@@ -623,6 +657,33 @@ mod tests {
                 "request_id": "00000000-0000-0000-0000-000000000000",
                 "command": "start"
             })
+        );
+    }
+
+    #[test]
+    fn local_import_is_a_distinct_command_with_a_required_source() {
+        let params = serde_json::json!({
+            "source": "speech-upstream",
+            "bundle_sha256": "a".repeat(64),
+            "packages": [{"id": "speech-upstream-model"}]
+        });
+        let parsed = CommandParams::parse(ControlCommand::InstallLocalImport, Some(&params))
+            .expect("valid import request");
+        assert!(matches!(
+            parsed,
+            CommandParams::InstallLocalImport(InstallLocalImportParams { source, .. })
+                if source == "speech-upstream"
+        ));
+        assert_eq!(
+            serde_json::to_value(ControlCommand::InstallLocalImport).unwrap(),
+            "install_local_import"
+        );
+        assert!(
+            CommandParams::parse(
+                ControlCommand::InstallLocalImport,
+                Some(&serde_json::json!({"packages": [{"id": "model"}]})),
+            )
+            .is_err()
         );
     }
 

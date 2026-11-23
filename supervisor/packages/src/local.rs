@@ -169,6 +169,7 @@ impl LocalBundle {
                 &destination.join(&file.path),
                 max_artifact_bytes,
                 &|_, _| {},
+                &|| false,
             )?;
         }
         write_atomic(&destination.join("bundle.json"), &self.bytes)?;
@@ -183,6 +184,17 @@ pub fn copy_artifact(
     limit: u64,
     progress: &(dyn Fn(u64, u64) + Send + Sync),
 ) -> Result<()> {
+    copy_artifact_cancellable(directory, artifact, destination, limit, progress, &|| false)
+}
+
+pub fn copy_artifact_cancellable(
+    directory: &Path,
+    artifact: &Artifact,
+    destination: &Path,
+    limit: u64,
+    progress: &(dyn Fn(u64, u64) + Send + Sync),
+    cancelled: &(dyn Fn() -> bool + Send + Sync),
+) -> Result<()> {
     copy_file(
         directory,
         &BundleFile {
@@ -193,6 +205,7 @@ pub fn copy_artifact(
         destination,
         limit,
         progress,
+        cancelled,
     )
 }
 
@@ -202,7 +215,11 @@ fn copy_file(
     destination: &Path,
     limit: u64,
     progress: &(dyn Fn(u64, u64) + Send + Sync),
+    cancelled: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<()> {
+    if cancelled() {
+        return Err(PackageError::Cancelled);
+    }
     if file.size > limit {
         return Err(PackageError::Verification(format!(
             "{} exceeds the local import size limit",
@@ -221,6 +238,9 @@ fn copy_file(
     let mut buffer = [0; 128 * 1024];
     progress(0, file.size);
     loop {
+        if cancelled() {
+            return Err(PackageError::Cancelled);
+        }
         let count = input
             .read(&mut buffer)
             .map_err(|error| PackageError::io(&source, error))?;
@@ -255,11 +275,13 @@ fn copy_file(
 mod tests {
     use super::*;
     use crate::{
-        DownloadLimits, NoActivationGuard, PackageManager, PackageManagerOptions, TrustedKeys,
+        DownloadLimits, NoActivationGuard, PackageManager, PackageManagerOptions, ResolveRequest,
+        TrustedKeys, resolve,
     };
     use semver::Version;
     use serde_json::json;
     use std::os::unix::fs::symlink;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use uuid::Uuid;
 
     struct Workspace(PathBuf);
@@ -294,6 +316,16 @@ mod tests {
                 serde_json::to_vec(&manifest).unwrap(),
             )
             .unwrap();
+            directory
+        }
+        fn import(&self, name: &str, body: &[u8], version: &str) -> PathBuf {
+            let directory = self.build(name, body, version);
+            let path = directory.join("bundle.json");
+            let mut manifest: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            manifest["catalog"]["packages"][0]["id"] = json!("speech-upstream-example");
+            manifest["catalog"]["packages"][0]["selection"] = json!("optional");
+            fs::write(path, serde_json::to_vec(&manifest).unwrap()).unwrap();
             directory
         }
     }
@@ -341,6 +373,30 @@ mod tests {
         fs::write(directory.join("regular"), b"valid").unwrap();
         symlink("../regular", directory.join("packages/payload")).unwrap();
         assert!(bundle.snapshot(&workspace.0.join("symlink"), 1024).is_err());
+    }
+
+    #[test]
+    fn local_import_copy_reports_progress_and_can_stop_before_completion() {
+        let workspace = Workspace::new();
+        let directory = workspace.import("large", &vec![7; 256 * 1024], "1.0.0");
+        let bundle = LocalBundle::open(&directory).unwrap();
+        let artifact = &bundle.manifest.catalog.packages[0].versions[0].artifacts["macos-arm64"];
+        let stop = AtomicBool::new(false);
+        let output = workspace.0.join("partial");
+        let result = copy_artifact_cancellable(
+            &directory,
+            artifact,
+            &output,
+            1024 * 1024,
+            &|received, _| {
+                if received > 0 {
+                    stop.store(true, Ordering::Relaxed);
+                }
+            },
+            &|| stop.load(Ordering::Relaxed),
+        );
+        assert!(matches!(result, Err(PackageError::Cancelled)));
+        assert!(fs::metadata(output).unwrap().len() < artifact.size);
     }
 
     #[tokio::test]
@@ -406,5 +462,118 @@ mod tests {
         );
         fs::remove_file(selected).unwrap();
         assert!(manager.check_updates().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn explicit_import_verifies_source_and_supports_rollback() {
+        let workspace = Workspace::new();
+        let primary = workspace.build("primary", b"primary", "1.0.0");
+        let first = workspace.import("first-import", b"one", "1.0.0");
+        let second = workspace.import("second-import", b"two", "1.1.0");
+        let manager = PackageManager::new(PackageManagerOptions {
+            components_directory: workspace.0.join("components"),
+            state_directory: workspace.0.join("state"),
+            catalog_url: None,
+            local_bundle_directory: Some(primary.clone()),
+            channel: "stable".into(),
+            trusted_keys: TrustedKeys::new(),
+            supervisor_version: Version::new(0, 1, 0),
+            target: "macos-arm64".into(),
+            limits: DownloadLimits::default(),
+            user_agent: "import-test".into(),
+        })
+        .unwrap();
+        let id = "speech-upstream-example";
+        assert!(
+            manager
+                .plan_install(vec![(id.into(), None)], false, Vec::new())
+                .await
+                .is_err()
+        );
+
+        let plan_for = |directory: &Path, version: &str| {
+            let catalog = manager.local_import_catalog(directory).unwrap();
+            resolve(
+                &catalog.catalog,
+                &manager.inventory().unwrap(),
+                &ResolveRequest {
+                    channel: "stable".into(),
+                    requested: vec![(id.into(), Some(format!("={version}").parse().unwrap()))],
+                    include_essential: false,
+                    upgrade: false,
+                    reinstall: Vec::new(),
+                    supervisor_version: Version::new(0, 1, 0),
+                    target: "macos-arm64".into(),
+                },
+            )
+            .unwrap()
+        };
+        let first_plan = plan_for(&first, "1.0.0");
+        let manifest_path = first.join("bundle.json");
+        let original_manifest = fs::read(&manifest_path).unwrap();
+        let mut changed: serde_json::Value = serde_json::from_slice(&original_manifest).unwrap();
+        changed["catalog"]["packages"][0]["kind"] = json!("plugin");
+        fs::write(&manifest_path, serde_json::to_vec(&changed).unwrap()).unwrap();
+        assert!(
+            manager
+                .execute_cancellable_from_local_import(
+                    &first,
+                    &first_plan,
+                    &NoActivationGuard,
+                    &|_| {},
+                    &|| false
+                )
+                .await
+                .is_err()
+        );
+        assert!(manager.inventory().unwrap().packages.is_empty());
+
+        fs::write(&manifest_path, original_manifest).unwrap();
+        fs::write(first.join("packages/payload"), b"bad").unwrap();
+        assert!(
+            manager
+                .execute_cancellable_from_local_import(
+                    &first,
+                    &first_plan,
+                    &NoActivationGuard,
+                    &|_| {},
+                    &|| false
+                )
+                .await
+                .is_err()
+        );
+        assert!(manager.inventory().unwrap().packages.is_empty());
+        fs::write(first.join("packages/payload"), b"one").unwrap();
+        manager
+            .execute_cancellable_from_local_import(
+                &first,
+                &first_plan,
+                &NoActivationGuard,
+                &|_| {},
+                &|| false,
+            )
+            .await
+            .unwrap();
+
+        let second_plan = plan_for(&second, "1.1.0");
+        manager
+            .execute_cancellable_from_local_import(
+                &second,
+                &second_plan,
+                &NoActivationGuard,
+                &|_| {},
+                &|| false,
+            )
+            .await
+            .unwrap();
+        let installed = manager.inventory().unwrap().packages.remove(id).unwrap();
+        assert_eq!(fs::read(installed.path.join("payload")).unwrap(), b"two");
+        manager.rollback(id).await.unwrap();
+        let restored = manager.inventory().unwrap().packages.remove(id).unwrap();
+        assert_eq!(fs::read(restored.path.join("payload")).unwrap(), b"one");
+        assert_eq!(
+            manager.options().local_bundle_directory.as_ref(),
+            Some(&primary)
+        );
     }
 }

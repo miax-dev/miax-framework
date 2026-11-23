@@ -3,6 +3,7 @@
 use crate::catalog::{Artifact, Catalog, Dependency, PackageKind, PackageVersion, Selection};
 use crate::error::{PackageError, Result};
 use crate::inventory::Inventory;
+use crate::util::sha256_hex;
 use semver::{Version, VersionReq};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,6 +52,8 @@ pub struct PlanStep {
 pub struct Plan {
     pub channel: String,
     pub catalog_sequence: u64,
+    /// Digest of the parsed catalog used for this plan, including its metadata.
+    pub catalog_sha256: String,
     pub steps: Vec<PlanStep>,
     /// Selected packages whose installed version is kept.
     pub unchanged: Vec<String>,
@@ -203,10 +206,17 @@ pub fn resolve(catalog: &Catalog, inventory: &Inventory, request: &ResolveReques
     Ok(Plan {
         channel: request.channel.clone(),
         catalog_sequence: catalog.sequence,
+        catalog_sha256: catalog_sha256(catalog)?,
         steps,
         unchanged,
         download_bytes,
     })
+}
+
+pub(crate) fn catalog_sha256(catalog: &Catalog) -> Result<String> {
+    let bytes = serde_json::to_vec(catalog)
+        .map_err(|error| PackageError::json("catalog fingerprint", error))?;
+    Ok(sha256_hex(&bytes))
 }
 
 /// Plan updates for every installed package plus missing mandatory ones.

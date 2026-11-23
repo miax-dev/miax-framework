@@ -11,7 +11,8 @@ app: "Application\n(for example Roscoe)" {
 os: "Service manager\n(launchd on macOS)" {class: external; tooltip: "Starts miax-launcher at boot or on demand, as configured by the application."}
 models: "Model servers\nOllama, OpenAI-compatible APIs" {class: external; tooltip: "Reached over HTTP by the provider adapters."}
 speech: "Speech engines\nPiper, whisper.cpp" {class: external; tooltip: "Run as child processes by the speech adapters."}
-catalog: "Package catalog\n(signed, application-supplied)" {class: external; tooltip: "Local or remote catalog the package manager reads. The application supplies keys, location and channel."}
+catalog: "Primary package source\n(signed catalog or local build)" {class: external; tooltip: "The application configures one primary source; remote catalogs are signed, while local builds are explicitly trusted."}
+imports: "Explicit local imports\n(application-provisioned)" {class: external; tooltip: "Optional named, namespace-restricted local bundles. The application owns upstream verification, publication and consent."}
 
 miax: "MIAX framework" {
   class: boundary
@@ -32,7 +33,7 @@ miax: "MIAX framework" {
   }
   packages: "Package manager\nRust crate packages" {
     class: component
-    tooltip: "Implemented. Signed catalogs, verified downloads, staged component installs."
+    tooltip: "Implemented. Signed catalogs, explicitly selected local imports, verified artifacts and staged component installs."
     link: ../../../supervisor/packages/src/lib.rs
   }
   clients: "Supervisor clients\nmiax.supervisor (Python), client crate (Rust)" {
@@ -55,4 +56,5 @@ os -> miax.supervisor: "starts (via launcher)" {class: calls}
 miax.supervisor -> app: "runs and restarts the\napplication's runtime process" {class: calls}
 miax.runtime -> models: "HTTP inference" {class: calls}
 miax.runtime -> speech: "child processes" {class: calls}
-miax.packages -> catalog: "reads, verifies signatures" {class: calls}
+miax.packages -> catalog: "reads configured source" {class: calls}
+miax.packages -> imports: "reads only when explicitly selected" {class: calls}
