@@ -196,9 +196,11 @@ class ExternalAgent:
     """Presents an adapter as an agent in the runtime's tree."""
 
     def __init__(self, runtime: 'AgentRuntime', id: str, adapter: ExternalAgentAdapter, context_id: str, *,
-                 parent_id: str | None, depth: int, work_item_id: str | None, cwd: str | None = None):
+                 parent_id: str | None, depth: int, work_item_id: str | None, cwd: str | None = None,
+                 origin_request_id: str | None = None):
         self.runtime, self.id, self.adapter, self.context_id = runtime, id, adapter, context_id
         self.parent_id, self.depth, self.work_item_id, self.cwd = parent_id, depth, work_item_id, cwd
+        self.origin_request_id = origin_request_id
         self.profile = AgentProfile(f'external:{adapter.id}', adapter.name, adapter.description or adapter.name,
                                     ModelChoice('external', adapter.id), can_spawn=False)
         self.limits = AdvisoryLimits(max_steps=None)
@@ -271,7 +273,8 @@ class ExternalAgent:
                 batch.append(item)
             self._request_id = first.request_id
             self._set('working')
-            new = [NewEntry(item.role, item.content, author=item.sender, data=item.data)
+            new = [NewEntry(item.role, item.content, author=item.sender,
+                            data={**item.data, **({'request_id': item.request_id} if item.request_id else {})})
                    for item in batch if not item.recorded]
             if new:
                 await self.runtime.contexts.append(self.context_id, new, agent_id=self.id)

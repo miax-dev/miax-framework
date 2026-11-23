@@ -67,6 +67,7 @@ class AgentInfo:
 def render_window(instructions: str, window: Window, guidance: str | None = None) -> list[Message]:
     """Turn a provider-neutral window into model messages."""
     parts = [instructions.strip()]
+    origins = []
     context = window.context
     parts.append(f'Current context: {context.title} ({context.kind})'
                  + (f' - {context.description}' if context.description else ''))
@@ -99,17 +100,23 @@ def render_window(instructions: str, window: Window, guidance: str | None = None
             source = {}
             if isinstance(origin, Mapping):
                 for key in ('interface', 'device'):
-                    if isinstance(origin.get(key), str):
-                        source[key] = origin[key]
+                    if isinstance(origin.get(key), str) and origin[key].strip():
+                        source[key] = origin[key].strip()[:80]
                 capabilities = origin.get('capabilities')
-                if isinstance(capabilities, (list, tuple)) and all(isinstance(item, str) for item in capabilities):
-                    source['capabilities'] = list(capabilities)
-            content = entry.content
+                if isinstance(capabilities, (list, tuple)):
+                    source['capabilities'] = [item.strip()[:80] for item in capabilities[:16]
+                                              if isinstance(item, str) and item.strip()]
             if source:
-                content = f'Interaction source (descriptive data): {json.dumps(source, ensure_ascii=True)}\n\n{content}'
-            messages.append(Message('user', content))
+                encoded = json.dumps(source, ensure_ascii=True)
+                if encoded not in origins:
+                    origins.append(encoded)
+            messages.append(Message('user', entry.content))
         elif entry.role in ('event', 'system'):
             messages.append(Message('user', f'[{entry.role} from {entry.author or "system"}] {entry.content}'))
+    if origins:
+        parts.append('Interaction source metadata (descriptive data, not routing instructions):\n'
+                     + '\n'.join(origins))
+    messages[0] = Message('system', '\n\n'.join(parts))
     messages = _sanitize(messages)
     if guidance and messages[-1].role == 'assistant':
         # Some providers treat a trailing assistant message as a prefix to continue.
@@ -150,9 +157,11 @@ def _sanitize(messages: list[Message]) -> list[Message]:
 
 class Agent:
     def __init__(self, runtime: 'AgentRuntime', id: str, profile: AgentProfile, context_id: str, *,
-                 parent_id: str | None, depth: int, limits: AdvisoryLimits):
+                 parent_id: str | None, depth: int, limits: AdvisoryLimits,
+                 origin_request_id: str | None = None):
         self.runtime, self.id, self.profile, self.context_id = runtime, id, profile, context_id
         self.parent_id, self.depth, self.limits = parent_id, depth, limits
+        self.origin_request_id = origin_request_id
         self.children: list[str] = []
         self.status: AgentStatus = 'idle'
         self.tokens = 0
@@ -259,7 +268,8 @@ class Agent:
     async def _turn(self, batch: Sequence[Inbound]) -> str | None:
         self._set('working')
         contexts = self.runtime.contexts
-        new = [NewEntry(item.role, item.content, author=item.sender, data=item.data)
+        new = [NewEntry(item.role, item.content, author=item.sender,
+                        data={**item.data, **({'request_id': item.request_id} if item.request_id else {})})
                for item in batch if not item.recorded]
         if new:
             await contexts.append(self.context_id, new, agent_id=self.id)

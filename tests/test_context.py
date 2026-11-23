@@ -113,11 +113,16 @@ class ContextServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_tools_use_caller_scope(self):
         tools = context_tools(self.service)
         scope = {'context_id': self.context.id, 'agent_id': 'roscoe'}
+        other = await self.service.create_context('task', 'Private project')
+        await self.service.append(other.id, [NewEntry('user', 'Private engine detail')])
         stored = json.loads((await tools.invoke('remember', {'content': 'Likes jazz', 'topic': 'Music'}, scope)).content)
         opened = json.loads((await tools.invoke('open_topic', {'topic': 'music'}, scope)).content)
         self.assertEqual(opened['memories'], ['Likes jazz'])
+        self.assertEqual(opened['history'], [])
         memory = (await self.service.store.get_memories([stored['id']]))[0]
         self.assertEqual(memory.sources, (RecordRef('context', self.context.id),))
+        recalled = json.loads((await tools.invoke('recall', {'query': 'Private engine detail'}, scope)).content)
+        self.assertFalse(any('Private engine detail' in item['content'] for item in recalled))
         missing = await tools.invoke('open_topic', {'topic': 'nothing'}, scope)
         self.assertTrue(missing.is_error)
 

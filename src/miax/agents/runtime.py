@@ -158,7 +158,8 @@ class AgentRuntime:
         else:
             await self.contexts.attach(context_id, agent_id)
         agent = Agent(self, agent_id, profile, context_id, parent_id=parent_id,
-                      depth=parent.depth + 1 if parent else 0, limits=limits)
+                      depth=parent.depth + 1 if parent else 0, limits=limits,
+                      origin_request_id=parent._request_id if parent else None)
         self._agents[agent_id] = agent
         if parent:
             parent.children.append(agent_id)
@@ -185,7 +186,8 @@ class AgentRuntime:
         item = await self.create_work(title, created_by=parent_id, owner=agent_id, description=task,
                                       context_id=context.id)
         agent = ExternalAgent(self, agent_id, adapter, context.id, parent_id=parent_id,
-                              depth=parent.depth + 1 if parent else 0, work_item_id=item.id, cwd=cwd)
+                              depth=parent.depth + 1 if parent else 0, work_item_id=item.id, cwd=cwd,
+                              origin_request_id=parent._request_id if parent else None)
         self._agents[agent_id] = agent
         if parent:
             parent.children.append(agent_id)
@@ -229,7 +231,8 @@ class AgentRuntime:
         profile = self.profiles.get(profile) if isinstance(profile, str) else profile
         await old.stop()
         new = Agent(self, f'{profile.id.split(":")[-1][:24]}-{new_id()[:8]}', profile, old.context_id,
-                    parent_id=old.parent_id, depth=old.depth, limits=profile.limits)
+                    parent_id=old.parent_id, depth=old.depth, limits=profile.limits,
+                    origin_request_id=old.origin_request_id)
         await self.contexts.hand_over(old.context_id, new.id)
         new.children = old.children
         old.children = []
@@ -262,12 +265,14 @@ class AgentRuntime:
     def _turn_finished(self, agent: Agent, final: str | None, batch: Sequence[Inbound]) -> None:
         if final and (supervisor := self._supervisor(agent)):
             supervisor.send(Inbound(f'{agent.profile.name} ({agent.id}) reports:\n{final}', sender=agent.id,
-                                    role='event', data={'kind': 'report', 'agent_id': agent.id}))
+                                    role='event', data={'kind': 'report', 'agent_id': agent.id},
+                                    request_id=agent.origin_request_id))
 
     def _turn_failed(self, agent: Agent, error: Exception) -> None:
         if supervisor := self._supervisor(agent):
             supervisor.send(Inbound(f'{agent.profile.name} ({agent.id}) failed: {error}', sender=agent.id,
-                                    role='event', data={'kind': 'failure', 'agent_id': agent.id}))
+                                    role='event', data={'kind': 'failure', 'agent_id': agent.id},
+                                    request_id=agent.origin_request_id))
 
     # Tools
 
