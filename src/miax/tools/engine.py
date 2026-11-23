@@ -13,7 +13,8 @@ import json
 import logging
 import math
 import re
-from typing import Any, Literal, Protocol
+from types import MappingProxyType
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from miax.identity import Identity
 
@@ -25,7 +26,11 @@ MAX_RESULT = 16000
 
 _NAME = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 _TYPES = frozenset({'string', 'number', 'integer', 'boolean', 'array', 'object'})
-_KEYWORDS = frozenset({'type', 'properties', 'required', 'enum', 'additionalProperties', 'items'})
+_KEYWORDS = frozenset({
+    'type', 'properties', 'required', 'enum', 'additionalProperties', 'items',
+    'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum',
+})
+_BOUNDS = ('minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum')
 _ANNOTATIONS = frozenset({'description', 'title', 'default', 'examples', '$comment', 'deprecated'})
 _RESULT_CODES = frozenset({
     'ok', 'unknown_tool', 'ambiguous_tool', 'invalid_arguments', 'denied', 'changed', 'timed_out', 'failed',
@@ -119,6 +124,34 @@ class ToolResult:
 
 
 @dataclass(frozen=True)
+class ToolInput:
+    """One host-supplied input associated with an invocation."""
+
+    role: str
+    sender: str
+    content: str = field(repr=False)
+    request_id: str | None = None
+    interface: str | None = None
+    device: str | None = None
+
+
+@dataclass(frozen=True)
+class ToolInvocationContext:
+    """In-process caller information supplied by the host, not by the model."""
+
+    agent_id: str | None = None
+    context_id: str | None = None
+    request_id: str | None = None
+    origin_request_id: str | None = None
+    inputs: tuple[ToolInput, ...] = ()
+    scope: Mapping[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    def __post_init__(self):
+        object.__setattr__(self, 'inputs', tuple(self.inputs))
+        object.__setattr__(self, 'scope', MappingProxyType(dict(self.scope)))
+
+
+@dataclass(frozen=True)
 class ToolRefusal:
     """One definition the engine did not register."""
 
@@ -191,6 +224,8 @@ class RegisteredTool:
 
 
 ToolGate = Callable[[RegisteredTool, Mapping[str, Any], Identity], bool | Awaitable[bool]]
+ContextToolGate = Callable[
+    [RegisteredTool, Mapping[str, Any], Identity, ToolInvocationContext | None], bool | Awaitable[bool]]
 
 
 class SchemaValidator(Protocol):
@@ -212,6 +247,14 @@ class ToolProvider(Protocol):
 
     def tools(self) -> Sequence[ToolDefinition]: ...
     async def invoke(self, name: str, arguments: Mapping[str, Any]) -> ToolResult | str | Any: ...
+
+
+@runtime_checkable
+class ContextualToolProvider(Protocol):
+    """Optional provider extension for tools that need host-supplied caller context."""
+
+    async def invoke_with_context(self, name: str, arguments: Mapping[str, Any],
+                                  context: ToolInvocationContext | None) -> ToolResult | str | Any: ...
 
 
 class NativeTools:
@@ -288,7 +331,7 @@ class BasicSchemaValidator:
 
     Accepted keywords are ``type`` (one of string, number, integer, boolean,
     array, object), ``properties``, ``required``, ``enum``, boolean
-    ``additionalProperties`` and ``items``, plus the annotations
+    ``additionalProperties``, ``items`` and numeric bounds, plus the annotations
     ``description``, ``title``, ``default``, ``examples``, ``$comment`` and
     ``deprecated``. Any other keyword is refused rather than ignored. The root
     must be an object schema.
@@ -318,6 +361,14 @@ class BasicSchemaValidator:
             return 'properties, required and additionalProperties apply only to object schemas.'
         if 'items' in schema and schema_type != 'array':
             return 'items applies only to array schemas.'
+        for key in _BOUNDS:
+            if key not in schema:
+                continue
+            if schema_type not in ('integer', 'number'):
+                return f'{key} applies only to numeric schemas.'
+            bound = schema[key]
+            if not (type(bound) is int or (type(bound) is float and math.isfinite(bound))):
+                return f'{key} must be a finite number.'
         required = schema.get('required')
         if required is not None and (
                 not isinstance(required, list) or any(not isinstance(item, str) or not item for item in required)):
@@ -366,6 +417,14 @@ class BasicSchemaValidator:
         if expected == 'array' and isinstance(value, list) and isinstance(schema.get('items'), dict):
             for index, item in enumerate(value):
                 messages.extend(self._errors(schema['items'], item, f'{path}[{index}]'))
+        if expected in ('integer', 'number') and type(value) in (int, float):
+            for key, invalid, description in (
+                    ('minimum', lambda limit: value < limit, 'at least'),
+                    ('maximum', lambda limit: value > limit, 'at most'),
+                    ('exclusiveMinimum', lambda limit: value <= limit, 'greater than'),
+                    ('exclusiveMaximum', lambda limit: value >= limit, 'less than')):
+                if key in schema and invalid(schema[key]):
+                    messages.append(f'{path or "value"} must be {description} {schema[key]}.')
         return messages
 
 
@@ -414,6 +473,7 @@ class ToolEngine:
         self.cancellation_timeout = float(cancellation_timeout)
         self.validator: SchemaValidator = validator or BasicSchemaValidator()
         self.gate: ToolGate | None = None
+        self.context_gate: ContextToolGate | None = None
         self._providers: dict[str, ToolProvider] = {}
         self._tools: dict[_Key, _LiveTool] = {}
         self._refusals: dict[str, tuple[ToolRefusal, ...]] = {}
@@ -521,7 +581,8 @@ class ToolEngine:
         """Registered tools by provider, then listing order. This does not ask providers again."""
         return tuple(live.tool for live in self._tools.values())
 
-    async def invoke(self, name: str, arguments: Mapping[str, Any], *, provider: str | None = None) -> ToolResult:
+    async def invoke(self, name: str, arguments: Mapping[str, Any], *, provider: str | None = None,
+                     context: ToolInvocationContext | None = None) -> ToolResult:
         """Run one named tool. Ordinary failures are results and are not raised.
 
         Arguments are copied once on entry; the gate and the provider each get
@@ -530,8 +591,10 @@ class ToolEngine:
         """
         if not self._accepting:
             return ToolResult('The Tool Engine is stopping or stopped.', code='unavailable')
+        if context is not None and not isinstance(context, ToolInvocationContext):
+            raise TypeError('context must be a ToolInvocationContext or None.')
         snapshot = _json_copy(arguments) if isinstance(arguments, Mapping) else _INVALID
-        task = asyncio.create_task(self._invoke(name, snapshot, provider=provider))
+        task = asyncio.create_task(self._invoke(name, snapshot, provider=provider, context=context))
         self._active.add(task)
         task.add_done_callback(self._active.discard)
         try:
@@ -562,7 +625,8 @@ class ToolEngine:
             raise ToolError('busy', 'Cannot open the Tool Engine while calls are draining.')
         self._accepting = True
 
-    async def _invoke(self, name: str, snapshot: object, *, provider: str | None) -> ToolResult:
+    async def _invoke(self, name: str, snapshot: object, *, provider: str | None,
+                      context: ToolInvocationContext | None) -> ToolResult:
         matches = [live for (owner, tool_name), live in self._tools.items()
                    if tool_name == name and (provider is None or owner == provider)]
         if not matches:
@@ -579,28 +643,39 @@ class ToolEngine:
         errors = self.validator.errors(live.parameters, snapshot)
         if errors:
             return self._result(' '.join(errors), 'invalid_arguments', call, tool)
-        gate = self.gate
-        if gate is not None:
-            try:
+        gate, context_gate = self.gate, self.context_gate
+        try:
+            if gate is not None:
                 decision = gate(live.tool, _json_copy(snapshot), call)
                 if inspect.isawaitable(decision):
                     decision = await decision
-            except Exception as error:  # noqa: BLE001 - the attempt still finishes as a result
-                log.exception('Tool gate failed for %s', name)
-                return self._result(f'The tool {name} failed: {error}', 'failed', call, tool)
-            if decision is not True:
-                return self._result(f'The tool {name} was denied.', 'denied', call, tool)
-            if self._tools.get(key) is not live:
-                return self._result(f'The tool {name} changed before it ran.', 'changed', call, tool)
+                if decision is not True:
+                    return self._result(f'The tool {name} was denied.', 'denied', call, tool)
+                if self._tools.get(key) is not live:
+                    return self._result(f'The tool {name} changed before it ran.', 'changed', call, tool)
+            if context_gate is not None:
+                decision = context_gate(live.tool, _json_copy(snapshot), call, context)
+                if inspect.isawaitable(decision):
+                    decision = await decision
+                if decision is not True:
+                    return self._result(f'The tool {name} was denied.', 'denied', call, tool)
+                if self._tools.get(key) is not live:
+                    return self._result(f'The tool {name} changed before it ran.', 'changed', call, tool)
+        except Exception as error:  # noqa: BLE001 - the attempt still finishes as a result
+            log.exception('Tool gate failed for %s', name)
+            return self._result(f'The tool {name} failed: {error}', 'failed', call, tool)
         try:
             async with asyncio.timeout(self.timeout):
-                value = await live.provider.invoke(name, _json_copy(snapshot))
+                if isinstance(live.provider, ContextualToolProvider):
+                    value = await live.provider.invoke_with_context(name, _json_copy(snapshot), context)
+                else:
+                    value = await live.provider.invoke(name, _json_copy(snapshot))
         except TimeoutError:
             return self._result(f'The tool {name} did not finish in time.', 'timed_out', call, tool)
         except Exception as error:  # noqa: BLE001 - reported to the caller, not raised
             log.exception('Tool %s failed', name)
             return self._result(f'The tool {name} failed: {error}', 'failed', call, tool)
-        code: ResultCode = 'failed' if isinstance(value, ToolResult) and value.is_error else 'ok'
+        code: ResultCode = value.code if isinstance(value, ToolResult) else 'ok'
         return self._result(_text(value), code, call, tool)
 
     def _provider_id(self, provider: ToolProvider) -> str:

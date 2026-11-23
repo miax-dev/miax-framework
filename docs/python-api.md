@@ -177,8 +177,9 @@ reading = subscription.pull()
 
 ## Tool Engine
 
-The framework does not provide a conversation runner, agent loop, or chat server.
-A host provides the message history and tool definitions to `TextGeneration`
+The Neural Engine does not provide an agent loop or chat server. A host may
+orchestrate inference directly, or use the optional `miax.agents` runtime.
+A host using the engines directly provides message history and tool definitions to `TextGeneration`
 and gets text and structured tool calls back. `Message`, `ToolSpec`, and
 `ToolCall` live in `miax.neural.text.messages`. The Neural Engine does not
 invoke tools. The Tool Engine does not submit inference.
@@ -229,12 +230,13 @@ refusal message or `None`; `errors(schema, value)` returns argument errors).
 Pass one as `ToolEngine(validator=...)` to use a full JSON Schema library. The
 default `BasicSchemaValidator` enforces `type` (`string`, `number`, `integer`,
 `boolean`, `array`, `object`), `properties`, `required`, `enum`, boolean
-`additionalProperties`, and `items`, and allows the annotations `description`,
+`additionalProperties`, `items`, and the numeric bounds `minimum`, `maximum`,
+`exclusiveMinimum`, and `exclusiveMaximum`. It allows the annotations `description`,
 `title`, `default`, `examples`, `$comment`, and `deprecated`. Any other keyword,
-such as `minimum`, `pattern`, or `$ref`, is refused rather than silently
+such as `pattern` or `$ref`, is refused rather than silently
 ignored. `ToolRefusal.code` is `invalid_name` or `invalid_schema`.
 
-`invoke(name, arguments, *, provider=None)` finds the tool by name. If more
+`invoke(name, arguments, *, provider=None, context=None)` finds the tool by name. If more
 than one provider offers that name, the result is `ambiguous_tool` unless
 `provider` selects one. The arguments must be a JSON object; the engine takes a
 detached copy before validation, gives the gate its own copy, and passes the
@@ -248,6 +250,18 @@ the function. With no gate, calling `invoke` is the host's decision. The
 engine does not open a dialog. If the provider refreshes or is removed while
 the gate is pending so the approved tool is no longer the registered one, the
 result is `changed` and the function does not run.
+
+The host may also set `engine.context_gate` to
+`(tool, arguments, call, context)`. When both gates are set, both must allow
+the call. `ToolInvocationContext` carries caller and request IDs, input
+messages with available interface/device labels, and optional in-process scope
+handles. These values come from the host, not tool arguments; they describe
+provenance and do not by themselves establish permission. A provider may
+implement `invoke_with_context(name, arguments, context)` to receive them.
+Ordinary providers continue to implement `invoke(name, arguments)`.
+`ScopedTools` implements the contextual provider interface and requires a
+caller context when invoked through the engine. A host may still call its
+underlying services directly without the Tool Engine.
 
 Every attempt on a known tool gets its own call `Identity`, which the
 `ToolResult` carries, including denial, invalid arguments, timeout, and a tool
@@ -821,7 +835,8 @@ Memories (`remember`, `forget`, `memories`), topics (`create_topic`,
 `Consolidator(service, completer)` summarizes old entries and proposes
 memories under a `ConsolidationPolicy`. `context_tools(service)` exposes
 `list_topics`, `open_topic`, `recall`, `remember`, `forget` and `create_topic`
-as `ScopedTools` bound to the calling agent's context. `ContextServiceModule`
+as `ScopedTools` bound to the calling agent's context when registered with a
+Tool Engine. `ContextServiceModule`
 runs the service under the module manager and publishes appends.
 
 `PostgresStore(dsn)` creates its schema (including `CREATE EXTENSION vector`)
@@ -845,10 +860,13 @@ runtime.send('main', 'What is the weather?', request_id='request-1')
 Each agent owns an inbox and runs turns: it records pending messages,
 assembles its window, calls `TextGeneration`, runs tool calls and repeats until
 the model answers. A reply of exactly `<no-follow-up/>` is silent. Agents see
-engine tools allowed by their profile globs, context tools and runtime tools
+engine tools allowed by their profile globs, including context and runtime tools
 (`start_agent`, `start_external_agent`, `message_agent`, `report`,
 `stop_agent`, `resume_agent`, `replace_agent`, `list_agents`, work item and
-schedule tools); spawning tools are hidden when `can_spawn` is false.
+schedule tools); spawning tools are hidden when `can_spawn` is false. The
+runtime registers its scoped providers on `open()` and removes them on
+`close()`. If no Tool Engine is supplied, agents offer no tools, but automatic
+context assembly and text inference still work.
 
 An optional `request_id` keeps that input separate from other inbox messages
 and is copied to its `AgentEvent.request_id`, including fast-responder events.
@@ -857,6 +875,9 @@ input's `data['origin']` may describe `interface`, `device` and `capabilities`;
 those fields are rendered as bounded user-message data. Child agents inherit
 their creator's request ID for later report routing. Other origin fields,
 including delivery addresses, are not included in the model prompt.
+For each tool invocation, the engine receives the current agent, context,
+request and input provenance where available. Inherited request IDs and agent
+messages do not become direct user approval.
 
 `start(profile, task=, parent_id=)` creates a child with its own context under
 the parent's. Its final reply is reported to the parent as an event message.

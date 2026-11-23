@@ -13,8 +13,8 @@ from miax.neural.providers.capabilities import ProviderReceipt
 from miax.neural.providers.ollama import OllamaProvider
 from miax.neural.providers.openai_compatible import OpenAICompatibleProvider
 from miax.tools import (
-    NativeTools, ToolDefinition, ToolEngine, ToolEngineModule, ToolError, ToolHints,
-    ToolProviderModule,
+    NativeTools, ScopedTools, ToolDefinition, ToolEngine, ToolEngineModule, ToolError, ToolHints,
+    ToolInput, ToolInvocationContext, ToolProviderModule,
 )
 from miax.tools.system import system_tools
 
@@ -613,10 +613,34 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
             'type': 'object', 'title': 'T', 'properties': {'s': {'type': 'string', 'description': 'd', 'default': 'x'}}}),
             lambda s='x': s)
         refusals = engine.add_provider(tools)
-        self.assertEqual(sorted((item.name, item.code) for item in refusals),
-                         [('count', 'invalid_schema'), ('pattern', 'invalid_schema')])
-        self.assertIn('minimum', next(item.message for item in refusals if item.name == 'count'))
-        self.assertEqual([item.name for item in engine.specs()], ['noted'])
+        self.assertEqual([(item.name, item.code) for item in refusals], [('pattern', 'invalid_schema')])
+        self.assertIn('pattern', refusals[0].message)
+        self.assertEqual([item.name for item in engine.specs()], ['count', 'noted'])
+        self.assertEqual((await engine.invoke('count', {'n': 0})).code, 'invalid_arguments')
+        self.assertEqual((await engine.invoke('count', {'n': 1})).content, '1')
+
+    async def test_numeric_bounds_are_checked_before_the_gate(self):
+        engine = ToolEngine()
+        tools = NativeTools('limits')
+        tools.add(ToolDefinition('range', 'Range', {
+            'type': 'object', 'required': ['inclusive', 'exclusive'], 'properties': {
+                'inclusive': {'type': 'integer', 'minimum': 1, 'maximum': 25},
+                'exclusive': {'type': 'number', 'exclusiveMinimum': 0, 'exclusiveMaximum': 1},
+            }}), lambda **values: values)
+        self.assertEqual(engine.add_provider(tools), ())
+        seen = []
+        engine.gate = lambda tool, arguments, call: seen.append(arguments) or True
+        for values in ({'inclusive': 0, 'exclusive': .5}, {'inclusive': 26, 'exclusive': .5},
+                       {'inclusive': 1, 'exclusive': 0}, {'inclusive': 25, 'exclusive': 1}):
+            self.assertEqual((await engine.invoke('range', values)).code, 'invalid_arguments')
+        self.assertEqual(seen, [])
+        self.assertEqual((await engine.invoke('range', {'inclusive': 1, 'exclusive': .5})).code, 'ok')
+        self.assertEqual(len(seen), 1)
+
+        invalid = NativeTools('invalid-bounds')
+        invalid.add(ToolDefinition('bad', 'Bad', {
+            'type': 'object', 'properties': {'text': {'type': 'string', 'minimum': 1}}}), lambda text: text)
+        self.assertEqual(engine.add_provider(invalid)[0].code, 'invalid_schema')
 
     async def test_a_custom_validator_replaces_the_basic_one(self):
         class Strict:
@@ -758,6 +782,28 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
         result = await engine.invoke('echo', {'text': 'hi'})
         self.assertEqual((result.code, result.is_error, calls), ('denied', True, []))
         self.assertIn('denied', result.content)
+
+    async def test_contextual_gate_and_provider_require_caller_context(self):
+        engine = ToolEngine()
+        scoped = ScopedTools('scoped')
+
+        @scoped.tool('inspect', 'Inspect caller.')
+        def inspect(scope):
+            return scope['agent_id']
+
+        engine.add_provider(scoped)
+        self.assertEqual((await engine.invoke('inspect', {})).code, 'unavailable')
+        source = ToolInput('user', 'user', 'Inspect this.', request_id='request-1', interface='chat')
+        context = ToolInvocationContext(agent_id='agent-1', context_id='context-1',
+                                        inputs=(source,), scope={'agent_id': 'forged'})
+        seen = []
+        engine.gate = lambda tool, arguments, call: seen.append('gate') or True
+        engine.context_gate = lambda tool, arguments, call, caller: seen.append(caller) or True
+        result = await engine.invoke('inspect', {}, context=context)
+        self.assertEqual((result.code, result.content), ('ok', 'agent-1'))
+        self.assertEqual(seen, ['gate', context])
+        engine.context_gate = lambda tool, arguments, call, caller: False
+        self.assertEqual((await engine.invoke('inspect', {}, context=context)).code, 'denied')
 
     async def test_each_call_has_its_own_identity(self):
         engine = ToolEngine()

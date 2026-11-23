@@ -40,7 +40,7 @@ agents: "miax.agents" {
   }
   tools: "Runtime tools" {
     class: component
-    tooltip: "start_agent, start_external_agent, message_agent, report, stop/resume/replace, work items and schedules, offered to agents as scoped tools."
+    tooltip: "Runtime, context and host-scoped tools register as Tool Engine providers. Each invocation carries caller scope; without the engine, agents offer no tools."
     link: ../../../src/miax/agents/tools.py
   }
   runtime -> profiles: "resolve" {class: knows}
@@ -57,7 +57,9 @@ context: "Context service" {class: external; link: ../../../src/miax/context/ser
 host -> agents.runtime: "profiles, start, send" {class: calls}
 host -> agents.responder: "respond(content)" {class: calls}
 agents.agent -> neural: "TextGeneration" {class: calls}
-agents.runtime -> tool_engine: "invoke allowed tools" {class: calls}
+agents.runtime -> tool_engine: "register providers;\ninvoke allowed tools + caller context" {class: calls}
+tool_engine -> agents.tools: "validated, gated calls" {class: calls}
+tool_engine -> context: "context tools" {class: calls}
 agents.agent -> context: "append, assemble window" {class: calls}
 agents.external -> context: "mirror progress" {class: calls}
 agents.external -> products: "run command" {class: calls}

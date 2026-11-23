@@ -4,7 +4,9 @@ import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+import hashlib
 import logging
+import re
 from typing import Any
 
 from miax.context import ContextError, ContextService, context_tools
@@ -13,7 +15,7 @@ from miax.event import Event
 from miax.identity import Identity
 from miax.neural import NeuralEngine
 from miax.neural.text.messages import ToolCall, ToolSpec
-from miax.tools import ScopedTools
+from miax.tools import ScopedTools, ToolInput, ToolInvocationContext
 from miax.tools.engine import ToolEngine, ToolResult
 
 from .agent import Agent, AgentEvent, AgentInfo, Inbound
@@ -64,20 +66,43 @@ class AgentRuntime:
         self._schedules: dict[str, tuple[Schedule, asyncio.Task]] = {}
         self.adapters: dict[str, ExternalAgentAdapter] = {adapter.id: adapter for adapter in adapters}
         from .tools import runtime_tools
-        self._scoped = context_tools(contexts).merge(runtime_tools(self), *scoped)
+        self._scoped = (context_tools(contexts), runtime_tools(self), *scoped)
+        self._registered_tools: ToolEngine | None = None
 
     async def open(self) -> None:
         await self.board.open()
-        if self.events is not None:
-            self.events.register_type(AGENT_EVENT, registrar=self._origin)
+        registered: list[ScopedTools] = []
+        try:
+            if self.events is not None:
+                self.events.register_type(AGENT_EVENT, registrar=self._origin)
+            if self.tools is not None:
+                for provider in self._scoped:
+                    registered.append(provider)
+                    refusals = self.tools.add_provider(provider)
+                    if refusals:
+                        detail = '; '.join(f'{item.name}: {item.message}' for item in refusals)
+                        raise AgentError('invalid_tools', f'Tool provider {provider.id} was refused: {detail}')
+                self._registered_tools = self.tools
+        except BaseException:
+            if self.tools is not None:
+                for provider in reversed(registered):
+                    self.tools.remove_provider(provider)
+            await self.board.close()
+            raise
 
     async def close(self) -> None:
         for _, task in self._schedules.values():
             task.cancel()
         self._schedules.clear()
-        for agent in [agent for agent in self._agents.values() if agent.parent_id is None]:
-            await self.stop(agent.id)
-        await self.board.close()
+        try:
+            for agent in [agent for agent in self._agents.values() if agent.parent_id is None]:
+                await self.stop(agent.id)
+        finally:
+            if self._registered_tools is not None:
+                for provider in self._scoped:
+                    self._registered_tools.remove_provider(provider)
+                self._registered_tools = None
+            await self.board.close()
 
     # Observation
 
@@ -277,20 +302,22 @@ class AgentRuntime:
     # Tools
 
     def _offered(self, agent: Agent) -> tuple[dict[str, Any], dict[str, tuple[str, str]]]:
-        scoped = {definition.name: definition for definition in self._scoped.tools()
-                  if agent.profile.allows(definition.name)
-                  and (agent.profile.can_spawn or definition.name not in SPAWNING_TOOLS)}
         engine: dict[str, tuple[str, str]] = {}
-        definitions: dict[str, Any] = dict(scoped)
+        definitions: dict[str, Any] = {}
         if self.tools is not None:
-            specs = self.tools.specs()
+            specs = [spec for spec in self.tools.specs()
+                     if agent.profile.allows(spec.name, spec.provider_id)
+                     and (agent.profile.can_spawn or spec.name not in SPAWNING_TOOLS)]
             counts: dict[str, int] = {}
             for spec in specs:
                 counts[spec.name] = counts.get(spec.name, 0) + 1
             for spec in specs:
                 exposed = spec.name if counts[spec.name] == 1 else f'{spec.provider_id}__{spec.name}'
-                if exposed in definitions or not agent.profile.allows(spec.name, spec.provider_id):
-                    continue
+                if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', exposed):
+                    digest = hashlib.sha256(f'{spec.provider_id}:{spec.name}'.encode()).hexdigest()[:12]
+                    exposed = f'{spec.name[:50]}__{digest}'
+                if exposed in definitions:
+                    raise AgentError('tool_name_conflict', f'Tool name {exposed} is offered more than once.')
                 engine[exposed] = (spec.name, spec.provider_id)
                 definitions[exposed] = spec
         return definitions, engine
@@ -300,15 +327,26 @@ class AgentRuntime:
         return [ToolSpec(name, definition.description, definition.parameters)
                 for name, definition in definitions.items()]
 
-    async def call_tool(self, agent: Agent, call: ToolCall) -> ToolResult:
+    async def call_tool(self, agent: Agent, call: ToolCall, *, inputs: Sequence[Inbound] = ()) -> ToolResult:
         definitions, engine = self._offered(agent)
         if call.name not in definitions:
             return ToolResult(f'Tool {call.name} is not available to this agent.', True, 'unknown_tool')
-        if call.name in engine:
-            name, provider = engine[call.name]
-            return await self.tools.invoke(name, call.arguments, provider=provider)
-        return await self._scoped.invoke(call.name, call.arguments, {
-            'agent_id': agent.id, 'context_id': agent.context_id, 'agent': agent, 'runtime': self})
+        name, provider = engine[call.name]
+
+        def source(item: Inbound) -> ToolInput:
+            origin = item.data.get('origin')
+            origin = origin if isinstance(origin, Mapping) else {}
+            def label(key: str) -> str | None:
+                value = origin.get(key)
+                return value.strip()[:80] if isinstance(value, str) and value.strip() else None
+            return ToolInput(item.role, item.sender, item.content, item.request_id,
+                             interface=label('interface'), device=label('device'))
+
+        context = ToolInvocationContext(
+            agent_id=agent.id, context_id=agent.context_id, request_id=agent._request_id,
+            origin_request_id=agent.origin_request_id, inputs=tuple(source(item) for item in inputs),
+            scope={'agent': agent, 'runtime': self, 'agent_turn': asyncio.current_task() is agent._task})
+        return await self.tools.invoke(name, call.arguments, provider=provider, context=context)
 
     # Work board
 

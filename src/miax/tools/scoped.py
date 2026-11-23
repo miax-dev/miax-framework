@@ -1,15 +1,11 @@
-"""Caller-scoped tools.
-
-The Tool Engine is caller-agnostic. Scoped tools receive the calling agent's scope
-(agent id, context id and runtime handles) and are executed by the caller's own loop.
-"""
+"""Tool providers whose handlers receive host-supplied caller scope."""
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 import inspect
 import json
 from typing import Any
 
-from .engine import ToolDefinition, ToolHints, ToolResult
+from .engine import ToolDefinition, ToolHints, ToolInvocationContext, ToolResult
 
 type Scope = Mapping[str, Any]
 type ScopedHandler = Callable[..., Any | Awaitable[Any]]
@@ -42,7 +38,20 @@ class ScopedTools:
     def __contains__(self, name: str) -> bool:
         return name in self._tools
 
-    async def invoke(self, name: str, arguments: Mapping[str, Any], scope: Scope) -> ToolResult:
+    async def invoke_with_context(self, name: str, arguments: Mapping[str, Any],
+                                  context: ToolInvocationContext | None) -> ToolResult:
+        if context is None:
+            return ToolResult('This tool needs caller context.', code='unavailable')
+        scope = {
+            **context.scope, 'agent_id': context.agent_id, 'context_id': context.context_id,
+            'request_id': context.request_id, 'origin_request_id': context.origin_request_id,
+            'inputs': context.inputs,
+        }
+        return await self.invoke(name, arguments, scope)
+
+    async def invoke(self, name: str, arguments: Mapping[str, Any], scope: Scope | None = None) -> ToolResult:
+        if scope is None:
+            return ToolResult('This tool needs caller context.', code='unavailable')
         if name not in self._tools:
             return ToolResult(f'Unknown tool {name}.', True, 'unknown_tool')
         try:
