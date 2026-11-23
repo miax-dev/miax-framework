@@ -252,7 +252,7 @@ class AgentRuntime:
         return parent if parent and parent.alive else None
 
     def _limit_reached(self, agent: Agent, kind: str, details: Mapping[str, Any]) -> None:
-        self._emit(AgentEvent(agent.id, 'limit', {'limit': kind, **details}))
+        self._emit(AgentEvent(agent.id, 'limit', {'limit': kind, **details}, request_id=agent._request_id))
         if supervisor := self._supervisor(agent):
             supervisor.send(Inbound(
                 f'Agent {agent.id} ({agent.profile.name}) reached its advisory {kind} limit {dict(details)} and '
