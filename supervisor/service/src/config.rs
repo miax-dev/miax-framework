@@ -249,6 +249,9 @@ impl Config {
             packages
                 .trusted_keys()
                 .map_err(|error| ConfigError(format!("packages.trusted_keys: {error}")))?;
+            packages
+                .validate_local_import_sources()
+                .map_err(|error| ConfigError(format!("packages.local_import_sources: {error}")))?;
         }
         if self.logs.max_bytes == 0 || self.logs.max_files == 0 {
             return Err(ConfigError(

@@ -10,8 +10,10 @@ use crate::trust::{CatalogState, SignedCatalog, TrustedKeys, VerifiedCatalog};
 use crate::util::{create_dir_all, write_atomic};
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use time::OffsetDateTime;
@@ -26,6 +28,9 @@ pub struct PackagesConfig {
     /// Explicit local source; mutually exclusive with an online catalog.
     #[serde(default)]
     pub local_bundle_directory: Option<PathBuf>,
+    /// Additional local sources, selected explicitly for an install.
+    #[serde(default)]
+    pub local_import_sources: BTreeMap<String, LocalImportSourceConfig>,
     pub components_directory: PathBuf,
     #[serde(default)]
     pub channel: Option<String>,
@@ -58,6 +63,14 @@ pub struct TrustedKeyConfig {
     pub public_key: String,
 }
 
+/// An application-provisioned import source with its own reserved package namespace.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalImportSourceConfig {
+    pub directory: PathBuf,
+    pub package_prefix: String,
+}
+
 impl PackagesConfig {
     /// The configured trusted keys, validated.
     pub fn trusted_keys(&self) -> Result<TrustedKeys> {
@@ -66,6 +79,46 @@ impl PackagesConfig {
             keys.add_base64(&key.key_id, &key.public_key)?;
         }
         Ok(keys)
+    }
+
+    pub fn validate_local_import_sources(&self) -> Result<()> {
+        let valid_id = |value: &str| {
+            value
+                .bytes()
+                .next()
+                .is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
+                && value.bytes().all(|byte| {
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || matches!(byte, b'.' | b'_' | b'-')
+                })
+        };
+        let mut prefixes: Vec<&str> = Vec::new();
+        for (name, source) in &self.local_import_sources {
+            if !valid_id(name) || name == "configured" {
+                return Err(PackageError::Configuration(format!(
+                    "invalid local import source name {name:?}"
+                )));
+            }
+            if !source.directory.is_absolute()
+                || !valid_id(&source.package_prefix)
+                || !source.package_prefix.ends_with('-')
+            {
+                return Err(PackageError::Configuration(format!(
+                    "local import source {name:?} needs an absolute directory and a package prefix ending in '-'"
+                )));
+            }
+            if prefixes.iter().any(|prefix| {
+                source.package_prefix.starts_with(*prefix)
+                    || prefix.starts_with(source.package_prefix.as_str())
+            }) {
+                return Err(PackageError::Configuration(
+                    "local import source package prefixes must not overlap".into(),
+                ));
+            }
+            prefixes.push(source.package_prefix.as_str());
+        }
+        Ok(())
     }
 
     pub fn limits(&self) -> DownloadLimits {
@@ -225,6 +278,36 @@ mod tests {
         assert!(manager.cached_catalog().unwrap().is_some());
         assert!(!directory.exists());
     }
+
+    #[test]
+    fn import_sources_require_absolute_paths_and_distinct_namespaces() {
+        let mut config: PackagesConfig = serde_json::from_value(serde_json::json!({
+            "components_directory": "/tmp/components",
+            "local_import_sources": {
+                "speech": {"directory": "/tmp/speech", "package_prefix": "speech-"},
+                "other": {"directory": "/tmp/other", "package_prefix": "other-"}
+            }
+        }))
+        .unwrap();
+        config.validate_local_import_sources().unwrap();
+        config
+            .local_import_sources
+            .get_mut("other")
+            .unwrap()
+            .package_prefix = "speech-more-".into();
+        assert!(config.validate_local_import_sources().is_err());
+        config
+            .local_import_sources
+            .get_mut("other")
+            .unwrap()
+            .package_prefix = "other-".into();
+        config
+            .local_import_sources
+            .get_mut("other")
+            .unwrap()
+            .directory = "relative".into();
+        assert!(config.validate_local_import_sources().is_err());
+    }
 }
 
 impl PackageManager {
@@ -355,6 +438,13 @@ impl PackageManager {
         self.refresh_catalog().await
     }
 
+    /// Read a separately selected local bundle without changing the configured source.
+    pub fn local_import_catalog(&self, directory: &Path) -> Result<Arc<VerifiedCatalog>> {
+        Ok(Arc::new(
+            crate::local::LocalBundle::open(directory)?.catalog(),
+        ))
+    }
+
     pub fn inventory(&self) -> Result<Inventory> {
         self.installer.inventory()
     }
@@ -433,14 +523,58 @@ impl PackageManager {
         progress: &(dyn Fn(ProgressEvent) + Send + Sync),
         cancelled: &(dyn Fn() -> bool + Send + Sync),
     ) -> Result<Vec<InstalledPackage>> {
+        self.execute_from(plan, guard, progress, cancelled, None)
+            .await
+    }
+
+    /// Apply a plan from an explicitly selected local bundle. The caller owns
+    /// the decision to trust that bundle and any restrictions on its contents.
+    pub async fn execute_cancellable_from_local_import<G: ActivationGuard>(
+        &self,
+        directory: &Path,
+        plan: &Plan,
+        guard: &G,
+        progress: &(dyn Fn(ProgressEvent) + Send + Sync),
+        cancelled: &(dyn Fn() -> bool + Send + Sync),
+    ) -> Result<Vec<InstalledPackage>> {
+        self.execute_from(plan, guard, progress, cancelled, Some(directory))
+            .await
+    }
+
+    async fn execute_from<G: ActivationGuard>(
+        &self,
+        plan: &Plan,
+        guard: &G,
+        progress: &(dyn Fn(ProgressEvent) + Send + Sync),
+        cancelled: &(dyn Fn() -> bool + Send + Sync),
+        import: Option<&Path>,
+    ) -> Result<Vec<InstalledPackage>> {
         let _lock = self.operation_lock.lock().await;
         if cancelled() {
             return Err(PackageError::Cancelled);
         }
-        let catalog = self.fresh_catalog().await?;
-        if catalog.catalog.sequence != plan.catalog_sequence {
+        let (catalog, local_directory) =
+            match import.or(self.options.local_bundle_directory.as_deref()) {
+                Some(directory) => {
+                    let _catalog_guard = if import.is_none() {
+                        Some(self.catalog_lock.lock().await)
+                    } else {
+                        None
+                    };
+                    let bundle = crate::local::LocalBundle::open(directory)?;
+                    let catalog = Arc::new(bundle.catalog());
+                    if import.is_none() {
+                        *self.catalog.lock().expect("catalog lock") = Some(catalog.clone());
+                    }
+                    (catalog, Some(bundle.directory))
+                }
+                None => (self.fresh_catalog().await?, None),
+            };
+        if catalog.catalog.sequence != plan.catalog_sequence
+            || resolve::catalog_sha256(&catalog.catalog)? != plan.catalog_sha256
+        {
             return Err(PackageError::Resolution(
-                "package source changed; check updates again".into(),
+                "package source changed since planning; plan the operation again".into(),
             ));
         }
         progress(ProgressEvent::PlanStarted {
@@ -459,8 +593,15 @@ impl PackageManager {
                 version: step.version.clone(),
             });
             installed.push(
-                self.execute_step(&catalog, step, guard, progress, cancelled)
-                    .await?,
+                self.execute_step(
+                    &catalog,
+                    local_directory.as_deref(),
+                    step,
+                    guard,
+                    progress,
+                    cancelled,
+                )
+                .await?,
             );
             progress(ProgressEvent::Committed {
                 id: step.id.clone(),
@@ -474,6 +615,7 @@ impl PackageManager {
     async fn execute_step<G: ActivationGuard>(
         &self,
         catalog: &VerifiedCatalog,
+        local_directory: Option<&Path>,
         step: &PlanStep,
         guard: &G,
         progress: &(dyn Fn(ProgressEvent) + Send + Sync),
@@ -523,24 +665,48 @@ impl PackageManager {
         let artifact = pending.artifact().clone();
         let destination = pending.artifact_path();
         let download = async {
-            if let Some(directory) = &self.options.local_bundle_directory {
-                let directory = crate::local::LocalBundle::open(directory)?.directory;
+            if let Some(directory) = local_directory {
+                let directory = directory.to_path_buf();
                 let artifact = artifact.clone();
                 let destination = destination.clone();
                 let limit = self.options.limits.max_artifact_bytes;
-                // Run disk I/O off the async executor. Activation still uses the normal guard/journal.
-                blocking(move || {
-                    crate::local::copy_artifact(
+                let stop = Arc::new(AtomicBool::new(false));
+                let worker_stop = Arc::clone(&stop);
+                let (events, mut updates) = tokio::sync::mpsc::channel(16);
+                let copy = blocking(move || {
+                    crate::local::copy_artifact_cancellable(
                         &directory,
                         &artifact,
                         &destination,
                         limit,
-                        &|_, _| {},
+                        &|received, total| {
+                            let _ = events.try_send((received, total));
+                        },
+                        &|| worker_stop.load(Ordering::Relaxed),
                     )
-                })
-                .await?;
-                report(step.artifact.size, step.artifact.size);
-                Ok(())
+                });
+                tokio::pin!(copy);
+                let mut updates_open = true;
+                let mut check_cancel = tokio::time::interval(Duration::from_millis(100));
+                loop {
+                    tokio::select! {
+                        result = &mut copy => {
+                            if result.is_ok() {
+                                report(step.artifact.size, step.artifact.size);
+                            }
+                            break result;
+                        }
+                        update = updates.recv(), if updates_open => match update {
+                            Some((received, total)) => report(received, total),
+                            None => updates_open = false,
+                        },
+                        _ = check_cancel.tick() => {
+                            if cancelled() {
+                                stop.store(true, Ordering::Relaxed);
+                            }
+                        }
+                    }
+                }
             } else {
                 self.downloader
                     .download_artifact(&artifact, &destination, &report)
@@ -555,7 +721,7 @@ impl PackageManager {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         };
-        let downloaded = if self.options.local_bundle_directory.is_some() {
+        let downloaded = if local_directory.is_some() {
             download.await
         } else {
             tokio::select! {

@@ -16,19 +16,20 @@ use crate::runtime::{ManagedRuntime, SUPERVISOR_VERSION, installed_supervisor_ve
 use crate::state::StateStore;
 use miax_supervisor_packages::{
     ActivationGuard, Catalog, ComponentState, DetectionDepth, InstallManifest, InstalledPackage,
-    ManifestEntry, PackageError, PackageKind, PackageManager, PackageManagerOptions,
-    PackagesConfig, Plan, PlanAction, PlanStep, ProgressEvent, ResolveRequest, VerifiedCatalog,
-    current_target,
+    LocalImportSourceConfig, ManifestEntry, PackageError, PackageKind, PackageManager,
+    PackageManagerOptions, PackagesConfig, Plan, PlanAction, PlanStep, ProgressEvent,
+    ResolveRequest, Selection, VerifiedCatalog, current_target,
 };
 use miax_supervisor_protocol::{
     CatalogSummary, CheckUpdatesParams, CommandParams, ControlCommand, ControlError,
-    ControlErrorCode, ControlResponse, InstallParams, OperationResult, OperationSnapshot,
-    OperationState, PackageIdParams, PackageState, PackageSummary, PackageUpdate, PackagesStatus,
-    ProgressPercentage, UpdateParams,
+    ControlErrorCode, ControlResponse, InstallLocalImportParams, InstallParams, OperationResult,
+    OperationSnapshot, OperationState, PackageIdParams, PackageState, PackageSummary,
+    PackageUpdate, PackagesStatus, ProgressPercentage, UpdateParams,
 };
 use semver::{Version, VersionReq};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -51,6 +52,7 @@ pub struct PackageService {
 struct Inner {
     manager: PackageManager,
     channel: String,
+    local_import_sources: BTreeMap<String, LocalImportSourceConfig>,
     runtime_package: Option<String>,
     runtime: OnceLock<Arc<dyn ManagedRuntime>>,
     handover: Arc<Handover>,
@@ -75,6 +77,9 @@ impl PackageService {
         let trusted_keys = config
             .trusted_keys()
             .map_err(|error| format!("packages.trusted_keys: {error}"))?;
+        config
+            .validate_local_import_sources()
+            .map_err(|error| format!("packages.local_import_sources: {error}"))?;
         let supervisor_version = Version::parse(installed_supervisor_version())
             .map_err(|error| format!("invalid supervisor version: {error}"))?;
         let channel = config
@@ -122,6 +127,7 @@ impl PackageService {
             inner: Arc::new(Inner {
                 manager,
                 channel,
+                local_import_sources: config.local_import_sources.clone(),
                 runtime_package: config.runtime_package.clone(),
                 runtime: OnceLock::new(),
                 handover,
@@ -261,6 +267,9 @@ impl PackageService {
         }
         let job = match (command, params) {
             (ControlCommand::Install, CommandParams::Install(params)) => Job::Install(params),
+            (ControlCommand::InstallLocalImport, CommandParams::InstallLocalImport(params)) => {
+                Job::InstallLocalImport(params)
+            }
             (ControlCommand::Update, CommandParams::Update(params)) => Job::Update(params),
             (ControlCommand::Update, CommandParams::None) => Job::Update(UpdateParams::default()),
             (ControlCommand::Remove, CommandParams::Remove(params)) => Job::Remove(params),
@@ -273,7 +282,10 @@ impl PackageService {
             }
         };
         let operation_id = Uuid::new_v4();
-        let cancellable = matches!(&job, Job::Install(_) | Job::Update(_));
+        let cancellable = matches!(
+            &job,
+            Job::Install(_) | Job::InstallLocalImport(_) | Job::Update(_)
+        );
         {
             let mut busy = self.inner.busy.lock().map_err(|_| internal())?;
             if let Some(current) = *busy {
@@ -362,6 +374,7 @@ impl PackageService {
 
 enum Job {
     Install(InstallParams),
+    InstallLocalImport(InstallLocalImportParams),
     Update(UpdateParams),
     Remove(PackageIdParams),
     Rollback(PackageIdParams),
@@ -528,11 +541,7 @@ impl Inner {
     /// Updates of every installed package from a freshly fetched catalog,
     /// without supervisor versions the launcher recorded as failed.
     async fn plan_updates(&self, channel: &str) -> Result<Plan, ControlError> {
-        let catalog = self
-            .manager
-            .refresh_catalog()
-            .await
-            .map_err(|failure| map_error(failure, true))?;
+        let catalog = self.catalog().await?;
         let inventory = self
             .manager
             .inventory()
@@ -555,6 +564,13 @@ impl Inner {
         let Ok(Some(catalog)) = self.manager.cached_catalog() else {
             return;
         };
+        if let Err(failure) = self.validate_configured_catalog(&catalog.catalog) {
+            if let Ok(mut summary) = self.summary.lock() {
+                summary.updates_available = None;
+                summary.last_error = Some(failure);
+            }
+            return;
+        }
         let Ok(inventory) = self.manager.inventory() else {
             return;
         };
@@ -597,8 +613,29 @@ impl Inner {
     async fn run(&self, operation_id: Uuid, job: Job) -> Result<Outcome, ControlError> {
         match job {
             Job::Install(params) => {
-                let plan = self.plan_install(&params).await?;
-                self.apply(operation_id, plan, true).await
+                let plan = self.plan_install(&params, None).await?;
+                self.apply(operation_id, plan, true, None).await
+            }
+            Job::InstallLocalImport(params) => {
+                let source = self
+                    .local_import_sources
+                    .get(&params.source)
+                    .ok_or_else(|| {
+                        error(
+                            ControlErrorCode::InvalidRequest,
+                            format!("unknown local import source {:?}", params.source),
+                        )
+                    })?;
+                let expected_bundle = params.bundle_sha256;
+                let request = InstallParams {
+                    packages: params.packages,
+                    channel: params.channel,
+                };
+                let plan = self
+                    .plan_install(&request, Some((source, &expected_bundle)))
+                    .await?;
+                self.apply(operation_id, plan, true, Some(&source.directory))
+                    .await
             }
             Job::Update(params) => {
                 let explicit = params.packages.is_some();
@@ -615,14 +652,18 @@ impl Inner {
                     None => self.plan_updates(&channel).await?,
                     Some(ids) => self.plan_explicit_update(ids, &channel).await?,
                 };
-                self.apply(operation_id, plan, explicit).await
+                self.apply(operation_id, plan, explicit, None).await
             }
             Job::Remove(params) => self.remove(operation_id, &params.id).await,
             Job::Rollback(params) => self.rollback(operation_id, &params.id).await,
         }
     }
 
-    async fn plan_install(&self, params: &InstallParams) -> Result<Plan, ControlError> {
+    async fn plan_install(
+        &self,
+        params: &InstallParams,
+        source: Option<(&LocalImportSourceConfig, &str)>,
+    ) -> Result<Plan, ControlError> {
         let mut requested = Vec::new();
         for spec in &params.packages {
             let requirement = spec
@@ -642,9 +683,40 @@ impl Inner {
             .channel
             .clone()
             .unwrap_or_else(|| self.channel.clone());
-        let catalog = self.catalog().await?;
-        // Damaged packages are reinstalled when requested again.
-        let damaged: Vec<String> = self
+        let catalog = match source {
+            None => self.catalog().await?,
+            Some((source, expected_bundle)) => {
+                let imported = self
+                    .manager
+                    .local_import_catalog(&source.directory)
+                    .map_err(|failure| map_error(failure, true))?;
+                if imported.sha256 != expected_bundle {
+                    return Err(error(
+                        ControlErrorCode::CatalogInvalid,
+                        "the selected local import changed; review it before installing",
+                    ));
+                }
+                validate_import_catalog(source, &imported.catalog)?;
+                if requested
+                    .iter()
+                    .any(|(id, _)| imported.catalog.package(id).is_none())
+                {
+                    return Err(error(
+                        ControlErrorCode::PackageNotFound,
+                        "the selected import source does not contain every requested package",
+                    ));
+                }
+                if let Some(configured) = self
+                    .manager
+                    .cached_catalog()
+                    .map_err(|failure| map_error(failure, true))?
+                {
+                    self.validate_configured_catalog(&configured.catalog)?;
+                }
+                imported
+            }
+        };
+        let mut reinstall: BTreeSet<String> = self
             .manager
             .detect(DetectionDepth::Quick)
             .await
@@ -652,9 +724,48 @@ impl Inner {
             .into_iter()
             .filter(|status| status.state == ComponentState::Damaged)
             .map(|status| status.id)
-            .filter(|id| requested.iter().any(|(requested, _)| requested == id))
+            .filter(|id| {
+                if source.is_some() {
+                    catalog.catalog.package(id).is_some()
+                } else {
+                    requested.iter().any(|(requested, _)| requested == id)
+                }
+            })
             .collect();
-        self.resolve(&catalog.catalog, channel, requested, false, damaged)
+        if source.is_some() {
+            let inventory = self
+                .manager
+                .inventory()
+                .map_err(|failure| map_error(failure, false))?;
+            let target = &self.manager.options().target;
+            for package in &catalog.catalog.packages {
+                let Some(installed) = inventory.get(&package.id) else {
+                    continue;
+                };
+                let version = &package.versions[0];
+                let matches = version.artifacts.get(target).is_some_and(|artifact| {
+                    installed.version == version.version
+                        && installed.target == *target
+                        && installed.kind == package.kind
+                        && installed.selection == package.selection
+                        && installed.entry == artifact.entry
+                        && installed.dependencies == version.dependencies
+                        && installed.min_supervisor_version == version.min_supervisor_version
+                        && InstallManifest::load(&installed.path)
+                            .is_ok_and(|manifest| manifest.artifact_sha256 == artifact.sha256)
+                });
+                if !matches {
+                    reinstall.insert(package.id.clone());
+                }
+            }
+        }
+        self.resolve(
+            &catalog.catalog,
+            channel,
+            requested,
+            false,
+            reinstall.into_iter().collect(),
+        )
     }
 
     async fn plan_explicit_update(
@@ -703,10 +814,31 @@ impl Inner {
     }
 
     async fn catalog(&self) -> Result<Arc<VerifiedCatalog>, ControlError> {
-        self.manager
+        let catalog = self
+            .manager
             .fresh_catalog()
             .await
-            .map_err(|failure| map_error(failure, true))
+            .map_err(|failure| map_error(failure, true))?;
+        self.validate_configured_catalog(&catalog.catalog)?;
+        Ok(catalog)
+    }
+
+    fn validate_configured_catalog(&self, catalog: &Catalog) -> Result<(), ControlError> {
+        for (name, source) in &self.local_import_sources {
+            if catalog
+                .packages
+                .iter()
+                .any(|package| package.id.starts_with(&source.package_prefix))
+            {
+                return Err(error(
+                    ControlErrorCode::CatalogInvalid,
+                    format!(
+                        "the configured catalog uses the namespace reserved for local import {name:?}"
+                    ),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Execute a plan. `explicit` marks a user-chosen supervisor version that
@@ -716,9 +848,14 @@ impl Inner {
         operation_id: Uuid,
         plan: Plan,
         explicit: bool,
+        import: Option<&Path>,
     ) -> Result<Outcome, ControlError> {
         if plan.is_empty() {
-            let switch = self.pending_supervisor_switch()?;
+            let switch = if import.is_some() {
+                None
+            } else {
+                self.pending_supervisor_switch()?
+            };
             return Ok(Outcome {
                 packages: Vec::new(),
                 message: Some(if switch.is_some() {
@@ -749,11 +886,22 @@ impl Inner {
                 .as_ref()
                 .is_some_and(|flag| flag.load(Ordering::SeqCst))
         };
-        let installed = self
-            .manager
-            .execute_cancellable(&plan, &guard, &|event| tracker.event(event), &cancelled)
-            .await
-            .map_err(|failure| map_error(failure, false))?;
+        let progress = |event| tracker.event(event);
+        let installed = match import {
+            Some(directory) => {
+                self.manager
+                    .execute_cancellable_from_local_import(
+                        directory, &plan, &guard, &progress, &cancelled,
+                    )
+                    .await
+            }
+            None => {
+                self.manager
+                    .execute_cancellable(&plan, &guard, &progress, &cancelled)
+                    .await
+            }
+        }
+        .map_err(|failure| map_error(failure, false))?;
         let switch = plan
             .steps
             .iter()
@@ -761,9 +909,10 @@ impl Inner {
             .filter_map(|step| installed.iter().find(|package| package.id == step.id))
             .next_back()
             .and_then(|package| self.switch_request(package, explicit));
-        let switch = match switch {
-            Some(request) => Some(request),
-            None => self.pending_supervisor_switch()?,
+        let switch = match (switch, import) {
+            (Some(request), _) => Some(request),
+            (None, Some(_)) => None,
+            (None, None) => self.pending_supervisor_switch()?,
         };
         Ok(Outcome {
             packages: installed.iter().map(installed_summary).collect(),
@@ -1265,6 +1414,28 @@ fn installed_summary(package: &InstalledPackage) -> PackageSummary {
     }
 }
 
+fn validate_import_catalog(
+    source: &LocalImportSourceConfig,
+    catalog: &Catalog,
+) -> Result<(), ControlError> {
+    for package in &catalog.packages {
+        if !package.id.starts_with(&source.package_prefix)
+            || package.selection != Selection::Optional
+            || matches!(package.kind, PackageKind::Runtime | PackageKind::Supervisor)
+            || package.versions.len() != 1
+        {
+            return Err(error(
+                ControlErrorCode::CatalogInvalid,
+                format!(
+                    "local import package {:?} must have one version, be optional, use the reserved namespace, and not be a runtime or supervisor",
+                    package.id
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The snake_case wire name of a package enum.
 fn label(value: &impl Serialize) -> String {
     serde_json::to_value(value)
@@ -1325,4 +1496,190 @@ fn internal() -> ControlError {
         ControlErrorCode::InternalError,
         "package state is unavailable",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logging::RotatingFile;
+    use miax_supervisor_protocol::PackageSpec;
+    use serde_json::json;
+    use std::fs;
+
+    fn imported_catalog(id: &str, kind: &str, selection: &str) -> Catalog {
+        serde_json::from_value(serde_json::json!({
+            "schema_version": 1,
+            "generated_at": "2026-01-01T00:00:00Z",
+            "sequence": 1,
+            "channels": {"stable": {}},
+            "packages": [{
+                "id": id, "name": "Example", "kind": kind, "selection": selection,
+                "versions": [{"version": "1.0.0", "channels": ["stable"], "artifacts": {}}]
+            }]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn imports_cannot_claim_other_namespaces_or_replace_supervision() {
+        let source = LocalImportSourceConfig {
+            directory: "/tmp/import".into(),
+            package_prefix: "speech-upstream-".into(),
+        };
+        assert!(
+            validate_import_catalog(
+                &source,
+                &imported_catalog("speech-upstream-model", "model", "optional")
+            )
+            .is_ok()
+        );
+        for (id, kind, selection) in [
+            ("other-model", "model", "optional"),
+            ("speech-upstream-model", "model", "mandatory"),
+            ("speech-upstream-runtime", "runtime", "optional"),
+            ("speech-upstream-supervisor", "supervisor", "optional"),
+        ] {
+            assert!(
+                validate_import_catalog(&source, &imported_catalog(id, kind, selection)).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn import_command_requires_the_selected_manifest_and_never_uses_the_primary_source() {
+        let root = std::env::temp_dir().join(format!("miax-import-service-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let primary = root.join("primary");
+        let imported = root.join("imported");
+        let payload_hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        for (directory, packages) in [
+            (&primary, json!([])),
+            (
+                &imported,
+                json!([{
+                    "id": "speech-upstream-model", "name": "Model",
+                    "kind": "model", "selection": "optional",
+                    "versions": [{
+                        "version": "1.0.0", "channels": ["stable"],
+                        "artifacts": {
+                            (current_target()): {
+                                "url": "payload", "sha256": payload_hash,
+                                "size": 3, "format": "file", "entry": "model"
+                            }
+                        }
+                    }]
+                }]),
+            ),
+        ] {
+            fs::create_dir(&directory).unwrap();
+            fs::write(directory.join("payload"), b"abc").unwrap();
+            fs::write(
+                directory.join("bundle.json"),
+                serde_json::to_vec(&json!({
+                    "format": "miax-local-bundle/1",
+                    "bootstrap": {"path": "payload", "sha256": payload_hash, "size": 3},
+                    "catalog": {
+                        "schema_version": 1, "generated_at": "2026-01-01T00:00:00Z",
+                        "sequence": 1, "channels": {"stable": {}}, "packages": packages
+                    }
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        }
+        let config: PackagesConfig = serde_json::from_value(json!({
+            "components_directory": root.join("components"),
+            "local_bundle_directory": primary,
+            "local_import_sources": {
+                "speech": {"directory": imported, "package_prefix": "speech-upstream-"}
+            }
+        }))
+        .unwrap();
+        let state = StateStore::open(&root.join("state")).unwrap();
+        let handover = Arc::new(Handover::from_environment(
+            state.clone(),
+            Arc::new(AtomicBool::new(false)),
+        ));
+        let log = Logger::new(RotatingFile::open(root.join("test.log"), 1024 * 1024, 1).unwrap());
+        let service = PackageService::new(&config, &state, handover, log).unwrap();
+        let spec = PackageSpec {
+            id: "speech-upstream-model".into(),
+            version: None,
+        };
+        let bundle_hash = miax_supervisor_packages::local::LocalBundle::open(&imported)
+            .unwrap()
+            .sha256;
+        service.handle.block_on(async {
+            assert!(
+                service
+                    .inner
+                    .run(
+                        Uuid::new_v4(),
+                        Job::Install(InstallParams {
+                            packages: vec![spec.clone()],
+                            channel: None,
+                        }),
+                    )
+                    .await
+                    .is_err()
+            );
+            let wrong_manifest = Job::InstallLocalImport(InstallLocalImportParams {
+                source: "speech".into(),
+                bundle_sha256: "0".repeat(64),
+                packages: vec![spec.clone()],
+                channel: None,
+            });
+            let failure = match service.inner.run(Uuid::new_v4(), wrong_manifest).await {
+                Err(failure) => failure,
+                Ok(_) => panic!("a changed manifest must not be installed"),
+            };
+            assert_eq!(failure.code, ControlErrorCode::CatalogInvalid);
+            assert!(
+                service
+                    .inner
+                    .manager
+                    .inventory()
+                    .unwrap()
+                    .packages
+                    .is_empty()
+            );
+            let selected = Job::InstallLocalImport(InstallLocalImportParams {
+                source: "speech".into(),
+                bundle_sha256: bundle_hash,
+                packages: vec![spec],
+                channel: None,
+            });
+            assert!(service.inner.run(Uuid::new_v4(), selected).await.is_ok());
+            let inventory = service.inner.manager.inventory().unwrap();
+            let model = inventory.get("speech-upstream-model").unwrap();
+            assert_eq!(fs::read(model.path.join("model")).unwrap(), b"abc");
+
+            let replacement_hash = "cb8379ac2098aa165029e3938a51da0bcecfc008fd6795f401178647f96c5b34";
+            fs::write(imported.join("payload"), b"def").unwrap();
+            let manifest_path = imported.join("bundle.json");
+            let mut manifest: serde_json::Value =
+                serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+            manifest["bootstrap"]["sha256"] = json!(replacement_hash);
+            manifest["catalog"]["packages"][0]["versions"][0]["artifacts"][current_target()]
+                ["sha256"] = json!(replacement_hash);
+            fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+            let replacement = Job::InstallLocalImport(InstallLocalImportParams {
+                source: "speech".into(),
+                bundle_sha256: miax_supervisor_packages::local::LocalBundle::open(&imported)
+                    .unwrap()
+                    .sha256,
+                packages: vec![PackageSpec {
+                    id: "speech-upstream-model".into(),
+                    version: None,
+                }],
+                channel: None,
+            });
+            assert!(service.inner.run(Uuid::new_v4(), replacement).await.is_ok());
+            let inventory = service.inner.manager.inventory().unwrap();
+            let model = inventory.get("speech-upstream-model").unwrap();
+            assert_eq!(fs::read(model.path.join("model")).unwrap(), b"def");
+        });
+        service.shutdown();
+        fs::remove_dir_all(root).unwrap();
+    }
 }
