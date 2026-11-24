@@ -1,6 +1,14 @@
-"""Tool Engine and tool providers as MIAX modules."""
+"""The Tool Engine as a MIAX module.
 
+Tools reach the engine two ways. Plugins are standalone tool providers the Tool
+Engine owns, such as file or web tools; they are not modules. Modules that own
+state expose their own tools by contributing ``TOOL_PROVIDER``; the engine adds
+them while the module runs. The module manager only routes that contribution.
+"""
+
+import inspect
 import logging
+from collections.abc import Iterable
 
 from ..core.module import Module, ModuleContext
 from .engine import TOOL_ENGINE, TOOL_PROVIDER, ToolEngine, ToolError, ToolProvider
@@ -13,18 +21,37 @@ class ToolEngineModule(Module):
     version = '1'
     provides = (TOOL_ENGINE,)
 
-    def __init__(self, engine: ToolEngine | None = None):
+    def __init__(self, engine: ToolEngine | None = None, *, plugins: Iterable[ToolProvider] = ()):
         self.engine = engine or ToolEngine()
+        self._plugins: list[ToolProvider] = list(plugins)
+        self._running = False
+
+    @property
+    def plugins(self) -> tuple[ToolProvider, ...]:
+        return tuple(self._plugins)
+
+    def add_plugin(self, plugin: ToolProvider) -> None:
+        """Plug in a standalone tool provider. It is registered now if the engine is running."""
+        if plugin in self._plugins:
+            return
+        self._plugins.append(plugin)
+        if self._running:
+            self._add(plugin, 'plugin')
+
+    async def remove_plugin(self, plugin: ToolProvider) -> None:
+        """Unplug a tool provider and close it."""
+        if plugin not in self._plugins:
+            return
+        self._plugins.remove(plugin)
+        self.engine.remove_provider(plugin)
+        await _close(plugin)
 
     async def start(self, context: ModuleContext) -> None:
         self.engine.open()
-        def add(item):
-            try:
-                self.engine.add_provider(item.implementation)
-            except ToolError as error:
-                log.error('Tool provider registration failed (%s): %s', item.owner, error)
-
-        context.subscribe(TOOL_PROVIDER, add,
+        self._running = True
+        for plugin in self._plugins:
+            self._add(plugin, 'plugin')
+        context.subscribe(TOOL_PROVIDER, lambda item: self._add(item.implementation, item.owner),
                           lambda item: self.engine.remove_provider(item.implementation))
         context.provide(TOOL_ENGINE, self.engine)
 
@@ -33,18 +60,27 @@ class ToolEngineModule(Module):
 
     async def stop(self) -> None:
         await self.engine.aclose()
+        self._running = False
         for provider in self.engine.providers:
             self.engine.remove_provider(provider)
         for failure in self.engine.provider_failures:
             self.engine.remove_provider(failure.provider)
+        for plugin in self._plugins:
+            try:
+                await _close(plugin)
+            except Exception:
+                log.exception('Tool plugin %s did not close cleanly', getattr(plugin, 'id', plugin))
+
+    def _add(self, provider: ToolProvider, source: str) -> None:
+        try:
+            self.engine.add_provider(provider)
+        except ToolError as error:
+            log.error('Tool provider registration failed (%s): %s', source, error)
 
 
-class ToolProviderModule(Module):
-    version = '1'
-    provides = (TOOL_PROVIDER,)
-
-    def __init__(self, provider: ToolProvider, *, id: str | None = None, version: str = '1'):
-        self.provider, self.id, self.version = provider, id or provider.id, version
-
-    async def start(self, context: ModuleContext) -> None:
-        context.provide(TOOL_PROVIDER, self.provider)
+async def _close(plugin: object) -> None:
+    close = getattr(plugin, 'aclose', None)
+    if close is not None:
+        result = close()
+        if inspect.isawaitable(result):
+            await result

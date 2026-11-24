@@ -9,7 +9,7 @@ import logging
 import re
 from typing import Any
 
-from miax.context import ContextError, ContextService, context_tools
+from miax.context import ContextError, ContextService
 from miax.context.records import new_id, now
 from miax.event import Event
 from miax.identity import Identity
@@ -56,7 +56,7 @@ class AgentRuntime:
 
     def __init__(self, neural: NeuralEngine, contexts: ContextService, profiles: ProfileRegistry | None = None, *,
                  tools: ToolEngine | None = None, board: WorkBoard | None = None, events=None,
-                 scoped: Sequence[ScopedTools] = (), adapters: Sequence['ExternalAgentAdapter'] = ()):
+                 adapters: Sequence['ExternalAgentAdapter'] = ()):
         self.neural, self.contexts = neural, contexts
         self.profiles = profiles or ProfileRegistry()
         self.tools, self.board, self.events = tools, board or InMemoryWorkBoard(), events
@@ -66,27 +66,15 @@ class AgentRuntime:
         self._schedules: dict[str, tuple[Schedule, asyncio.Task]] = {}
         self.adapters: dict[str, ExternalAgentAdapter] = {adapter.id: adapter for adapter in adapters}
         from .tools import runtime_tools
-        self._scoped = (context_tools(contexts), runtime_tools(self), *scoped)
-        self._registered_tools: ToolEngine | None = None
+        # Tools for managing agents. The host exposes them through the Tool Engine.
+        self.tool_provider: ScopedTools = runtime_tools(self)
 
     async def open(self) -> None:
         await self.board.open()
-        registered: list[ScopedTools] = []
         try:
             if self.events is not None:
                 self.events.register_type(AGENT_EVENT, registrar=self._origin)
-            if self.tools is not None:
-                for provider in self._scoped:
-                    registered.append(provider)
-                    refusals = self.tools.add_provider(provider)
-                    if refusals:
-                        detail = '; '.join(f'{item.name}: {item.message}' for item in refusals)
-                        raise AgentError('invalid_tools', f'Tool provider {provider.id} was refused: {detail}')
-                self._registered_tools = self.tools
         except BaseException:
-            if self.tools is not None:
-                for provider in reversed(registered):
-                    self.tools.remove_provider(provider)
             await self.board.close()
             raise
 
@@ -98,10 +86,6 @@ class AgentRuntime:
             for agent in [agent for agent in self._agents.values() if agent.parent_id is None]:
                 await self.stop(agent.id)
         finally:
-            if self._registered_tools is not None:
-                for provider in self._scoped:
-                    self._registered_tools.remove_provider(provider)
-                self._registered_tools = None
             await self.board.close()
 
     # Observation

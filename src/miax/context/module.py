@@ -3,9 +3,11 @@
 from miax.core.module import Module, ModuleContext
 from miax.event import EVENT_ENGINE, Event
 from miax.identity import Identity
+from miax.tools import TOOL_PROVIDER
 
 from .consolidation import Consolidator
 from .service import ContextService
+from .tools import context_tools
 
 CONTEXT_SERVICE = 'miax.context/1'
 APPENDED = 'miax.context.appended/1'
@@ -14,12 +16,13 @@ APPENDED = 'miax.context.appended/1'
 class ContextServiceModule(Module):
     id = 'miax.context'
     version = '1'
-    provides = (CONTEXT_SERVICE,)
+    provides = (CONTEXT_SERVICE, TOOL_PROVIDER)
     uses = (EVENT_ENGINE,)
 
     def __init__(self, service: ContextService, *, consolidator: Consolidator | None = None, close: bool = True):
         self.service, self.consolidator, self.close = service, consolidator, close
         self._unsubscribe = None
+        self.tools = context_tools(service)
 
     async def start(self, context: ModuleContext) -> None:
         await self.service.open()
@@ -33,6 +36,7 @@ class ContextServiceModule(Module):
         if self.consolidator:
             self.consolidator.start()
         context.provide(CONTEXT_SERVICE, self.service)
+        context.provide(TOOL_PROVIDER, self.tools)
 
     async def stop(self) -> None:
         if self._unsubscribe:

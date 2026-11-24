@@ -127,6 +127,7 @@ direction: right
 "miax.agents"."miax.agents.module" -> "miax.agents"."miax.agents.runtime" {class: knows}
 "miax.agents"."miax.agents.module" -> "miax.core"."miax.core.module" {class: knows}
 "miax.agents"."miax.agents.module" -> "miax.event" {class: knows}
+"miax.agents"."miax.agents.module" -> "miax.tools" {class: knows}
 "miax.agents"."miax.agents.profiles" -> "miax.context" {class: knows}
 "miax.agents"."miax.agents.profiles" -> "miax.context"."miax.context.records" {class: knows}
 "miax.agents"."miax.agents.profiles" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
@@ -173,9 +174,11 @@ direction: right
 "miax.context"."miax.context.consolidation" -> "miax.neural"."miax.neural.text.messages" {class: knows}
 "miax.context"."miax.context.module" -> "miax.context"."miax.context.consolidation" {class: knows}
 "miax.context"."miax.context.module" -> "miax.context"."miax.context.service" {class: knows}
+"miax.context"."miax.context.module" -> "miax.context"."miax.context.tools" {class: knows}
 "miax.context"."miax.context.module" -> "miax.core"."miax.core.module" {class: knows}
 "miax.context"."miax.context.module" -> "miax.event" {class: knows}
 "miax.context"."miax.context.module" -> "miax.identity" {class: knows}
+"miax.context"."miax.context.module" -> "miax.tools" {class: knows}
 "miax.context"."miax.context.postgres" -> "miax.context"."miax.context.records" {class: knows}
 "miax.context"."miax.context.postgres" -> "miax.context"."miax.context.store" {class: knows}
 "miax.context"."miax.context.recall" -> "miax.context"."miax.context.records" {class: knows}

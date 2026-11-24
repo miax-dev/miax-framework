@@ -263,27 +263,29 @@ direction: down
   "+file_tools(boundary, id)": "NativeTools"
 }
 "miax.tools.module": "miax.tools.module" {class: boundary; link: "../../../src/miax/tools/module.py"}
+"miax.tools.module"."(module)": {
+  shape: class
+  class: module-members
+  label: "module (module level)"
+  "-async _close(plugin)": "None"
+}
 "miax.tools.module"."ToolEngineModule": {
   shape: class
-  link: "../../../src/miax/tools/module.py#L11"
+  link: "../../../src/miax/tools/module.py#L19"
   "+id": " "
   "+version": " "
   "+provides": " "
   "+engine": "ToolEngine | None"
-  "+__init__(engine)": " "
+  "-_plugins": "list[ToolProvider]"
+  "-_running": " "
+  "+__init__(engine, plugins)": " "
+  "+plugins (property)": "tuple[ToolProvider, ...]"
+  "+add_plugin(plugin)": "None"
+  "+async remove_plugin(plugin)": "None"
   "+async start(context)": "None"
   "+async prepare_stop()": "None"
   "+async stop()": "None"
-}
-"miax.tools.module"."ToolProviderModule": {
-  shape: class
-  link: "../../../src/miax/tools/module.py#L42"
-  "+version": " "
-  "+provides": " "
-  "+provider": "ToolProvider"
-  "+id": "str | None"
-  "+__init__(provider, id, version)": " "
-  "+async start(context)": "None"
+  "-_add(provider, source)": "None"
 }
 "miax.tools.process": "miax.tools.process" {class: boundary; link: "../../../src/miax/tools/process.py"}
 "miax.tools.process"."(module)": {
@@ -360,7 +362,6 @@ direction: down
 "miax.tools.module"."ToolEngineModule" -> external."Module" {class: inherits}
 "miax.tools.engine"."ToolError" -> external."Exception" {class: inherits}
 "miax.tools.engine"."ToolProvider" -> external."Protocol" {class: inherits}
-"miax.tools.module"."ToolProviderModule" -> external."Module" {class: inherits}
 "miax.tools.boundary"."FolderTrust" <-> "miax.tools.boundary"."Access": "_rules" {class: has}
 "miax.tools.engine"."NativeTools" <-> "miax.tools.engine"."ToolDefinition": "_tools" {class: has}
 "miax.tools.process"."ProcessTools" <-> "miax.tools.boundary"."FolderTrust": "boundary" {class: has}
@@ -373,8 +374,8 @@ direction: down
 "miax.tools.engine"."ToolEngine" <-> "miax.tools.engine"."ToolRefusal": "_refusals" {class: has}
 "miax.tools.engine"."ToolEngine" <-> "miax.tools.engine"."_LiveTool": "_tools" {class: has}
 "miax.tools.module"."ToolEngineModule" <-> "miax.tools.engine"."ToolEngine": "engine" {class: has}
+"miax.tools.module"."ToolEngineModule" <-> "miax.tools.engine"."ToolProvider": "_plugins" {class: has}
 "miax.tools.engine"."ToolInvocationContext" <-> "miax.tools.engine"."ToolInput": "inputs" {class: has}
-"miax.tools.module"."ToolProviderModule" <-> "miax.tools.engine"."ToolProvider": "provider" {class: has}
 "miax.tools.engine"."_LiveTool" <-> "miax.tools.engine"."RegisteredTool": "tool" {class: has}
 "miax.tools.engine"."_LiveTool" <-> "miax.tools.engine"."ToolProvider": "provider" {class: has}
 external: "Defined elsewhere" {class: boundary}
