@@ -1,0 +1,66 @@
+# L3: inside the agent runtime. Code level: L4-agents.
+...@_style
+...@_legend-structure
+direction: right
+title: "Agent runtime internals (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+
+host: "Application\n(e.g. Roscoe)" {class: external; tooltip: "Supplies profiles and persona, decides what reaches the user, and may use Responder for fast replies."}
+neural: "Neural Engine" {class: external; link: ./L3-neural.svg}
+tool_engine: "Tool Engine" {class: external; link: ./L3-tool-engine.svg}
+events: "Event Engine" {class: external; link: ./L3-event.svg}
+products: "External agent products\nClaude Code, Codex, OpenHands" {class: external}
+
+agents: "miax.agents" {
+  class: boundary
+  runtime: "AgentRuntime" {
+    class: component
+    tooltip: "Starts, messages, pauses, resumes, stops (whole subtrees) and replaces agents. Holds the agent tree, adapters and schedules, and routes tool calls."
+    link: ../../../src/miax/agents/runtime.py
+  }
+  profiles: "ProfileRegistry\nAgentProfile" {
+    class: component
+    tooltip: "Instructions, model choice, tool globs, context policy and advisory limits. Ad-hoc profiles derive from a base."
+    link: ../../../src/miax/agents/profiles.py
+  }
+  agent: "Agent\ninbox + tool loop" {
+    class: component
+    tooltip: "Batches uncorrelated inbox messages; identified requests stay separate and their events carry request IDs. Assembles a window, calls TextGeneration, runs tool calls and repeats. Reaching an advisory limit pauses and notifies the parent."
+    link: ../../../src/miax/agents/agent.py
+  }
+  external: "ExternalAgent\nCommandAgent adapters" {
+    class: component
+    tooltip: "Runs a JSON-lines agent command, mirrors its progress into a context and a work item, and reports the result to the starting agent."
+    link: ../../../src/miax/agents/external.py
+  }
+  board: "Work board\nInMemory / Postgres" {class: store; link: ../../../src/miax/agents/board.py}
+  responder: "Responder\nfast then deep" {
+    class: component
+    tooltip: "A small model replies first; the deep agent then stays silent, extends or explicitly revises it."
+    link: ../../../src/miax/agents/responder.py
+  }
+  tools: "Runtime tools" {
+    class: component
+    tooltip: "Runtime, context and host-scoped tools register as Tool Engine providers. Each invocation carries caller scope; without the engine, agents offer no tools."
+    link: ../../../src/miax/agents/tools.py
+  }
+  runtime -> profiles: "resolve" {class: knows}
+  runtime -> agent: "start, send, stop" {class: owns}
+  runtime -> external: "start_external" {class: owns}
+  runtime -> board: "work items" {class: calls}
+  agent -> runtime: "call_tool, report, limit reached" {class: calls}
+  tools -> runtime: "spawn, message, stop" {class: calls}
+  responder -> runtime: "send with guidance" {class: calls}
+}
+
+context: "Context service" {class: external; link: ../../../src/miax/context/service.py}
+
+host -> agents.runtime: "profiles, start, send" {class: calls}
+host -> agents.responder: "respond(content)" {class: calls}
+agents.agent -> neural: "TextGeneration" {class: calls}
+agents.runtime -> tool_engine: "register providers;\ninvoke allowed tools + caller context" {class: calls}
+tool_engine -> agents.tools: "validated, gated calls" {class: calls}
+tool_engine -> context: "context tools" {class: calls}
+agents.agent -> context: "append, assemble window" {class: calls}
+agents.external -> context: "mirror progress" {class: calls}
+agents.external -> products: "run command" {class: calls}
+agents.runtime -> events: "publish agent events" {class: calls}

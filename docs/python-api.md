@@ -4,26 +4,347 @@ Implemented Python contracts, examples and resource-lifetime rules. See the
 [root README](../README.md) for setup and the
 [framework architecture](framework-architecture.md) for ownership and design.
 
-## Composing inference and tools
+## Identity
 
-The framework does not provide a conversation runner, agent loop or chat server.
-A host provides the message history and tool definitions to `TextGeneration`,
-and gets text and structured tool calls back. `Message`, `ToolSpec` and
-`ToolCall` live in `miax.neural.text.messages`. Separately, `ToolEngine.specs()`
-lists registered `ToolDefinition` records. The host can select definitions and
-turn them into model-facing `ToolSpec` values. If the host approves a model's
-request, it calls `await tool_engine.invoke(call.name, call.arguments)`; the
-call ID and provider metadata stay on the inference side of the boundary.
-The host decides whether to feed the result back to the model. Neither engine
-needs the other, and inference never invokes tools on its own.
+`miax.identity.Identity` is an immutable, hashable value that names a component
+instance: a module, an inference request, an event subscription, a tool or a
+call. `Identity.new()` wraps a random UUID; `Identity('miax.neural')` wraps a
+caller-chosen name of 1-256 characters without surrounding whitespace.
+`.uuid` returns the wrapped UUID or `None`. `str(identity)` is the form that
+crosses a storage, log or wire boundary. An identity equals only another
+`Identity` with the same text. Creating one needs no registry and no shared
+state; the object that owns a lifecycle owns its state.
+
+`IdentityRegistry` is optional. Use it only for identities that must be
+tracked, saved or linked. `record(identity, type_id)` tracks an existing
+identity under a `name/N` type (recording it again with the same type
+succeeds; another type is a `conflict`), and `issue(type_id)` is
+`record(Identity.new(), type_id)`. `resolve` accepts an `Identity` or its text
+and returns a `Record` for both active and retired identities. `records`
+filters by type and state. `retire` is idempotent and does not cascade.
+`forget` deletes the record and its relations. `relate`, `unrelate` and
+`related` manage named links (`[a-z][a-z0-9_.-]*`). The registry grants no
+permissions.
+
+`IdentityRegistry()` keeps records in memory. `IdentityRegistry(path)` owns
+that SQLite file exclusively until `close` (it is also a context manager); a
+second open raises `IdentityError` (`in_use`). Each change commits before
+memory changes, so a failed write leaves both unchanged. Error codes are
+`invalid_type`, `invalid_relation`, `unknown_identity`, `conflict`, `in_use`
+and `closed`.
+
+## Core
+
+Core owns the contract registry and constructs a `ModuleManager` as
+`core.modules`. The host adds, looks up, starts, and stops modules on the
+manager. Core does not forward those calls. The manager holds the module
+entries and the composition state (`stopped`, `starting`, `ready`,
+`stopping`). It is not a module. The host-chosen module id is the module's only
+identifier: `core.modules.module('miax.neural')` looks it up and
+`ModuleContext.identity` is `Identity(module_id)`. On stop, the manager
+releases that module's contract registrations and subscriptions.
+Before stopping any module, the manager calls each started module's optional
+`prepare_stop()` in reverse start order. If preparation fails, no module is
+released or stopped; the error propagates and the host may retry `stop()`.
+
+While the manager is ready, `add(module)` registers an instance and
+`await start_module(id)` starts it. `await stop_module(id)` stops just that
+module, and `remove(id)` removes it after stopping. `await restart_module(id,
+replacement=new_module)` stops and starts that ID with a host-supplied new
+instance; omit `replacement` only when the existing module can be restarted
+after `stop()`. A replacement must have the same ID. Engines closed on stop
+may require a fresh instance. This is not a seamless handover: the old contract
+is withdrawn before the new one appears, and failure to start the replacement
+is reported without restoring the old instance.
+
+Contract subscribers receive removal and addition notifications. Other modules
+are not automatically stopped, restarted or rebound; their owners decide how
+to handle unavailability and reconnection. A module's declared `requires`
+must be present when it starts, not continuously thereafter. Individual
+startup failure leaves other modules running. Lifecycle operations cannot
+overlap; a conflicting operation raises `CoreError('lifecycle_busy')`.
+Package discovery/loading and automatic replacement policies are not provided.
+
+When an Event Engine is provided under `miax.event/1`, the manager registers
+`miax.core.module.state/1` (registrar `Identity('miax.core.modules')`) and
+publishes subsequent module state changes: `starting`, `active`, `failed`,
+`stopping`, and `stopped`. The payload is `{"module": id, "state": state,
+"error": message or None}`. Changes before the Event Engine is available are
+not replayed. A publication failure is logged and never changes the lifecycle.
+To observe from the first transition, attach a host-owned engine and subscribe
+before startup:
+
+```python
+from miax.core import Core
+from miax.event import EventEngine
+from miax.event.module import EventEngineModule
+from miax.identity import Identity
+
+core = Core()
+events = EventEngine()
+core.modules.attach_event_engine(events)  # registers the event type
+subscription = events.subscribe("miax.core.module.state/1", subscriber=Identity("observer"))
+core.modules.add(EventEngineModule(events, close_on_stop=False))
+await core.modules.start()
+await core.modules.stop()
+core.modules.detach_event_engine(events)
+events.close()  # the host owns this engine
+```
+
+An attached engine need not be a module. When the same engine is also provided
+under the contract, it receives each event only once. Attachment does not
+transfer ownership or close the engine; `close_on_stop=False` keeps the
+module from closing a host-owned engine before the final transition.
+With no attached or provided engine, nothing is published.
+
+Each inference handle's `id` is a new `Identity`.
+`InferenceSnapshot.request_id` and `InferenceDelta.request_id` carry it.
+Upstream provider request IDs stay provider strings.
+
+```python
+from miax.core import Core
+from miax.neural import NeuralEngine
+from miax.neural.module import NeuralEngineModule
+
+engine = NeuralEngine()
+core = Core()
+core.modules.add(NeuralEngineModule(engine))
+await core.modules.start()
+```
+
+## Event Engine
+
+`miax.event.EventEngine` accepts events and leaves each one on the matching
+subscription's queue. It does not call a subscriber handler, and it does not
+wait for `pull`. Publishing needs no running event loop. The engine is
+optional. Core does not construct it. The host adds `EventEngineModule`, which
+provides `miax.event/1` (`EVENT_ENGINE`), through `core.modules`.
+
+An event type uses the `name/N` grammar. `register_type(type_id,
+registrar=identity)` records the type and its registrar. Registering the same
+definition again succeeds. A different registrar raises `EventError`
+(`conflict`). Delivery matches the type exactly. There is no type hierarchy
+and no prefix filter.
+
+An `Event` carries its type, schema version `1`, a JSON-compatible payload,
+and an origin `Identity`. The payload is copied for each subscription and
+cannot hold live objects. Tuples, non-string keys, non-finite numbers, and
+identities are refused.
+
+`subscribe(type_id, subscriber=identity)` returns a `Subscription` with its
+own new `identity`, plus `subscriber`, `type_id` and `active`.
+`engine.subscriptions(type_id=None)` lists the active ones. The subscription
+owns its lifecycle. `cancel` is idempotent, removes it from the engine, and
+wakes a waiting `receive`. Events already accepted remain available to `pull`.
+
+Each subscription has its own bounded queue, 64 events by default
+(`queue_size`). `publish` returns when every matching active subscription has
+accepted the event. A full queue is cleared, one lag marker is left, and that
+subscription ends. Other subscribers still receive the event, and the
+publisher is not failed. The owner subscribes again to continue. `pull`
+returns the next event, or `None` when the queue is empty, including after the
+subscription has ended. The lag marker raises `EventError` (`lagged`).
+`receive` waits for the next event on a running loop. Once the queue is empty
+it raises `cancelled` after `cancel` and `closed` after the engine closes.
+
+`close` stops new registration, subscription, and publication, and ends
+subscriptions that are still open. Stopping `EventEngineModule` closes the
+engine.
+
+`EventError` codes are `invalid_type`, `unknown_type`, `conflict`,
+`invalid_event`, `cancelled`, `lagged`, and `closed`.
+
+Neural observation stays on the request handle. This engine does not carry
+inference events. It has no daemon, callback, acknowledgement, retry, replay,
+or cross-process transport.
+
+```python
+from miax.core import Core
+from miax.event import Event, EventEngine
+from miax.event.module import EventEngineModule
+from miax.identity import Identity
+
+engine = EventEngine()
+core = Core()
+core.modules.add(EventEngineModule(engine))
+await core.modules.start()
+sensor = Identity('app.sensor')
+engine.register_type('sensor.reading/1', registrar=sensor)
+subscription = engine.subscribe('sensor.reading/1', subscriber=sensor)
+engine.publish(Event('sensor.reading/1', {'value': 1}, sensor))
+reading = subscription.pull()
+```
+
+## Tool Engine
+
+The Neural Engine does not provide an agent loop or chat server. A host may
+orchestrate inference directly, or use the optional `miax.agents` runtime.
+A host using the engines directly provides message history and tool definitions to `TextGeneration`
+and gets text and structured tool calls back. `Message`, `ToolSpec`, and
+`ToolCall` live in `miax.neural.text.messages`. The Neural Engine does not
+invoke tools. The Tool Engine does not submit inference.
+
+`ToolEngine.specs()` reads the tools already registered with the engine. It
+does not ask providers again. The Tool Engine does not import the Neural
+Engine. A host that offers tools to a model converts each `RegisteredTool`
+itself, for example `ToolSpec(tool.name, tool.description, tool.parameters)`.
+If the host approves a model's request, it calls
+`await engine.invoke(call.name, call.arguments)`.
+The model call id and provider metadata stay on the inference side. The host
+decides whether to feed the result back to the model.
+
+`ToolEngineModule` provides `miax.tools/1` (`TOOL_ENGINE`). Tools reach it in
+two ways. Plugins are standalone providers the Tool Engine owns, such as file,
+process or web tools: pass them as `ToolEngineModule(plugins=[...])`, or use
+`add_plugin` and `await remove_plugin(...)` while it runs. Plugins are not
+modules; the engine registers them on start and calls their `aclose()`, if
+any, on stop or removal. A module that owns state exposes tools on that state
+by contributing `miax.tools.provider/1` (`TOOL_PROVIDER`), for example
+`ContextServiceModule` (context and memory tools) and `AgentRuntimeModule`
+(agent tools). The Tool Engine subscribes to that contribution and removes the
+tools when the owner stops; the module manager only routes it. Each accepted tool gets a new
+`Identity`. A tool name is 1-64 characters of letters, digits, `_`, and `-`.
+A tool is keyed by provider id and name, so two providers may offer the same
+name. A tool identity is minted separately.
+
+`RegisteredTool` is immutable. `parameters`, `output`, and `definition` return
+copies, so changing what `specs()` returned cannot change validation or
+execution.
+
+The stored definition holds the description, input schema, optional output
+schema, and hints. Hints are `read_only`, `destructive`, `idempotent`, and
+`open_world`. They are data. The engine does not treat them as permission.
+`miax.tools.system.system_tools()` offers `get_current_time`, marked read-only.
+`NativeTools` hosts in-process functions, synchronous or asynchronous.
+
+The same provider may register the same name and definition again, and that
+identity stays. A changed definition gets a new identity. `refresh` re-reads
+one provider: new names are added, removed names are dropped, and existing
+tools keep their position in `specs()`. A provider id must be a non-empty
+string. Adding a different provider object with an id already in use raises
+`ToolError('conflict')`. `add_provider` and `refresh` return the refused
+definitions as `ToolRefusal`s; `engine.refusals` keeps the latest per provider.
+Providers can be added, refreshed, and removed at runtime directly through the
+engine; they do not have to be modules or load at framework startup.
+`engine.provider_failures` exposes the provider object, id, error code and
+message for failed registrations or listings. A listing failure withdraws that
+provider's previously advertised tools; other providers continue to work.
+Retry with `add_provider(provider)` or, for an already added provider,
+`refresh(provider)`. A successful retry or removal clears that failure.
+Module discovery reports provider errors without failing the composition.
+
+Schemas are checked by a `SchemaValidator` (`check_schema(schema)` returns a
+refusal message or `None`; `errors(schema, value)` returns argument errors).
+Pass one as `ToolEngine(validator=...)` to use a full JSON Schema library. The
+default `BasicSchemaValidator` enforces `type` (`string`, `number`, `integer`,
+`boolean`, `array`, `object`), `properties`, `required`, `enum`, boolean
+`additionalProperties`, `items`, and the numeric bounds `minimum`, `maximum`,
+`exclusiveMinimum`, and `exclusiveMaximum`. It allows the annotations `description`,
+`title`, `default`, `examples`, `$comment`, and `deprecated`. Any other keyword,
+such as `pattern` or `$ref`, is refused rather than silently
+ignored. `ToolRefusal.code` is `invalid_name` or `invalid_schema`.
+
+`invoke(name, arguments, *, provider=None, context=None)` finds the tool by name. If more
+than one provider offers that name, the result is `ambiguous_tool` unless
+`provider` selects one. The arguments must be a JSON object; the engine takes a
+detached copy before validation, gives the gate its own copy, and passes the
+function another, so neither the caller nor the gate can change validated
+arguments. A missing required
+field, a wrong type, or an unexpected field when `additionalProperties` is
+false becomes `invalid_arguments` and does not call the function or the gate.
+The host may set `engine.gate` to a function of `(tool, arguments, call)`.
+Return `True` to run the tool. Any other result is `denied` and does not call
+the function. With no gate, calling `invoke` is the host's decision. The
+engine does not open a dialog. If the provider refreshes or is removed while
+the gate is pending so the approved tool is no longer the registered one, the
+result is `changed` and the function does not run.
+
+The host may also set `engine.context_gate` to
+`(tool, arguments, call, context)`. When both gates are set, both must allow
+the call. `ToolInvocationContext` carries caller and request IDs, input
+messages with available interface/device labels, and optional in-process scope
+handles. These values come from the host, not tool arguments; they describe
+provenance and do not by themselves establish permission. A provider may
+implement `invoke_with_context(name, arguments, context)` to receive them.
+Ordinary providers continue to implement `invoke(name, arguments)`.
+`ScopedTools` implements the contextual provider interface and requires a
+caller context when invoked through the engine. A host may still call its
+underlying services directly without the Tool Engine.
+
+Every attempt on a known tool gets its own call `Identity`, which the
+`ToolResult` carries, including denial, invalid arguments, timeout, and a tool
+exception. `ToolResult.tool` holds the identity of the tool that was checked.
+An unknown or ambiguous name returns without a call identity. Timeout
+defaults to 30 seconds (`timeout`) and result text to 16,000 characters
+(`max_result`).
+
+`ToolResult.code` is `ok`, `unknown_tool`, `ambiguous_tool`,
+`invalid_arguments`, `denied`, `changed`, `timed_out`, `failed`, or
+`unavailable`. `is_error` is false only for `ok`. Ordinary failures
+stay results and are not raised. `ToolResult(message, True)` remains a failure
+when the caller does not choose a code.
+
+`await engine.aclose()` rejects new calls with `unavailable` and waits for
+accepted calls, including gates, for `shutdown_timeout` seconds (default 30).
+It then cancels remaining calls and waits up to `cancellation_timeout`
+seconds (default 5) for cleanup. If calls ignore cancellation, it raises
+`ToolError('shutdown_timeout')`, leaving provider resources in place so the
+host can resolve the problem and retry. Cancellation cannot undo tool side
+effects or interrupt synchronous code blocking the event loop.
+`engine.open()` allows calls again after draining. The module
+manager drains the Tool Engine before stopping any provider modules, regardless
+of their start order. Hosts managing providers directly must keep their
+resources alive until their calls finish; removing a provider while a gate is
+waiting causes that call to return `changed`.
+
+No MCP client is included. A later adapter implements the provider protocol:
+list tools, invoke one by name, and map content plus an error flag onto
+`ToolResult`. Remote annotations stay untrusted data. The tool engine does not
+publish events. A host that wants a call event can publish it from the result.
+
+```python
+from miax.core import Core
+from miax.tools import (
+    NativeTools, ToolDefinition, ToolEngine, ToolEngineModule, ToolHints,
+)
+
+def echo(text: str) -> str:
+    return text
+
+tools = NativeTools("app.tools")
+tools.add(ToolDefinition(
+    "echo", "Repeat text",
+    {"type": "object", "properties": {"text": {"type": "string"}},
+     "required": ["text"], "additionalProperties": False},
+    hints=ToolHints(read_only=True),
+), echo)
+engine = ToolEngine()
+engine.gate = lambda tool, arguments, call: tool.definition.hints.read_only
+core = Core()
+core.modules.add(ToolEngineModule(engine, plugins=[tools]))
+await core.modules.start()
+offered = [(tool.name, tool.description, tool.parameters) for tool in engine.specs()]
+result = await engine.invoke("echo", {"text": "hi"})
+```
+
+`ToolError` codes for refused engine operations include `invalid_provider`,
+`conflict`, `unknown_provider`, `failed`, `busy`, and `shutdown_timeout`. A refused definition is a `ToolRefusal`, not a raised
+`ToolError`.
 
 ## Speech and audio
 
-`miax.audio` provides `AudioClip`, `PreparedAudio` and `FFmpegAudioProcessor`.
+`miax.audio` provides `AudioClip`, `PreparedAudio`, `FFmpegAudioProcessor` and
+the optional worker-based `PyAVAudioProcessor`.
 Audio preparation is separate from transcription, synthesis, capture and playback.
 Piper and whisper.cpp implement the Neural speech provider contracts directly.
 Pass configured executable and model paths; discovery neither starts a worker
 nor installs a model. Whisper uses the optional `network` extra.
+`PyWhisperCppProvider` is a separate adapter for the independently maintained
+`pywhispercpp` binding; its published wheels currently use the CPU. It requires
+an explicit worker command, provider environment, model, model ID and language.
+Piper also accepts a worker command prefix and a reduced process environment.
+PyAV is a separately supplied binding whose wheels include FFmpeg libraries.
+No adapter installs these optional packages or chooses their resources.
 
 ```python
 from miax.neural import NeuralEngine
@@ -80,6 +401,9 @@ finally:
 
 `infer(operation)` is synchronous and requires a running asyncio event loop. It
 immediately submits exactly one execution and returns its `RequestHandle`.
+`InferenceSnapshot.request_id` and `InferenceDelta.request_id` are the
+handle's `Identity`. Logs and stored provenance use `str(identity)`. Provider
+receipt request IDs remain provider strings; see [Identity](#identity).
 Waiting for a result or subscribing never starts or restarts execution. The
 operation captures its provider, model and input; text generation copies message
 and tool inputs on construction. Catalog selection is explicit preparation, not inferred from
@@ -246,7 +570,11 @@ must already exist; there is no hidden default data directory. The caller owns
 and closes the catalog independently of `NeuralEngine.aclose()`. It stores
 families, models, variants and connection-specific offerings, capabilities,
 availability observations, aliases and caller-supplied offering properties.
-It stores neither credentials nor conversations.
+It stores neither credentials nor conversations. The catalog generates its own
+row ids in the same SQLite transaction as the row, so a row and its id are
+never saved separately. It does not use an `IdentityRegistry`. Caller-supplied
+ids stay host keys. The `identity` column remains weight evidence, not a
+registry identity.
 
 ```python
 from miax.neural import ModelCatalog, ModelReference, NeuralEngine, TextGeneration
@@ -426,7 +754,9 @@ user approval or choose models. The host calls `approve(scope_id, offering_id,
 amount=..., currency=..., expires_at=...)` only after approval for that exact
 model/connection offering within a bounded task/session. Reapproving a cap never
 resets existing charges or reservations; revocation blocks new paid reservations
-without pretending outstanding remote work was refunded.
+without pretending outstanding remote work was refunded. Each quote generates
+its own id, and the ledger stores it with the reservation in its own SQLite
+transaction. The ledger does not use an `IdentityRegistry`.
 
 ```python
 from miax.neural.budget.spending import BudgetedText, SpendingLedger, SpendingQuote
@@ -490,3 +820,107 @@ The host must use the guard for workflows governed by its grants; engine,
 provider, assistant and Roscoe defaults are unchanged. Model research,
 shortlisting and the choice of which permitted model best fits a task remain
 separate work.
+
+## Context and memory
+
+```python
+from miax.context import ContextService, InMemoryStore, NewEntry, WindowBudget, assemble
+from miax.context.postgres import PostgresStore   # pip install 'miax-framework[postgres]'
+
+service = ContextService(InMemoryStore(), device='laptop', embedder=None)
+await service.open()
+context = await service.create_context('task', 'Graphics engine', parent_id=None)
+await service.attach(context.id, 'agent-1')          # one writer at a time
+await service.append(context.id, [NewEntry('user', 'Start the renderer.')], agent_id='agent-1')
+window = await assemble(service, context.id, budget=WindowBudget(tokens=12000), query='renderer')
+```
+
+`attach` raises `ContextError('writer_conflict')` while another agent writes the
+context; `hand_over(context_id, to_agent)` moves the writer and records an
+event entry. `append` checks the writer when `agent_id` is given. History is
+append-only; `summarize(context_id, content, first=, last=)` adds a summary
+entry covering a range instead of rewriting it.
+
+Memories (`remember`, `forget`, `memories`), topics (`create_topic`,
+`find_topic`, `tag`, `open_topic`), entities (`note_entity`, `relate`) and
+`recall(query, kinds=...)` share the service. Recall fuses keyword, semantic
+(with an `Embedder`, e.g. `NeuralEmbedder`) and topic rankings and may rerank
+(`NeuralReranker`). `embed_pending` embeds records stored without vectors.
+`Consolidator(service, completer)` summarizes old entries and proposes
+memories under a `ConsolidationPolicy`. `context_tools(service)` exposes
+`list_topics`, `open_topic`, `recall`, `remember`, `forget` and `create_topic`
+as `ScopedTools` bound to the calling agent's context when registered with a
+Tool Engine. `ContextServiceModule`
+runs the service under the module manager and publishes appends.
+
+`PostgresStore(dsn)` creates its schema (including `CREATE EXTENSION vector`)
+on `open`; the database user must be allowed to create the extension.
+
+## Agents
+
+```python
+from miax.agents import AgentProfile, AgentRuntime, ModelChoice, ProfileRegistry, Responder
+
+profiles = ProfileRegistry()
+profiles.add(AgentProfile('main', 'Main', 'You are the assistant.',
+                          ModelChoice('ollama', 'qwen3:8b'), tools=('get_weather', 'list_*')))
+runtime = AgentRuntime(neural_engine, context_service, profiles, tools=tool_engine, events=event_engine)
+await runtime.open()
+agent = await runtime.start('main', id='main', title='Main conversation')
+runtime.subscribe(lambda event: print(event.kind, event.data))   # delta, message, tool, paused, ...
+runtime.send('main', 'What is the weather?', request_id='request-1')
+```
+
+Each agent owns an inbox and runs turns: it records pending messages,
+assembles its window, calls `TextGeneration`, runs tool calls and repeats until
+the model answers. A reply of exactly `<no-follow-up/>` is silent. Agents see
+engine tools allowed by their profile globs, including context and runtime tools
+(`start_agent`, `start_external_agent`, `message_agent`, `report`,
+`stop_agent`, `resume_agent`, `replace_agent`, `list_agents`, work item and
+schedule tools); spawning tools are hidden when `can_spawn` is false. The
+runtime's own tools are `runtime.tool_provider`; `AgentRuntimeModule`
+contributes them as `TOOL_PROVIDER`, and context tools come from the context
+service's owner. A host without modules adds them with
+`tool_engine.add_provider(...)`. If no Tool Engine is supplied, agents offer no tools, but automatic
+context assembly and text inference still work.
+
+An optional `request_id` keeps that input separate from other inbox messages
+and is copied to its `AgentEvent.request_id`, including fast-responder events.
+This identifies events; it does not make one agent's turns concurrent. An
+input's `data['origin']` may describe `interface`, `device` and `capabilities`;
+those fields are rendered as bounded user-message data. Child agents inherit
+their creator's request ID for later report routing. Other origin fields,
+including delivery addresses, are not included in the model prompt.
+For each tool invocation, the engine receives the current agent, context,
+request and input provenance where available. Inherited request IDs and agent
+messages do not become direct user approval.
+
+`start(profile, task=, parent_id=)` creates a child with its own context under
+the parent's. Its final reply is reported to the parent as an event message.
+`AdvisoryLimits` (`max_depth`, `max_children`, `max_steps`, `max_tokens`) never
+stop an agent: reaching one pauses it and notifies the parent, which decides
+with `resume(id, proceed)`. `stop(id, subtree=True)` stops a branch;
+`replace(id, profile)` hands the context and children to a new agent.
+`tree()` lists the live hierarchy. `PostgresWorkBoard(store)` persists work
+items; `InMemoryWorkBoard` is the default. `schedule(agent_id, content,
+delay=, every=)` delivers later or recurring messages.
+
+`Responder(runtime, agent_id, fast=ModelChoice(...))` answers quickly with a
+small model, records that reply, then lets the deep agent continue with
+guidance to stay silent, extend or explicitly revise it.
+
+External agents run through adapters:
+
+```python
+from miax.agents import claude_code, codex, openhands
+
+runtime.adapters['codex'] = codex(allow_cwd=True)
+await runtime.start_external('codex', 'Fix the failing test.', parent_id='main', cwd='/path/to/repo')
+```
+
+`CommandAgent` runs a JSON-lines command and parses its events; presets cover
+Claude Code (`claude -p --output-format stream-json`), Codex (`codex exec
+--json`) and the legacy OpenHands CLI (`openhands --headless --json`, which
+auto-approves actions). Output is mirrored into an `external` context and a
+work item, and the result is reported to the starting agent. A different `cwd`
+is used only when the adapter sets `allow_cwd`.

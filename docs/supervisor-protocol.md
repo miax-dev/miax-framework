@@ -33,7 +33,7 @@ finish.
 
 Commands are `status`, `start`, `stop`, `restart`, `enable`, `disable`,
 `repair`, and the [package commands](#packages) `list_packages`,
-`check_updates`, `install`, `update`, `remove`, `rollback`, and `cancel_operation`. `status`,
+`check_updates`, `install`, `install_local_import`, `update`, `remove`, `rollback`, and `cancel_operation`. `status`,
 `list_packages`, `check_updates`, and `cancel_operation` receive a response; every other command
 is an operation.
 
@@ -144,6 +144,7 @@ with `packages_not_configured`. Package kinds are `runtime`, `module`,
 | `list_packages` | none | response `packages` |
 | `check_updates` | `{"channel"?: string}` | response `updates` |
 | `install` | `{"packages": [{"id": string, "version"?: string}], "channel"?: string}` | operation |
+| `install_local_import` | `{"source": string, "bundle_sha256": string, "packages": [{"id": string, "version"?: string}], "channel"?: string}` | operation |
 | `update` | `{"packages"?: [string], "channel"?: string}` | operation |
 | `remove` | `{"id": string}` | operation |
 | `rollback` | `{"id": string}` | operation |
@@ -168,6 +169,19 @@ with `packages_not_configured`. Package kinds are `runtime`, `module`,
   requirement; a plain version such as `"1.2.0"` means exactly that version.
   The newest compatible version is used when it is omitted. Requesting a
   damaged package reinstalls it.
+- `install_local_import` installs only from the named, configured local import
+  source. `bundle_sha256` must match the exact selected `bundle.json`; a
+  missing source or package, changed bundle, or conflicting namespace is an
+  error, not a fallback. The host owns source verification and user consent.
+  This separate command cannot be mistaken for an ordinary `install` by an
+  older supervisor. A client may supply a non-nil `operation_id` UUID and retain
+  it before submission. The supervisor uses that ID and rejects an ID already
+  associated with a retained package operation or a current runtime operation.
+  If the acceptance response is lost, the client can query the chosen ID
+  without reissuing the import. `operation_not_found` does not prove that an
+  in-flight request was not accepted; do not blindly retry it. Package receipts
+  are bounded, as described below, and older supervisors reject the additional
+  field rather than ignoring it.
 - `update` updates the named packages, or every installed package when
   `packages` is omitted. Without `packages`, supervisor versions the launcher
   recorded as failed are skipped; naming the supervisor package retries them.
@@ -175,8 +189,8 @@ with `packages_not_configured`. Package kinds are `runtime`, `module`,
   runtime package, supervisor packages, and mandatory packages are refused
   with `dependency_conflict`.
 - `rollback` switches a package back to its previous installed version.
-- `cancel_operation` asks an active install/update to stop downloading or discard
-  staged files before activation. It does not interrupt activation, health checks,
+- `cancel_operation` asks an active install, local import or update to stop
+  downloading/copying or discard staged files before activation. It does not interrupt activation, health checks,
   rollback or a supervisor handover. The response includes `operation_id` and
   confirms the request, not completion; follow `get_operation` for the final
   result. Cancellation is a failed result with code `operation_cancelled`.
@@ -237,7 +251,7 @@ this protocol. `SupervisorClient::connect(path)` opens the socket and completes
 `disable`, `repair`, `list_packages`, `check_updates`, `install`, `update`,
 `remove`, `rollback`, and `cancel_operation` are convenience calls, and `request(command, params)`
 sends any command by name so commands added to a newer supervisor need no
-client change. When `params` is given it is sent as the request's `params`
+client change, including `install_local_import`. When `params` is given it is sent as the request's `params`
 member.
 
 Lifecycle commands return an `Operation` handle that yields progress in

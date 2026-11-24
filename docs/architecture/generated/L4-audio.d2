@@ -9,6 +9,24 @@ direction: down
   class: module-members
   label: "_process (module level)"
   "+async terminate(process)": "None"
+  "+isolated_environment(directory)": "dict[str, str]"
+  "+capture_worker_command(command)": "tuple[str, ...]"
+  "+async communicate_limited(process, data, limit)": "bytes"
+}
+"miax.audio._process"."OutputLimitExceeded": {
+  shape: class
+  link: "../../../src/miax/audio/_process.py#L57"
+}
+"miax.audio._pyav_worker": "miax.audio._pyav_worker" {class: boundary; link: "../../../src/miax/audio/_pyav_worker.py"}
+"miax.audio._pyav_worker"."(module)": {
+  shape: class
+  class: module-members
+  label: "_pyav_worker (module level)"
+  "+prepare_audio(media_format, denoise, max_bytes, max_seconds)": "int"
+}
+"miax.audio._pyav_worker"."_TooLong": {
+  shape: class
+  link: "../../../src/miax/audio/_pyav_worker.py#L9"
 }
 "miax.audio.clip": "miax.audio.clip" {class: boundary; link: "../../../src/miax/audio/clip.py"}
 "miax.audio.clip"."AudioClip": {
@@ -46,7 +64,23 @@ direction: down
   "+available (property)": "bool"
   "+async prepare(clip, denoise)": "PreparedAudio"
 }
+"miax.audio.pyav": "miax.audio.pyav" {class: boundary; link: "../../../src/miax/audio/pyav.py"}
+"miax.audio.pyav"."PyAVAudioProcessor": {
+  shape: class
+  link: "../../../src/miax/audio/pyav.py#L17"
+  "+FORMATS": " "
+  "+command": "Sequence[str]"
+  "+site": "Path"
+  "+max_bytes": "int"
+  "+max_seconds": "int"
+  "+timeout": "float"
+  "+__init__(command, site, max_bytes, max_seconds, timeout)": " "
+  "+available (property)": "bool"
+  "+async prepare(clip, denoise)": "PreparedAudio"
+}
 
 "miax.audio.ffmpeg"."AudioError" -> external."Exception" {class: inherits}
+"miax.audio._process"."OutputLimitExceeded" -> external."Exception" {class: inherits}
+"miax.audio._pyav_worker"."_TooLong" -> external."Exception" {class: inherits}
 external: "Defined elsewhere" {class: boundary}
 external."Exception": "Exception" {class: external}

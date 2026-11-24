@@ -4,14 +4,34 @@
 direction: right
 
 "miax": "miax" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/__init__.py"}
+"miax.agents": "miax.agents" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/agents/__init__.py"}
 "miax.audio": "miax.audio" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/audio/__init__.py"}
 "miax.context": "miax.context" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/context/__init__.py"}
 "miax.core": "miax.core" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/core/__init__.py"}
+"miax.event": "miax.event" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/event/__init__.py"}
 "miax.identity": "miax.identity" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/identity/__init__.py"}
-"miax.memory": "miax.memory" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/memory/__init__.py"}
 "miax.neural": "miax.neural" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/__init__.py"}
 "miax.supervisor": "miax.supervisor" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/supervisor/__init__.py"}
 "miax.tools": "miax.tools" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/tools/__init__.py"}
+"miax.web": "miax.web" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/web/__init__.py"}
+"miax.agents" -> "miax.context" {class: knows}
+"miax.agents" -> "miax.core" {class: knows}
+"miax.agents" -> "miax.event" {class: knows}
+"miax.agents" -> "miax.identity" {class: knows}
+"miax.agents" -> "miax.neural" {class: knows}
+"miax.agents" -> "miax.tools" {class: knows}
+"miax.context" -> "miax.core" {class: knows}
+"miax.context" -> "miax.event" {class: knows}
+"miax.context" -> "miax.identity" {class: knows}
+"miax.context" -> "miax.neural" {class: knows}
+"miax.context" -> "miax.tools" {class: knows}
+"miax.core" -> "miax.event" {class: knows}
+"miax.core" -> "miax.identity" {class: knows}
+"miax.event" -> "miax.core" {class: knows}
+"miax.event" -> "miax.identity" {class: knows}
 "miax.neural" -> "miax.audio" {class: knows}
 "miax.neural" -> "miax.core" {class: knows}
+"miax.neural" -> "miax.identity" {class: knows}
 "miax.tools" -> "miax.core" {class: knows}
+"miax.tools" -> "miax.identity" {class: knows}
+"miax.web" -> "miax.tools" {class: knows}

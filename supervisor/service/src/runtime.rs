@@ -1170,7 +1170,7 @@ impl Worker {
     }
 }
 
-fn signal_group(pid: u32, signal: libc::c_int) {
+pub(crate) fn signal_group(pid: u32, signal: libc::c_int) {
     if let Ok(group) = libc::pid_t::try_from(pid)
         && group > 1
     {
@@ -1191,7 +1191,7 @@ fn describe_exit(status: ExitStatus) -> String {
 /// Copy runtime output lines into the runtime log with a timestamp and stream
 /// name. The runtime is responsible for keeping secrets and conversation
 /// content out of its own output.
-fn pump_output(reader: impl Read + Send + 'static, stream: &'static str, log: Logger) {
+pub(crate) fn pump_output(reader: impl Read + Send + 'static, stream: &'static str, log: Logger) {
     let spawned = thread::Builder::new()
         .name(format!("runtime-{stream}"))
         .spawn(move || {

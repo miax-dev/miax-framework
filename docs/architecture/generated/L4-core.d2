@@ -4,26 +4,61 @@
 direction: down
 
 "miax.core.kernel": "miax.core.kernel" {class: boundary; link: "../../../src/miax/core/kernel.py"}
-"miax.core.kernel"."_Entry": {
+"miax.core.kernel"."Core": {
   shape: class
-  link: "../../../src/miax/core/kernel.py#L17"
+  link: "../../../src/miax/core/kernel.py#L12"
+  "+registry": " "
+  "+modules": " "
+  "+__init__()": " "
+}
+"miax.core.manager": "miax.core.manager" {class: boundary; link: "../../../src/miax/core/manager.py"}
+"miax.core.manager"."(module)": {
+  shape: class
+  class: module-members
+  label: "manager (module level)"
+  "+EVENT_ENGINE": "constant"
+  "+MODULE_STATE": "constant"
+  "+MANAGER": "constant"
+}
+"miax.core.manager"."_Entry": {
+  shape: class
+  link: "../../../src/miax/core/manager.py#L29"
   "+module": "object"
   "+state": "str"
   "+error": "str | None"
 }
-"miax.core.kernel"."Core": {
+"miax.core.manager"."ModuleManager": {
   shape: class
-  link: "../../../src/miax/core/kernel.py#L23"
-  "+registry": " "
+  link: "../../../src/miax/core/manager.py#L35"
+  "-_registry": " "
   "-_entries": "dict[str, _Entry]"
   "-_started": "list[str]"
+  "-_events": "list[object]"
+  "-_attached_events": "list[object]"
+  "-_busy": " "
   "+state": " "
-  "+__init__()": " "
+  "+__init__(registry)": " "
   "+add(module)": "None"
+  "-_validate_module(module)": "str"
+  "+remove(identifier)": "None"
   "+module(identifier)": " "
+  "+attach_event_engine(engine)": "None"
+  "+detach_event_engine(engine)": "None"
   "+order()": "list[str]"
   "+async start()": "None"
   "+async stop()": "None"
+  "+async start_module(identifier)": "None"
+  "+async stop_module(identifier)": "None"
+  "+async restart_module(identifier, replacement)": "None"
+  "-async _start_entry(identifier)": "None"
+  "-async _stop_all()": "None"
+  "-async _stop_entry(identifier)": "None"
+  "-_require_editable()": "None"
+  "-_require_ready()": "None"
+  "-_operation()": " "
+  "-_set(identifier, state, error)": "None"
+  "-_event_engine_added(registration)": "None"
+  "-_event_engine_removed(registration)": "None"
   "-_release(identifier)": " "
   "+status()": "dict"
 }
@@ -36,10 +71,11 @@ direction: down
 }
 "miax.core.module"."ModuleContext": {
   shape: class
-  link: "../../../src/miax/core/module.py#L9"
+  link: "../../../src/miax/core/module.py#L11"
   "-_registry": "ContractRegistry"
   "+module_id": "str"
   "+__init__(registry, module_id)": " "
+  "+identity (property)": "Identity"
   "+provide(contract, implementation)": "Registration"
   "+withdraw(registration)": " "
   "+require(contract)": "object"
@@ -49,7 +85,7 @@ direction: down
 }
 "miax.core.module"."Module": {
   shape: class
-  link: "../../../src/miax/core/module.py#L38"
+  link: "../../../src/miax/core/module.py#L45"
   "+id": "str"
   "+version": "str"
   "+provides": "Sequence[str]"
@@ -60,7 +96,7 @@ direction: down
 }
 "miax.core.module"."FunctionModule": {
   shape: class
-  link: "../../../src/miax/core/module.py#L69"
+  link: "../../../src/miax/core/module.py#L77"
   "+id": "str"
   "+version": "str"
   "+provides": "Sequence[str]"
@@ -123,9 +159,9 @@ direction: down
 "miax.core.module"."FunctionModule" -> "miax.core.module"."Module" {class: inherits}
 "miax.core.registry"."ContractRegistry" <-> "miax.core.registry"."Registration": "_registrations" {class: has}
 "miax.core.registry"."ContractRegistry" <-> "miax.core.registry"."Subscription": "_subscriptions" {class: has}
-"miax.core.kernel"."Core" <-> "miax.core.kernel"."_Entry": "_entries" {class: has}
 "miax.core.module"."FunctionModule" <-> "miax.core.module"."ModuleContext": "_start" {class: has}
 "miax.core.module"."ModuleContext" <-> "miax.core.registry"."ContractRegistry": "_registry" {class: has}
+"miax.core.manager"."ModuleManager" <-> "miax.core.manager"."_Entry": "_entries" {class: has}
 "miax.core.registry"."Subscription" <-> "miax.core.registry"."Registration": "added" {class: has}
 external: "Defined elsewhere" {class: boundary}
 external."Exception": "Exception" {class: external}

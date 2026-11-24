@@ -37,9 +37,11 @@ Each diagram has its own legend.
    - [L3 Core](rendered/L3-core.svg)
    - [L3 Tool Engine](rendered/L3-tool-engine.svg)
    - [L3 Neural Engine](rendered/L3-neural.svg)
+   - [L3 Event Engine](rendered/L3-event.svg)
 4. **Code (generated)** — classes and members per package:
    [core](rendered/L4-core.svg), [neural](rendered/L4-neural.svg),
    [tools](rendered/L4-tools.svg), [audio](rendered/L4-audio.svg),
+   [event](rendered/L4-event.svg),
    [Supervisor client](rendered/L4-supervisor.svg).
 
 **Awareness (generated)** — who imports whom:
@@ -48,9 +50,9 @@ Each diagram has its own legend.
 
 ## Flows
 
-- [Core startup](rendered/flow-core-startup.svg)
-- [Core startup failure and rollback](rendered/flow-core-startup-rollback.svg)
-- [Core shutdown](rendered/flow-core-shutdown.svg)
+- [Module manager startup](rendered/flow-core-startup.svg)
+- [Module manager startup failure and rollback](rendered/flow-core-startup-rollback.svg)
+- [Module manager shutdown](rendered/flow-core-shutdown.svg)
 - [Supervisor-managed runtime start](rendered/flow-supervisor-runtime-start.svg)
 - [Explicit text recovery](rendered/flow-neural-recovery.svg)
 - [Embedding and native reranking requests](rendered/flow-neural-vectors.svg)
@@ -64,6 +66,7 @@ Each diagram has its own legend.
   [supervised runtime](rendered/state-supervised-runtime.svg)
 - [Neural catalog (SQLite)](rendered/data-neural-catalog.svg)
 - [Scoped spending ledger (SQLite)](rendered/data-spending-ledger.svg)
+- [Identity registry (SQLite when a path is given)](rendered/data-identity-registry.svg)
 - [Exact Neural selection](rendered/flow-neural-selection.svg)
 
 Model matching proposals and their caller-approved, reversible model-only
@@ -77,11 +80,13 @@ Explicitly requested unsupported or unknown tools fail before text generation.
 
 ## Not implemented yet
 
-- Package-loaded (dynamic) modules; Core uses fixed composition only.
-- Adding or removing modules while Core runs; Core hand-over between versions.
-- MCP adapter, web search and tools beyond `get_current_time`; tool permissions.
-- Memory, context and component identity are placeholders, not APIs.
-- Daemon and event infrastructure.
+- Package discovery/loading and seamless module hand-over between versions.
+  The manager can already add, start, stop, remove and restart supplied module
+  instances while ready; consumers own reconnection.
+- MCP client, web search, and tools beyond `get_current_time`. A host may set a tool gate; the engine does not decide permission or open a dialog.
+- Memory and context are placeholders, not APIs.
+- Daemon Engine. The Event Engine is in-process queues only: no callbacks,
+  acknowledgement, retry, replay, or cross-process transport.
 - Provider connection health states; model-choice routing; image/video operations.
 - Incremental speech and live voice coordination. Complete transcription/synthesis
   and embedding/native-reranking operations are implemented.

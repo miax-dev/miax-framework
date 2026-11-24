@@ -1,0 +1,56 @@
+# In-process queues. No handlers, acknowledgement, or cross-process transport.
+...@_style
+...@_legend-structure
+direction: right
+title: "Event Engine: subscriptions and queues (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+
+publisher: "Publisher" {class: external; tooltip: "Supplies an event with an origin Identity."}
+owner: "Owning module" {class: external; tooltip: "Pulls its subscription and does the work. The engine does not call a handler."}
+
+event: "miax.event" {
+  class: boundary
+  module: "Event Engine module\nEventEngineModule (miax.event)" {
+    class: component
+    tooltip: "start(): provide miax.event/1. stop(): close the engine unless the host chooses close_on_stop=false. Core does not construct it."
+    link: ../../../src/miax/event/module.py
+  }
+  engine: "EventEngine" {
+    class: component
+    tooltip: "Registers event types and matches them exactly. publish returns when every matching active subscription has accepted the event. No running loop is required."
+    link: ../../../src/miax/event/engine.py
+  }
+  types: "Event types\nname/N" {
+    class: component
+    tooltip: "A registrar Identity registers a type. The definition is the type id and its registrar. The same definition may be registered again. A different definition is conflict. No hierarchy and no prefix filter."
+  }
+  fact: "Event\ntype, schema 1, JSON payload, origin" {
+    class: component
+    tooltip: "Schema version is 1. The payload is a detached JSON value with no live objects. The origin is an Identity."
+  }
+  subscription: "Subscription\nown Identity, active" {
+    class: component
+    tooltip: "Has its own new Identity and records the subscriber. Owns its lifecycle: cancel is idempotent, removes it from the engine and wakes a waiting receive."
+    link: ../../../src/miax/event/engine.py
+  }
+  queue: "Bounded queue\ndefault 64" {
+    class: component
+    tooltip: "One queue per subscription. Overflow clears that queue, leaves one lag error, and ends that subscription. Other subscribers and the publisher continue. pull is synchronous and does not block."
+  }
+
+  module -> engine: "close() on stop by default" {class: calls}
+  engine -> types: "exact type match" {class: calls}
+  engine <-> subscription: "holds active subscriptions only" {class: owns}
+  subscription <-> queue: "stores accepted events" {class: owns}
+  fact -> engine: "publish checks type, payload, and origin" {class: calls}
+}
+
+contract: "miax.event/1" {class: contract; tooltip: "Provided by EventEngineModule. A composition that needs events requires this contract."}
+daemon: "Daemon Engine" {class: planned; tooltip: "Planned separately. Not part of this engine. No callbacks, acknowledgement, retry, or replay."}
+
+publisher -> event.engine: "publish(event)" {class: calls}
+owner -> event.subscription: "pull() or receive()" {class: calls}
+event.queue -> owner: "next event, or lagged" {class: calls}
+event.module -> contract: "provide" {class: contract-use}
+manager: "Module manager\n(miax.core.modules)" {class: external; tooltip: "Registers miax.core.module.state/1 and publishes subsequent state changes to provided or host-attached engines. See L3-core."; link: ./L3-core.svg}
+manager -> event.engine: "publish(miax.core.module.state/1)" {class: calls}
+daemon -> event.engine: "would run subscribers" {class: planned-edge}

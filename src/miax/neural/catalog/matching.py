@@ -62,7 +62,7 @@ class ModelMatcher:
                 assessment = MatchAssessment(
                     body['verdict'], body['reason'],
                     tuple(sources[index] for index in dict.fromkeys(body['evidence'])),
-                    request.id, self.connection.id, self.model,
+                    str(request.id), self.connection.id, self.model,
                     receipt.provider.model if receipt is not None else None,
                 )
             except (TypeError, ValueError):
