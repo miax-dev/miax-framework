@@ -3,7 +3,7 @@
 from pathlib import Path
 import shutil
 
-from .boundary import Boundary, confirmation
+from .boundary import Access, Check, FolderTrust
 from .engine import NativeTools, ToolHints, ToolResult
 
 MAX_READ = 12000
@@ -20,11 +20,14 @@ def _decode(data: bytes) -> str | None:
         return data.decode('utf-8', errors='replace')
 
 
-def file_tools(boundary: Boundary, *, id: str = 'miax.tools.files') -> NativeTools:
-    tools = NativeTools(id)
+def _blocked(check: Check | None, confirmed: bool = False) -> ToolResult | None:
+    if check is None or (confirmed and check.code == 'confirm'):
+        return None
+    return ToolResult(check.message, code='denied')
 
-    def denied(reason: str) -> ToolResult:
-        return ToolResult(confirmation(reason), code='denied')
+
+def file_tools(boundary: FolderTrust, *, id: str = 'miax.tools.files') -> NativeTools:
+    tools = NativeTools(id)
 
     @tools.tool('read_file', 'Read a text file. Long files are returned in pages; use offset to continue.',
                 {'type': 'object', 'additionalProperties': False, 'required': ['path'], 'properties': {
@@ -34,6 +37,8 @@ def file_tools(boundary: Boundary, *, id: str = 'miax.tools.files') -> NativeToo
                 hints=ToolHints(read_only=True, idempotent=True))
     def read_file(path: str, offset: int = 0, limit: int = MAX_READ):
         target = boundary.resolve(path)
+        if denial := _blocked(boundary.check_read(target)):
+            return denial
         if not target.is_file():
             return ToolResult(f'{target} is not a file.', True)
         text = _decode(target.read_bytes())
@@ -51,6 +56,8 @@ def file_tools(boundary: Boundary, *, id: str = 'miax.tools.files') -> NativeToo
                 hints=ToolHints(read_only=True, idempotent=True))
     def list_directory(path: str | None = None, depth: int = 1):
         root = boundary.resolve(path) if path else boundary.default
+        if denial := _blocked(boundary.check_read(root)):
+            return denial
         if not root.is_dir():
             return ToolResult(f'{root} is not a directory.', True)
         entries: list[str] = []
@@ -74,15 +81,15 @@ def file_tools(boundary: Boundary, *, id: str = 'miax.tools.files') -> NativeToo
 
         walk(root, 1)
         return {'path': str(root), 'entries': entries, 'truncated': truncated,
-                'workspace_roots': [str(item) for item in boundary.roots]}
+                'workspace': str(boundary.default)}
 
     @tools.tool('write_file', 'Create or replace a text file, creating parent directories as needed.',
                 {'type': 'object', 'additionalProperties': False, 'required': ['path', 'content'], 'properties': {
-                    'path': {'type': 'string'}, 'content': {'type': 'string'}, 'confirmed': _CONFIRMED}})
-    def write_file(path: str, content: str, confirmed: bool = False):
+                    'path': {'type': 'string'}, 'content': {'type': 'string'}}})
+    def write_file(path: str, content: str):
         target = boundary.resolve(path)
-        if not confirmed and (reason := boundary.check_change(target)):
-            return denied(reason)
+        if denial := _blocked(boundary.check_change(target)):
+            return denial
         target.parent.mkdir(parents=True, exist_ok=True)
         existed = target.exists()
         target.write_text(content, encoding='utf-8')
@@ -91,11 +98,11 @@ def file_tools(boundary: Boundary, *, id: str = 'miax.tools.files') -> NativeToo
     @tools.tool('edit_file', 'Replace one exact, unique piece of text in a file.',
                 {'type': 'object', 'additionalProperties': False, 'required': ['path', 'old_text', 'new_text'],
                  'properties': {'path': {'type': 'string'}, 'old_text': {'type': 'string'},
-                                'new_text': {'type': 'string'}, 'confirmed': _CONFIRMED}})
-    def edit_file(path: str, old_text: str, new_text: str, confirmed: bool = False):
+                                'new_text': {'type': 'string'}}})
+    def edit_file(path: str, old_text: str, new_text: str):
         target = boundary.resolve(path)
-        if not confirmed and (reason := boundary.check_change(target)):
-            return denied(reason)
+        if denial := _blocked(boundary.check_change(target)):
+            return denial
         if not target.is_file():
             return ToolResult(f'{target} is not a file.', True)
         text = target.read_text(encoding='utf-8')
@@ -111,10 +118,10 @@ def file_tools(boundary: Boundary, *, id: str = 'miax.tools.files') -> NativeToo
                 hints=ToolHints(destructive=True))
     def delete_path(path: str, confirmed: bool = False):
         target = boundary.resolve(path)
-        if target in boundary.roots:
-            return ToolResult('A workspace root cannot be deleted.', True)
-        if not confirmed and (reason := boundary.check_change(target)):
-            return denied(reason)
+        if target == boundary.default:
+            return ToolResult('The workspace itself cannot be deleted.', True)
+        if denial := _blocked(boundary.check_delete(target), confirmed):
+            return denial
         if not target.exists() and not target.is_symlink():
             return ToolResult(f'{target} does not exist.', True)
         if target.is_dir() and not target.is_symlink():
@@ -122,5 +129,24 @@ def file_tools(boundary: Boundary, *, id: str = 'miax.tools.files') -> NativeToo
         else:
             target.unlink()
         return {'path': str(target), 'action': 'deleted'}
+
+    @tools.tool('list_folder_trust', 'List the folders the user trusted (read or full) or blocked. Your workspace '
+                'and worktree containers are always fully trusted.',
+                {'type': 'object', 'additionalProperties': False, 'properties': {}},
+                hints=ToolHints(read_only=True, idempotent=True))
+    def list_folder_trust():
+        return {'workspace': str(boundary.default), 'worktree_containers': f'*{boundary.worktree_suffix}',
+                'rules': boundary.rules()}
+
+    @tools.tool('set_folder_trust', 'Record the user\'s decision about a folder. Subfolders inherit it; a more '
+                'specific rule overrides it. Use only for a decision the user actually made, never on your own.',
+                {'type': 'object', 'additionalProperties': False, 'required': ['path', 'access'], 'properties': {
+                    'path': {'type': 'string'},
+                    'access': {'type': 'string', 'enum': ['read', 'full', 'blocked', 'unset'],
+                               'description': 'read: read-only. full: read, change and run commands. '
+                                              'unset: remove the rule so Roscoe asks again.'}}})
+    def set_folder_trust(path: str, access: str):
+        target = boundary.set(path, None if access == 'unset' else Access(access))
+        return {'path': str(target), 'access': access}
 
     return tools

@@ -9,22 +9,50 @@ direction: down
   class: module-members
   label: "boundary (module level)"
   "-_ESCALATION": "constant"
-  "-_PUBLISH": "constant"
   "-_MACHINE": "constant"
+  "-_GIT_DESTRUCTIVE": "constant"
   "-_SEPARATORS": "constant"
-  "+confirmation(reason)": "str"
+  "-_REMOVERS": "constant"
+  "-_words(command)": "list[str]"
+  "-_segments(command)": "list[list[str]]"
+  "-_confirm(reason)": "Check"
+  "-_current_branch(cwd)": "str | None"
 }
-"miax.tools.boundary"."Boundary": {
+"miax.tools.boundary"."Access": {
   shape: class
-  link: "../../../src/miax/tools/boundary.py#L29"
-  "+roots": "tuple[Path, ...]"
-  "+__init__(roots)": " "
+  link: "../../../src/miax/tools/boundary.py#L27"
+  "+BLOCKED": " "
+  "+READ": " "
+  "+FULL": " "
+}
+"miax.tools.boundary"."Check": {
+  shape: class
+  link: "../../../src/miax/tools/boundary.py#L34"
+  "+code": "str"
+  "+message": "str"
+}
+"miax.tools.boundary"."FolderTrust": {
+  shape: class
+  link: "../../../src/miax/tools/boundary.py#L69"
+  "+home": "str | Path"
+  "+store": "str | Path | None"
+  "+worktree_suffix": "str"
+  "+branch_prefix": "str"
+  "-_rules": "dict[Path, Access]"
+  "+__init__(home, store, worktree_suffix, branch_prefix)": " "
   "+default (property)": "Path"
   "+resolve(path, cwd)": "Path"
-  "+inside(path)": "bool"
-  "+check_change(path)": "str | None"
-  "+check_command(command, cwd)": "str | None"
-  "-_removed(command)": "list[str]"
+  "+owned(path)": "bool"
+  "+access(path)": "Access | None"
+  "+rules()": "dict[str, str]"
+  "+set(path, access)": "Path"
+  "-_require(path, needed)": "Check | None"
+  "+check_read(path)": "Check | None"
+  "+check_change(path)": "Check | None"
+  "+check_delete(path)": "Check | None"
+  "+check_command(command, cwd)": "Check | None"
+  "-_check_segment(words, cwd)": "Check | None"
+  "-_check_push(arguments, cwd)": "Check | None"
 }
 "miax.tools.engine": "miax.tools.engine" {class: boundary; link: "../../../src/miax/tools/engine.py"}
 "miax.tools.engine"."(module)": {
@@ -225,6 +253,7 @@ direction: down
   "+MAX_ENTRIES": "constant"
   "-_CONFIRMED": "constant"
   "-_decode(data)": "str | None"
+  "-_blocked(check, confirmed)": "ToolResult | None"
   "+file_tools(boundary, id)": "NativeTools"
 }
 "miax.tools.module": "miax.tools.module" {class: boundary; link: "../../../src/miax/tools/module.py"}
@@ -277,7 +306,7 @@ direction: down
   shape: class
   link: "../../../src/miax/tools/process.py#L47"
   "+id": "str"
-  "+boundary": "Boundary"
+  "+boundary": "FolderTrust"
   "+max_wait": "float"
   "+environment": "dict[str, str] | None"
   "-_jobs": "dict[str, _Job]"
@@ -319,14 +348,16 @@ direction: down
   "+system_tools()": "NativeTools"
 }
 
+"miax.tools.boundary"."Access" -> external."StrEnum" {class: inherits}
 "miax.tools.engine"."ContextualToolProvider" -> external."Protocol" {class: inherits}
 "miax.tools.engine"."SchemaValidator" -> external."Protocol" {class: inherits}
 "miax.tools.module"."ToolEngineModule" -> external."Module" {class: inherits}
 "miax.tools.engine"."ToolError" -> external."Exception" {class: inherits}
 "miax.tools.engine"."ToolProvider" -> external."Protocol" {class: inherits}
 "miax.tools.module"."ToolProviderModule" -> external."Module" {class: inherits}
+"miax.tools.boundary"."FolderTrust" <-> "miax.tools.boundary"."Access": "_rules" {class: has}
 "miax.tools.engine"."NativeTools" <-> "miax.tools.engine"."ToolDefinition": "_tools" {class: has}
-"miax.tools.process"."ProcessTools" <-> "miax.tools.boundary"."Boundary": "boundary" {class: has}
+"miax.tools.process"."ProcessTools" <-> "miax.tools.boundary"."FolderTrust": "boundary" {class: has}
 "miax.tools.process"."ProcessTools" <-> "miax.tools.process"."_Job": "_jobs" {class: has}
 "miax.tools.scoped"."ScopedTools" <-> "miax.tools.engine"."ToolDefinition": "_tools" {class: has}
 "miax.tools.engine"."ToolDefinition" <-> "miax.tools.engine"."ToolHints": "hints" {class: has}
@@ -344,3 +375,4 @@ external: "Defined elsewhere" {class: boundary}
 external."Exception": "Exception" {class: external}
 external."Module": "Module" {class: external}
 external."Protocol": "Protocol" {class: external}
+external."StrEnum": "StrEnum" {class: external}

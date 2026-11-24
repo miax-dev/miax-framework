@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 import signal
 
-from .boundary import Boundary, confirmation
+from .boundary import FolderTrust
 from .engine import NativeTools, ToolHints, ToolResult
 
 MAX_OUTPUT = 12000
@@ -47,7 +47,7 @@ class _Job:
 class ProcessTools:
     """A tool provider owning the processes it starts; ``aclose`` stops them all."""
 
-    def __init__(self, boundary: Boundary, *, id: str = 'miax.tools.process', max_wait: float = 25,
+    def __init__(self, boundary: FolderTrust, *, id: str = 'miax.tools.process', max_wait: float = 25,
                  environment: dict[str, str] | None = None):
         self.id = id
         self.boundary = boundary
@@ -98,8 +98,9 @@ class ProcessTools:
         directory = self.boundary.resolve(cwd) if cwd else self.boundary.default
         if not directory.is_dir():
             return ToolResult(f'{directory} is not a directory.', True)
-        if not confirmed and (reason := self.boundary.check_command(command, directory)):
-            return ToolResult(confirmation(reason), code='denied')
+        check = self.boundary.check_command(command, directory)
+        if check and not (confirmed and check.code == 'confirm'):
+            return ToolResult(check.message, code='denied')
         environment = {**os.environ, **(self.environment or {})}
         process = await asyncio.create_subprocess_shell(
             command, cwd=directory, env=environment, stdin=asyncio.subprocess.PIPE,

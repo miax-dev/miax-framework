@@ -5,7 +5,7 @@ import unittest
 
 import httpx
 
-from miax.tools import Boundary
+from miax.tools import Access, FolderTrust
 from miax.web import DuckDuckGoSearch, FallbackSearch, SearchError
 
 DDG_PAGE = """
@@ -15,27 +15,47 @@ DDG_PAGE = """
 """
 
 
-class BoundaryTests(unittest.TestCase):
+class FolderTrustTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
-        self.root = Path(self.directory.name).resolve()
-        self.boundary = Boundary([self.root])
+        base = Path(self.directory.name).resolve()
+        self.home, self.projects = base / "home", base / "projects"
+        self.trust = FolderTrust(self.home, store=base / "trust.json")
 
     def tearDown(self):
         self.directory.cleanup()
 
-    def test_changes_inside_roots_are_free_and_outside_need_confirmation(self):
-        self.assertIsNone(self.boundary.check_change(self.root / "a.txt"))
-        self.assertIsNotNone(self.boundary.check_change(Path("/etc/hosts")))
+    def code(self, check):
+        return check.code if check else None
+
+    def test_folders_start_untrusted_and_rules_inherit_with_specific_overrides(self):
+        app, private = self.projects / "app", self.projects / "private"
+        self.assertEqual(self.code(self.trust.check_read(app / "a.py")), "untrusted")
+        self.trust.set(self.projects, Access.READ)
+        self.trust.set(private, Access.BLOCKED)
+        self.assertIsNone(self.trust.check_read(app / "a.py"))
+        self.assertEqual(self.code(self.trust.check_change(app / "a.py")), "untrusted")
+        self.assertEqual(self.code(self.trust.check_read(private / "x")), "blocked")
+        self.trust.set(app, Access.FULL)
+        self.assertIsNone(self.trust.check_change(app / "a.py"))
+        self.assertEqual(FolderTrust(self.home, store=self.trust.store).rules(), self.trust.rules())
+
+    def test_owned_folders_are_free_and_foreign_deletes_need_confirmation(self):
+        worktree = self.projects / "app.roscoe-worktrees" / "task"
+        self.assertIsNone(self.trust.check_delete(self.home / "build"))
+        self.assertIsNone(self.trust.check_command("rm -rf build", worktree))
+        self.trust.set(self.projects, Access.FULL)
+        self.assertEqual(self.code(self.trust.check_delete(self.projects / "notes.txt")), "confirm")
+        self.assertEqual(self.code(self.trust.check_command("make && rm notes.txt", self.projects)), "confirm")
 
     def test_commands_needing_confirmation(self):
-        free = ["make build", f"rm -rf {self.root}/build", "rm -rf build", "git commit -m x"]
-        guarded = ["sudo make install", "git push origin main", "rm -rf /usr/local/x",
-                   "echo ok && rm ~/notes.txt", "dd if=x of=/dev/disk2"]
+        free = ["make build", "git push -u origin roscoe/speech", "gh pr create --fill", "git merge develop"]
+        guarded = ["sudo make install", "git push origin develop", "git push --tags", "gh pr merge 12",
+                   "git branch -D develop", "dd if=x of=/dev/disk2"]
         for command in free:
-            self.assertIsNone(self.boundary.check_command(command, self.root), command)
+            self.assertIsNone(self.trust.check_command(command, self.home), command)
         for command in guarded:
-            self.assertIsNotNone(self.boundary.check_command(command, self.root), command)
+            self.assertEqual(self.code(self.trust.check_command(command, self.home)), "confirm", command)
 
 
 class SearchTests(unittest.TestCase):
