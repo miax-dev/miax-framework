@@ -53,6 +53,21 @@ tools: "miax.tools" {
     tooltip: "get_current_time is marked read-only. The hint is data."
     link: ../../../src/miax/tools/system.py
   }
+  boundary: "Workspace boundary\nBoundary" {
+    class: component
+    tooltip: "Light, conversational boundary, not a sandbox. Reading is allowed anywhere. Changes outside the workspace roots, deletions outside them, sudo, git push and machine-level commands return a confirmation request; the model asks the user and retries with confirmed=true."
+    link: ../../../src/miax/tools/boundary.py
+  }
+  files: "File tools\nfile_tools(): read_file, list_directory,\nwrite_file, edit_file, delete_path" {
+    class: component
+    tooltip: "Paged reads of 12000 characters. Edits need one exact unique match. Changes are checked by the boundary."
+    link: ../../../src/miax/tools/files.py
+  }
+  process: "Process tools\nProcessTools: run_command, read_process,\nwrite_process, stop_process, list_processes" {
+    class: component
+    tooltip: "Background processes with merged output, a 1 MB retained buffer and read cursors. Waits stay under the engine timeout. aclose() terminates every process group; the host calls it on shutdown."
+    link: ../../../src/miax/tools/process.py
+  }
 
   module -> engine: "add_provider() / remove_provider()" {class: calls}
   engine -> registry: "add, refresh, remove" {class: owns}
@@ -64,7 +79,33 @@ tools: "miax.tools" {
   native -> provider: "implements" {class: contract-use}
   system -> native: "builds" {class: calls}
   pmodule -> provider: "provides" {class: calls}
+  files -> native: "builds" {class: calls}
+  process -> provider: "implements" {class: contract-use}
+  files -> boundary: "check_change" {class: calls}
+  process -> boundary: "check_command" {class: calls}
 }
+
+web: "miax.web" {
+  class: boundary
+  tools: "Web tools\nweb_tools(): web_search, fetch_url" {
+    class: component
+    tooltip: "fetch_url pages readable text (12000 characters) from text responses up to 5 MB."
+    link: ../../../src/miax/web/tools.py
+  }
+  search: "Fallback search\nFallbackSearch" {
+    class: component
+    tooltip: "Tries available backends in order and records skipped ones: model-native search, Brave Search API, DuckDuckGo HTML."
+    link: ../../../src/miax/web/search.py
+  }
+  backends: "Search backends\nModelNativeSearch, BraveSearch,\nDuckDuckGoSearch" {
+    class: component
+    tooltip: "Model-native search uses a neural provider's web_search (OpenAI Responses or Gemini grounding). Brave needs a host-supplied key."
+    link: ../../../src/miax/web/backends.py
+  }
+  tools -> search: "search" {class: calls}
+  search -> backends: "in order" {class: calls}
+}
+web.tools -> tools.native: "builds" {class: calls}
 
 mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would implement the provider protocol. Remote annotations stay untrusted data. No client in this engine."}
 

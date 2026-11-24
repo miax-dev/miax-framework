@@ -13,6 +13,7 @@ direction: right
 "miax.neural": "miax.neural" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/__init__.py"}
 "miax.supervisor": "miax.supervisor" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/supervisor/__init__.py"}
 "miax.tools": "miax.tools" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/tools/__init__.py"}
+"miax.web": "miax.web" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/web/__init__.py"}
 "miax.agents" -> "miax.context" {class: knows}
 "miax.agents" -> "miax.core" {class: knows}
 "miax.agents" -> "miax.event" {class: knows}
@@ -33,3 +34,4 @@ direction: right
 "miax.neural" -> "miax.identity" {class: knows}
 "miax.tools" -> "miax.core" {class: knows}
 "miax.tools" -> "miax.identity" {class: knows}
+"miax.web" -> "miax.tools" {class: knows}

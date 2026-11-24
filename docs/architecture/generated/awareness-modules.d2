@@ -81,10 +81,18 @@ direction: right
 "miax.supervisor": "miax.supervisor" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/supervisor/__init__.py"}
 "miax.supervisor"."miax.supervisor.client": "miax.supervisor.client" {class: component; tooltip: "client.py"; link: "../../../src/miax/supervisor/client.py"}
 "miax.tools": "miax.tools" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/tools/__init__.py"}
+"miax.tools"."miax.tools.boundary": "miax.tools.boundary" {class: component; tooltip: "boundary.py"; link: "../../../src/miax/tools/boundary.py"}
 "miax.tools"."miax.tools.engine": "miax.tools.engine" {class: component; tooltip: "engine.py"; link: "../../../src/miax/tools/engine.py"}
+"miax.tools"."miax.tools.files": "miax.tools.files" {class: component; tooltip: "files.py"; link: "../../../src/miax/tools/files.py"}
 "miax.tools"."miax.tools.module": "miax.tools.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/tools/module.py"}
+"miax.tools"."miax.tools.process": "miax.tools.process" {class: component; tooltip: "process.py"; link: "../../../src/miax/tools/process.py"}
 "miax.tools"."miax.tools.scoped": "miax.tools.scoped" {class: component; tooltip: "scoped.py"; link: "../../../src/miax/tools/scoped.py"}
 "miax.tools"."miax.tools.system": "miax.tools.system" {class: component; tooltip: "system.py"; link: "../../../src/miax/tools/system.py"}
+"miax.web": "miax.web" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/web/__init__.py"}
+"miax.web"."miax.web.backends": "miax.web.backends" {class: component; tooltip: "backends.py"; link: "../../../src/miax/web/backends.py"}
+"miax.web"."miax.web.html": "miax.web.html" {class: component; tooltip: "html.py"; link: "../../../src/miax/web/html.py"}
+"miax.web"."miax.web.search": "miax.web.search" {class: component; tooltip: "search.py"; link: "../../../src/miax/web/search.py"}
+"miax.web"."miax.web.tools": "miax.web.tools" {class: component; tooltip: "tools.py"; link: "../../../src/miax/web/tools.py"}
 "miax.agents".class: boundary
 "miax.audio".class: boundary
 "miax.context".class: boundary
@@ -94,6 +102,7 @@ direction: right
 "miax.neural".class: boundary
 "miax.supervisor".class: boundary
 "miax.tools".class: boundary
+"miax.web".class: boundary
 "miax.agents" -> "miax.agents"."miax.agents.agent" {class: knows}
 "miax.agents" -> "miax.agents"."miax.agents.board" {class: knows}
 "miax.agents" -> "miax.agents"."miax.agents.external" {class: knows}
@@ -314,11 +323,25 @@ direction: right
 "miax.neural"."miax.neural.vectors.operations" -> "miax.neural"."miax.neural.providers.contracts" {class: knows}
 "miax.neural"."miax.neural.vectors.operations" -> "miax.neural"."miax.neural.request" {class: knows}
 "miax.neural"."miax.neural.vectors.operations" -> "miax.neural"."miax.neural.vectors.contracts" {class: knows}
+"miax.tools" -> "miax.tools"."miax.tools.boundary" {class: knows}
 "miax.tools" -> "miax.tools"."miax.tools.engine" {class: knows}
+"miax.tools" -> "miax.tools"."miax.tools.files" {class: knows}
 "miax.tools" -> "miax.tools"."miax.tools.module" {class: knows}
+"miax.tools" -> "miax.tools"."miax.tools.process" {class: knows}
 "miax.tools" -> "miax.tools"."miax.tools.scoped" {class: knows}
 "miax.tools"."miax.tools.engine" -> "miax.identity" {class: knows}
+"miax.tools"."miax.tools.files" -> "miax.tools"."miax.tools.boundary" {class: knows}
+"miax.tools"."miax.tools.files" -> "miax.tools"."miax.tools.engine" {class: knows}
 "miax.tools"."miax.tools.module" -> "miax.core"."miax.core.module" {class: knows}
 "miax.tools"."miax.tools.module" -> "miax.tools"."miax.tools.engine" {class: knows}
+"miax.tools"."miax.tools.process" -> "miax.tools"."miax.tools.boundary" {class: knows}
+"miax.tools"."miax.tools.process" -> "miax.tools"."miax.tools.engine" {class: knows}
 "miax.tools"."miax.tools.scoped" -> "miax.tools"."miax.tools.engine" {class: knows}
 "miax.tools"."miax.tools.system" -> "miax.tools"."miax.tools.engine" {class: knows}
+"miax.web" -> "miax.web"."miax.web.backends" {class: knows}
+"miax.web" -> "miax.web"."miax.web.search" {class: knows}
+"miax.web" -> "miax.web"."miax.web.tools" {class: knows}
+"miax.web"."miax.web.backends" -> "miax.web"."miax.web.search" {class: knows}
+"miax.web"."miax.web.tools" -> "miax.tools"."miax.tools.engine" {class: knows}
+"miax.web"."miax.web.tools" -> "miax.web"."miax.web.html" {class: knows}
+"miax.web"."miax.web.tools" -> "miax.web"."miax.web.search" {class: knows}

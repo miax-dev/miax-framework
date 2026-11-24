@@ -443,6 +443,7 @@ direction: down
   "-_payload(messages, tools, settings)": "dict"
   "-_receipt(body, previous)": "ProviderReceipt"
   "-_parts(body, tools, prefix, offset)": " "
+  "+async web_search(query, model, limit)": "dict"
   "+async generate(messages, model, tools, settings, stream)": " "
 }
 "miax.neural.providers.ollama": "miax.neural.providers.ollama" {class: boundary; link: "../../../src/miax/neural/providers/ollama.py"}
@@ -473,7 +474,7 @@ direction: down
 "miax.neural.providers.openai_compatible": "miax.neural.providers.openai_compatible" {class: boundary; link: "../../../src/miax/neural/providers/openai_compatible.py"}
 "miax.neural.providers.openai_compatible"."OpenAICompatibleProvider": {
   shape: class
-  link: "../../../src/miax/neural/providers/openai_compatible.py#L23"
+  link: "../../../src/miax/neural/providers/openai_compatible.py#L24"
   "+client": "httpx.AsyncClient"
   "+base_url": "str"
   "+models": "tuple[str, ...]"
@@ -491,6 +492,8 @@ direction: down
   "-_vector_payload(model, settings, operation)": "dict"
   "+async embed(inputs, model, settings)": " "
   "+async rerank(query, documents, model, settings)": " "
+  "+web_search_available (property)": "bool"
+  "+async web_search(query, model, limit)": "dict"
   "+async generate(messages, model, tools, settings, stream)": " "
   "-async _stream_events(payload, tools, settings)": " "
 }

@@ -245,6 +245,23 @@ class GeminiProvider:
         except (ValueError, KeyError, TypeError, AttributeError):
             raise ProviderError('invalid_response', 'Gemini returned an unexpected generation response.') from None
 
+    async def web_search(self, query: str, *, model: str, limit: int = 8) -> dict:
+        """Gemini's Google Search grounding."""
+        name = self._name(model)
+        if name not in self.models:
+            raise ProviderError('model_not_available', 'This model is not enabled for this connection.')
+        body = await self._request('/models/' + quote(name, safe='') + ':generateContent', payload={
+            'contents': [{'role': 'user', 'parts': [{'text': query}]}], 'tools': [{'google_search': {}}]})
+        candidate = (body.get('candidates') or [{}])[0]
+        if not isinstance(candidate, dict):
+            raise ProviderError('invalid_response', 'Gemini returned an unexpected search response.')
+        answer = ''.join(part.get('text', '') for part in (candidate.get('content') or {}).get('parts') or ()
+                         if isinstance(part, dict))
+        sources = [{'url': chunk['web']['uri'], 'title': chunk['web'].get('title', '')}
+                   for chunk in (candidate.get('groundingMetadata') or {}).get('groundingChunks') or ()
+                   if isinstance(chunk, dict) and isinstance(chunk.get('web'), dict) and chunk['web'].get('uri')]
+        return {'answer': answer.strip() or None, 'sources': sources[:limit]}
+
     async def generate(self, messages: Sequence[Message], *, model: str, tools: Sequence[ToolSpec] = (),
                        settings: Mapping[str, SettingValue], stream: bool = True):
         name = self._name(model)
