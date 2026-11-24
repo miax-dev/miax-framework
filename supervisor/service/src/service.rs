@@ -11,6 +11,7 @@ use crate::runtime::{ManagedRuntime, RuntimeManager, SUPERVISOR_VERSION};
 use crate::services::ServiceManager;
 use crate::state::{SessionRecord, StateStore};
 use crate::time;
+use miax_supervisor_packages::PackagesConfig;
 use miax_supervisor_server::{RuntimeController, UnixControlServer};
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::os::fd::AsRawFd;
@@ -32,6 +33,16 @@ pub enum Exit {
 
 /// Specialize runtime behavior or control composition while reusing service lifecycle.
 pub trait Supervisor {
+    /// Customize the effective package configuration without changing its file.
+    fn configure_packages(
+        &self,
+        _config: &Config,
+        _packages: &mut PackagesConfig,
+        _supervisor_log: &Logger,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
     fn start_runtime(
         &self,
         config: &Config,
@@ -139,8 +150,10 @@ pub fn run_with(config_path: &Path, supervisor: &dyn Supervisor) -> Result<Exit,
     // been replacing starts.
     let packages = match &config.packages {
         Some(packages_config) => {
+            let mut packages_config = packages_config.clone();
+            supervisor.configure_packages(&config, &mut packages_config, &log)?;
             let service =
-                PackageService::new(packages_config, &state, Arc::clone(&handover), log.clone())?;
+                PackageService::new(&packages_config, &state, Arc::clone(&handover), log.clone())?;
             service.recover();
             Some(Arc::new(service))
         }
@@ -298,6 +311,7 @@ fn lock_instance(path: &Path) -> Result<File, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use miax_supervisor_packages::LocalImportSourceConfig;
 
     struct RejectRuntime;
 
@@ -339,6 +353,60 @@ directory = {state:?}
         .unwrap();
         let result = run_with(&config, &RejectRuntime);
         assert_eq!(result, Err("host runtime startup rejected".to_owned()));
+        assert!(!directory.join("control.sock").exists());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    struct InvalidPackageSource;
+
+    impl Supervisor for InvalidPackageSource {
+        fn configure_packages(
+            &self,
+            _config: &Config,
+            packages: &mut PackagesConfig,
+            _supervisor_log: &Logger,
+        ) -> Result<(), String> {
+            packages.local_import_sources.insert(
+                "host".to_owned(),
+                LocalImportSourceConfig {
+                    directory: "relative".into(),
+                    package_prefix: "host-".into(),
+                },
+            );
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn host_package_configuration_is_validated_without_rewriting_the_file() {
+        let directory = std::env::temp_dir().join(format!("miax-service-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("supervisor.toml");
+        let contents = format!(
+            r#"
+[control]
+socket = {socket:?}
+[runtime]
+command = ["/must-not-start"]
+[logs]
+directory = {logs:?}
+[state]
+directory = {state:?}
+[packages]
+local_bundle_directory = {bundle:?}
+components_directory = {components:?}
+"#,
+            socket = directory.join("control.sock"),
+            logs = directory.join("logs"),
+            state = directory.join("state"),
+            bundle = directory.join("bundle"),
+            components = directory.join("components"),
+        );
+        std::fs::write(&path, &contents).unwrap();
+
+        let error = run_with(&path, &InvalidPackageSource).unwrap_err();
+        assert!(error.contains("local import source \"host\""));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), contents);
         assert!(!directory.join("control.sock").exists());
         std::fs::remove_dir_all(directory).unwrap();
     }
