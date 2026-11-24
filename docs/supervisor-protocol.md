@@ -174,7 +174,14 @@ with `packages_not_configured`. Package kinds are `runtime`, `module`,
   missing source or package, changed bundle, or conflicting namespace is an
   error, not a fallback. The host owns source verification and user consent.
   This separate command cannot be mistaken for an ordinary `install` by an
-  older supervisor.
+  older supervisor. A client may supply a non-nil `operation_id` UUID and retain
+  it before submission. The supervisor uses that ID and rejects an ID already
+  associated with a retained package operation or a current runtime operation.
+  If the acceptance response is lost, the client can query the chosen ID
+  without reissuing the import. `operation_not_found` does not prove that an
+  in-flight request was not accepted; do not blindly retry it. Package receipts
+  are bounded, as described below, and older supervisors reject the additional
+  field rather than ignoring it.
 - `update` updates the named packages, or every installed package when
   `packages` is omitted. Without `packages`, supervisor versions the launcher
   recorded as failed are skipped; naming the supervisor package retries them.

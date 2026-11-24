@@ -281,7 +281,16 @@ impl PackageService {
                 ));
             }
         };
-        let operation_id = Uuid::new_v4();
+        let operation_id = match &job {
+            Job::InstallLocalImport(params) => params.operation_id.unwrap_or_else(Uuid::new_v4),
+            _ => Uuid::new_v4(),
+        };
+        if operation_id.is_nil() {
+            return Err(error(
+                ControlErrorCode::InvalidRequest,
+                "operation ID must not be nil",
+            ));
+        }
         let cancellable = matches!(
             &job,
             Job::Install(_) | Job::InstallLocalImport(_) | Job::Update(_)
@@ -292,6 +301,18 @@ impl PackageService {
                 return Err(error(
                     ControlErrorCode::PackageBusy,
                     format!("package operation {current} is still running"),
+                ));
+            }
+            if self
+                .inner
+                .operations
+                .lock()
+                .map_err(|_| internal())?
+                .contains_key(&operation_id)
+            {
+                return Err(error(
+                    ControlErrorCode::InvalidRequest,
+                    "operation ID is already in use; query the existing operation",
                 ));
             }
             *busy = Some(operation_id);
@@ -1627,7 +1648,8 @@ mod tests {
             Arc::new(AtomicBool::new(false)),
         ));
         let log = Logger::new(RotatingFile::open(root.join("test.log"), 1024 * 1024, 1).unwrap());
-        let service = PackageService::new(&config, &state, handover, log).unwrap();
+        let service =
+            PackageService::new(&config, &state, Arc::clone(&handover), log.clone()).unwrap();
         let spec = PackageSpec {
             id: "speech-upstream-model".into(),
             version: None,
@@ -1654,6 +1676,7 @@ mod tests {
                 bundle_sha256: "0".repeat(64),
                 packages: vec![spec.clone()],
                 channel: None,
+                operation_id: None,
             });
             let failure = match service.inner.run(Uuid::new_v4(), wrong_manifest).await {
                 Err(failure) => failure,
@@ -1674,6 +1697,7 @@ mod tests {
                 bundle_sha256: bundle_hash.clone(),
                 packages: vec![spec.clone()],
                 channel: None,
+                operation_id: None,
             });
             assert!(service.inner.run(Uuid::new_v4(), selected).await.is_ok());
             let inventory = service.inner.manager.inventory().unwrap();
@@ -1731,13 +1755,59 @@ mod tests {
                     version: None,
                 }],
                 channel: None,
+                operation_id: None,
             });
             assert!(service.inner.run(Uuid::new_v4(), replacement).await.is_ok());
             let inventory = service.inner.manager.inventory().unwrap();
             let model = inventory.get("speech-upstream-model").unwrap();
             assert_eq!(fs::read(model.path.join("model")).unwrap(), b"def");
         });
+        let operation_id = Uuid::new_v4();
+        let command = CommandParams::InstallLocalImport(InstallLocalImportParams {
+            source: "speech".into(),
+            bundle_sha256: miax_supervisor_packages::local::LocalImport::open(&imported)
+                .unwrap()
+                .sha256,
+            packages: vec![PackageSpec {
+                id: "speech-upstream-model".into(),
+                version: None,
+            }],
+            channel: None,
+            operation_id: Some(operation_id),
+        });
+        assert_eq!(
+            service
+                .start_operation(ControlCommand::InstallLocalImport, command.clone())
+                .unwrap(),
+            operation_id
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while service.status().busy.is_some() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(service.status().busy.is_none(), "import did not finish");
+        assert_eq!(
+            service.get_operation(operation_id).unwrap().state,
+            OperationState::Succeeded
+        );
+        let duplicate = service
+            .start_operation(ControlCommand::InstallLocalImport, command.clone())
+            .unwrap_err();
+        assert_eq!(duplicate.code, ControlErrorCode::InvalidRequest);
+
         service.shutdown();
+        drop(service);
+        let restarted = PackageService::new(&config, &state, handover, log).unwrap();
+        restarted.recover();
+        assert_eq!(
+            restarted.get_operation(operation_id).unwrap().state,
+            OperationState::Succeeded
+        );
+        let duplicate = restarted
+            .start_operation(ControlCommand::InstallLocalImport, command)
+            .unwrap_err();
+        assert_eq!(duplicate.code, ControlErrorCode::InvalidRequest);
+        restarted.shutdown();
         fs::remove_dir_all(root).unwrap();
     }
 }
