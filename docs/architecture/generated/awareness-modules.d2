@@ -15,8 +15,10 @@ direction: right
 "miax.agents"."miax.agents.tools": "miax.agents.tools" {class: component; tooltip: "tools.py"; link: "../../../src/miax/agents/tools.py"}
 "miax.audio": "miax.audio" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/audio/__init__.py"}
 "miax.audio"."miax.audio._process": "miax.audio._process" {class: component; tooltip: "_process.py"; link: "../../../src/miax/audio/_process.py"}
+"miax.audio"."miax.audio._pyav_worker": "miax.audio._pyav_worker" {class: component; tooltip: "_pyav_worker.py"; link: "../../../src/miax/audio/_pyav_worker.py"}
 "miax.audio"."miax.audio.clip": "miax.audio.clip" {class: component; tooltip: "clip.py"; link: "../../../src/miax/audio/clip.py"}
 "miax.audio"."miax.audio.ffmpeg": "miax.audio.ffmpeg" {class: component; tooltip: "ffmpeg.py"; link: "../../../src/miax/audio/ffmpeg.py"}
+"miax.audio"."miax.audio.pyav": "miax.audio.pyav" {class: component; tooltip: "pyav.py"; link: "../../../src/miax/audio/pyav.py"}
 "miax.context": "miax.context" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/context/__init__.py"}
 "miax.context"."miax.context.consolidation": "miax.context.consolidation" {class: component; tooltip: "consolidation.py"; link: "../../../src/miax/context/consolidation.py"}
 "miax.context"."miax.context.module": "miax.context.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/context/module.py"}
@@ -63,7 +65,9 @@ direction: right
 "miax.neural"."miax.neural.speech": "miax.neural.speech" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/speech/__init__.py"}
 "miax.neural"."miax.neural.speech.contracts": "miax.neural.speech.contracts" {class: component; tooltip: "contracts.py"; link: "../../../src/miax/neural/speech/contracts.py"}
 "miax.neural"."miax.neural.speech.local": "miax.neural.speech.local" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/speech/local/__init__.py"}
+"miax.neural"."miax.neural.speech.local._worker": "miax.neural.speech.local._worker" {class: component; tooltip: "_worker.py"; link: "../../../src/miax/neural/speech/local/_worker.py"}
 "miax.neural"."miax.neural.speech.local.piper": "miax.neural.speech.local.piper" {class: component; tooltip: "piper.py"; link: "../../../src/miax/neural/speech/local/piper.py"}
+"miax.neural"."miax.neural.speech.local.pywhispercpp": "miax.neural.speech.local.pywhispercpp" {class: component; tooltip: "pywhispercpp.py"; link: "../../../src/miax/neural/speech/local/pywhispercpp.py"}
 "miax.neural"."miax.neural.speech.local.whisper_cpp": "miax.neural.speech.local.whisper_cpp" {class: component; tooltip: "whisper_cpp.py"; link: "../../../src/miax/neural/speech/local/whisper_cpp.py"}
 "miax.neural"."miax.neural.speech.operations": "miax.neural.speech.operations" {class: component; tooltip: "operations.py"; link: "../../../src/miax/neural/speech/operations.py"}
 "miax.neural"."miax.neural.speech.synthesis": "miax.neural.speech.synthesis" {class: component; tooltip: "synthesis.py"; link: "../../../src/miax/neural/speech/synthesis.py"}
@@ -140,8 +144,12 @@ direction: right
 "miax.agents"."miax.agents.tools" -> "miax.tools" {class: knows}
 "miax.audio" -> "miax.audio"."miax.audio.clip" {class: knows}
 "miax.audio" -> "miax.audio"."miax.audio.ffmpeg" {class: knows}
+"miax.audio" -> "miax.audio"."miax.audio.pyav" {class: knows}
 "miax.audio"."miax.audio.ffmpeg" -> "miax.audio"."miax.audio._process" {class: knows}
 "miax.audio"."miax.audio.ffmpeg" -> "miax.audio"."miax.audio.clip" {class: knows}
+"miax.audio"."miax.audio.pyav" -> "miax.audio"."miax.audio._process" {class: knows}
+"miax.audio"."miax.audio.pyav" -> "miax.audio"."miax.audio.clip" {class: knows}
+"miax.audio"."miax.audio.pyav" -> "miax.audio"."miax.audio.ffmpeg" {class: knows}
 "miax.context" -> "miax.context"."miax.context.consolidation" {class: knows}
 "miax.context" -> "miax.context"."miax.context.module" {class: knows}
 "miax.context" -> "miax.context"."miax.context.recall" {class: knows}
@@ -262,12 +270,19 @@ direction: right
 "miax.neural"."miax.neural.speech.contracts" -> "miax.neural"."miax.neural.errors" {class: knows}
 "miax.neural"."miax.neural.speech.contracts" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
 "miax.neural"."miax.neural.speech.contracts" -> "miax.neural"."miax.neural.speech.transcription" {class: knows}
+"miax.neural"."miax.neural.speech.local._worker" -> "miax.audio"."miax.audio._pyav_worker" {class: knows}
 "miax.neural"."miax.neural.speech.local.piper" -> "miax.audio"."miax.audio._process" {class: knows}
 "miax.neural"."miax.neural.speech.local.piper" -> "miax.audio"."miax.audio.clip" {class: knows}
 "miax.neural"."miax.neural.speech.local.piper" -> "miax.neural"."miax.neural.errors" {class: knows}
 "miax.neural"."miax.neural.speech.local.piper" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
 "miax.neural"."miax.neural.speech.local.piper" -> "miax.neural"."miax.neural.speech.contracts" {class: knows}
 "miax.neural"."miax.neural.speech.local.piper" -> "miax.neural"."miax.neural.speech.synthesis" {class: knows}
+"miax.neural"."miax.neural.speech.local.pywhispercpp" -> "miax.audio"."miax.audio._process" {class: knows}
+"miax.neural"."miax.neural.speech.local.pywhispercpp" -> "miax.audio"."miax.audio.clip" {class: knows}
+"miax.neural"."miax.neural.speech.local.pywhispercpp" -> "miax.neural"."miax.neural.errors" {class: knows}
+"miax.neural"."miax.neural.speech.local.pywhispercpp" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
+"miax.neural"."miax.neural.speech.local.pywhispercpp" -> "miax.neural"."miax.neural.speech.contracts" {class: knows}
+"miax.neural"."miax.neural.speech.local.pywhispercpp" -> "miax.neural"."miax.neural.speech.transcription" {class: knows}
 "miax.neural"."miax.neural.speech.local.whisper_cpp" -> "miax.audio"."miax.audio._process" {class: knows}
 "miax.neural"."miax.neural.speech.local.whisper_cpp" -> "miax.audio"."miax.audio.clip" {class: knows}
 "miax.neural"."miax.neural.speech.local.whisper_cpp" -> "miax.neural"."miax.neural.errors" {class: knows}

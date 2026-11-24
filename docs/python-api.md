@@ -326,11 +326,18 @@ result = await engine.invoke("echo", {"text": "hi"})
 
 ## Speech and audio
 
-`miax.audio` provides `AudioClip`, `PreparedAudio` and `FFmpegAudioProcessor`.
+`miax.audio` provides `AudioClip`, `PreparedAudio`, `FFmpegAudioProcessor` and
+the optional worker-based `PyAVAudioProcessor`.
 Audio preparation is separate from transcription, synthesis, capture and playback.
 Piper and whisper.cpp implement the Neural speech provider contracts directly.
 Pass configured executable and model paths; discovery neither starts a worker
 nor installs a model. Whisper uses the optional `network` extra.
+`PyWhisperCppProvider` is a separate adapter for the independently maintained
+`pywhispercpp` binding; its published wheels currently use the CPU. It requires
+an explicit worker command, provider environment, model, model ID and language.
+Piper also accepts a worker command prefix and a reduced process environment.
+PyAV is a separately supplied binding whose wheels include FFmpeg libraries.
+No adapter installs these optional packages or chooses their resources.
 
 ```python
 from miax.neural import NeuralEngine
