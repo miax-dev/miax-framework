@@ -11,39 +11,44 @@ direction: down
   "-_ESCALATION": "constant"
   "-_MACHINE": "constant"
   "-_GIT_DESTRUCTIVE": "constant"
+  "-_GIT_WORKTREE_WRITERS": "constant"
   "-_SEPARATORS": "constant"
   "-_REMOVERS": "constant"
   "-_words(command)": "list[str]"
   "-_segments(command)": "list[list[str]]"
-  "-_confirm(reason)": "Check"
+  "-_confirm(reason, shell)": "Check"
   "-_current_branch(cwd)": "str | None"
 }
 "miax.tools.boundary"."Access": {
   shape: class
-  link: "../../../src/miax/tools/boundary.py#L27"
+  link: "../../../src/miax/tools/boundary.py#L29"
   "+BLOCKED": " "
   "+READ": " "
   "+FULL": " "
 }
 "miax.tools.boundary"."Check": {
   shape: class
-  link: "../../../src/miax/tools/boundary.py#L34"
+  link: "../../../src/miax/tools/boundary.py#L36"
   "+code": "str"
   "+message": "str"
 }
 "miax.tools.boundary"."FolderTrust": {
   shape: class
-  link: "../../../src/miax/tools/boundary.py#L69"
+  link: "../../../src/miax/tools/boundary.py#L73"
   "+home": "str | Path"
   "+store": "str | Path | None"
   "+worktree_suffix": "str"
   "+branch_prefix": "str"
+  "+command_guard": "Callable[[Sequence[str], Path], str | None] |..."
+  "-_code": " "
+  "-_protected": " "
   "-_rules": "dict[Path, Access]"
-  "+__init__(home, store, worktree_suffix, branch_prefix)": " "
+  "+__init__(home, store, worktree_suffix, branch_prefix, protected, command_guard)": " "
   "+default (property)": "Path"
   "+resolve(path, cwd)": "Path"
   "+owned(path)": "bool"
   "+access(path)": "Access | None"
+  "+protection(path)": "str | None"
   "+rules()": "dict[str, str]"
   "+set(path, access)": "Path"
   "-_require(path, needed)": "Check | None"
@@ -53,6 +58,7 @@ direction: down
   "+check_command(command, cwd)": "Check | None"
   "-_check_segment(words, cwd)": "Check | None"
   "-_check_push(arguments, cwd)": "Check | None"
+  "-_protected_in_repository(cwd)": "str | None"
 }
 "miax.tools.engine": "miax.tools.engine" {class: boundary; link: "../../../src/miax/tools/engine.py"}
 "miax.tools.engine"."(module)": {

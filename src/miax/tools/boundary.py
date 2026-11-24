@@ -8,13 +8,15 @@ subfolder of a trusted folder can still be blocked.
 
 Independent of trust, a few consequential actions ask the user first:
 deleting what the agent does not own, administrator privileges, machine-level
-commands, publishing to branches the agent does not own, and merging pull
-requests. These checks inspect what a tool is asked to do; a command may still
-reach other paths through scripts it runs. It is not an operating-system
-sandbox.
+commands, publishing to branches the agent does not own, merging pull
+requests, and changing protected paths. The application protects what changes
+the agent itself, such as its trust rules and the code it runs, and may add a
+command guard for commands that restart or update it. These checks inspect
+what a tool is asked to do; a command may still reach other paths through
+scripts it runs. It is not an operating-system sandbox.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 import json
@@ -43,6 +45,8 @@ _MACHINE = re.compile(r'\b(mkfs(\.\w+)?|diskutil\s+(erase\w*|partition\w*|unmoun
                       r'launchctl\s+(unload|bootout|disable)|dd\s+[^|;&]*\bof=)')
 _GIT_DESTRUCTIVE = re.compile(r'\bgit\s+(?:-\S+\s+)*(reset\s+[^;&|]*--hard|clean\s+[^;&|]*-\w*f|filter-branch|'
                               r'filter-repo|stash\s+(drop|clear)|checkout\s+[^;&|]*--\s+\.|restore\s+[^;&|]*\.)')
+_GIT_WORKTREE_WRITERS = frozenset({'checkout', 'switch', 'pull', 'merge', 'rebase', 'reset', 'restore', 'stash',
+                                   'cherry-pick', 'revert', 'am', 'apply'})
 _SEPARATORS = frozenset({';', '&&', '||', '|', '&'})
 _REMOVERS = frozenset({'rm', 'rmdir', 'unlink', 'trash', 'shred'})
 
@@ -70,11 +74,21 @@ class FolderTrust:
     """Persistent folder access rules plus checks for consequential actions."""
 
     def __init__(self, home: str | Path, *, store: str | Path | None = None,
-                 worktree_suffix: str = '.roscoe-worktrees', branch_prefix: str = 'roscoe/'):
+                 worktree_suffix: str = '.roscoe-worktrees', branch_prefix: str = 'roscoe/',
+                 protected: Mapping[str | Path, str] | None = None,
+                 command_guard: Callable[[Sequence[str], Path], str | None] | None = None):
+        """``protected`` maps paths to why changing them needs confirmation, even
+        where the agent is trusted. ``command_guard`` receives each command
+        segment's words and directory and returns such a reason, or None."""
         self.home = Path(home).expanduser().resolve()
         self.store = Path(store).expanduser() if store else None
         self.worktree_suffix = worktree_suffix
         self.branch_prefix = branch_prefix
+        self.command_guard = command_guard
+        self._code = {Path(path).expanduser().resolve(): reason for path, reason in (protected or {}).items()}
+        self._protected = dict(self._code)
+        if self.store:
+            self._protected[self.store.resolve()] = 'it changes the folder trust rules'
         self._rules: dict[Path, Access] = {}
         if self.store and self.store.is_file():
             for path, access in json.loads(self.store.read_text(encoding='utf-8')).get('rules', {}).items():
@@ -106,6 +120,13 @@ class FolderTrust:
         if self.owned(path):
             return Access.FULL
         return best[1] if best else None
+
+    def protection(self, path: Path) -> str | None:
+        """Why changing ``path`` needs confirmation, if it is protected."""
+        for root, reason in self._protected.items():
+            if path == root or path.is_relative_to(root):
+                return reason
+        return None
 
     def rules(self) -> dict[str, str]:
         return {str(path): access.value for path, access in sorted(self._rules.items())}
@@ -142,16 +163,22 @@ class FolderTrust:
         return self._require(path, Access.READ)
 
     def check_change(self, path: Path) -> Check | None:
-        return self._require(path, Access.FULL)
+        if check := self._require(path, Access.FULL):
+            return check
+        return _confirm(reason) if (reason := self.protection(path)) else None
 
     def check_delete(self, path: Path) -> Check | None:
         if check := self._require(path, Access.FULL):
             return check
+        if reason := self.protection(path):
+            return _confirm(reason)
         return None if self.owned(path) else _confirm(f'it deletes {path}, which Roscoe did not create')
 
     def check_command(self, command: str, cwd: Path) -> Check | None:
         if check := self._require(cwd, Access.FULL):
             return check
+        if reason := self.protection(cwd):
+            return _confirm(reason, shell=True)
         if _ESCALATION.search(command):
             return _confirm('the command requests administrator privileges')
         if _MACHINE.search(command):
@@ -164,6 +191,12 @@ class FolderTrust:
         return None
 
     def _check_segment(self, words: list[str], cwd: Path) -> Check | None:
+        if self.command_guard and (reason := self.command_guard(words, cwd)):
+            return _confirm(reason)
+        for word in words:
+            value = word.split('=', 1)[-1] if word.startswith('-') else word
+            if ('/' in value or value.startswith(('~', '.'))) and (reason := self.protection(self.resolve(value, cwd))):
+                return _confirm(reason, shell=True)
         program = Path(words[0]).name
         if program in _REMOVERS:
             for target in (self.resolve(word, cwd) for word in words[1:] if not word.startswith('-')):
@@ -175,10 +208,15 @@ class FolderTrust:
             return _confirm('merging a pull request needs the user\'s approval')
         if program == 'git':
             arguments = [word for word in words[1:]]
+            directory = cwd
             while arguments and arguments[0].startswith('-'):
+                if arguments[0] == '-C' and len(arguments) > 1:
+                    directory = self.resolve(arguments[1], cwd)
                 arguments = arguments[2:] if arguments[0] in {'-C', '-c'} else arguments[1:]
             if arguments and arguments[0] == 'push':
                 return self._check_push(arguments[1:], cwd)
+            if arguments and arguments[0] in _GIT_WORKTREE_WRITERS and (reason := self._protected_in_repository(directory)):
+                return _confirm(f'the Git command can update {reason}')
             if arguments[:2] == ['branch', '-D'] or arguments[:2] == ['branch', '--delete']:
                 foreign = [name for name in arguments[2:] if not name.startswith('-')
                            and not name.startswith(self.branch_prefix)]
@@ -203,9 +241,24 @@ class FolderTrust:
         return None
 
 
-def _confirm(reason: str) -> Check:
+    def _protected_in_repository(self, cwd: Path) -> str | None:
+        if not self._code or not cwd.is_dir():
+            return None
+        try:
+            result = subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=cwd, capture_output=True, text=True,
+                                    timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if result.returncode != 0:
+            return None
+        top = Path(result.stdout.strip()).resolve()
+        return next((f'{path}; {reason}' for path, reason in self._code.items() if path.is_relative_to(top)), None)
+
+
+def _confirm(reason: str, *, shell: bool = False) -> Check:
+    hint = ' To only read files there, use read_file instead.' if shell else ''
     return Check('confirm', f'Confirmation needed: {reason}. Ask the user whether to proceed. If they agree, call '
-                            'this tool again with confirmed set to true.')
+                            f'this tool again with confirmed set to true.{hint}')
 
 
 def _current_branch(cwd: Path) -> str | None:
