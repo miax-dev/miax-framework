@@ -6,6 +6,7 @@ from contextlib import aclosing
 import unittest
 
 from miax.core import Core
+from miax.identity import Identity
 from miax.neural.text.messages import Message, ToolCall, ToolSpec
 from miax.neural import (
     Capabilities, InferenceCancelled, InferenceDelta, InferenceSnapshot, NeuralEngine,
@@ -68,6 +69,8 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
     async def test_submission_runs_without_observers_and_late_join_is_terminal(self):
         operation = CountingOperation()
         request = self.engine.infer(operation)
+        self.assertIsInstance(request.id, Identity)
+        self.assertEqual(request.snapshot.request_id, request.id)
         await operation.started.wait()
         await operation.push(7)
         self.assertEqual(request.snapshot.output, 7)
@@ -225,13 +228,13 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
             closed.append(True)
 
         core = Core()
-        core.add(NeuralEngineModule(self.engine, close=close_transport))
-        await core.start()
+        core.modules.add(NeuralEngineModule(self.engine, close=close_transport))
+        await core.modules.start()
         requests = [self.engine.infer(operation) for operation in operations]
         await asyncio.gather(*(operation.started.wait() for operation in operations))
         await operations[0].push(2)
         self.assertEqual([request.snapshot.output for request in requests], [2, 0])
-        await core.stop()
+        await core.modules.stop()
         self.assertEqual(closed, [True])
         self.assertTrue(all(request.snapshot.status == 'cancelled' for request in requests))
         self.assertEqual(self.engine._requests, set())

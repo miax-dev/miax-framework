@@ -32,7 +32,7 @@ flowchart TB
   subgraph MIAX
     O["Operations (optional): supervisor, session helper, package updates, start rules"]
     H["Hosting (choose one): embedded library, or standalone runtime with control API"]
-    C["Capabilities (each optional): inference, tools, speech, audio; other capabilities may be added later"]
+    C["Capabilities (each optional): inference, tools, speech, audio, events; other capabilities may be added later"]
     K["Kernel: module system, fixed or dynamic composition"]
     T["Contracts: language-neutral definitions and protocols"]
   end
@@ -47,8 +47,8 @@ flowchart TB
    as schemas and protocols so components in different languages implement the
    same contracts. Each component's language follows its role.
 2. **The same modules support two composition modes.** Fixed composition lists
-   modules in application code; dynamic composition loads packages into MIAX
-   Core. Dynamic loading is an optional layer, not a requirement.
+   modules in application code; dynamic composition loads packages into the
+   module manager. Dynamic loading is an optional layer, not a requirement.
 3. **The runtime belongs to the framework.** It hosts whatever composition the
    application supplies.
 4. **Operations parts can be used separately.** A supervisor can run without an
@@ -85,12 +85,14 @@ Keep the default implementations usable independently of consumer extensions.
 Here, "application" means the consuming product and its choices, not a required
 third controller alongside Core and the supervisor.
 
-The current Core has a public Python class and fixed module composition. The
+The current Core has a public Python class and can change supplied module
+instances while running. The
 Rust supervisor provides a library, composable controller traits, and a default
 binary. `service::run` uses the default controller composition;
 `service::run_with(path, &supervisor)` accepts a host's `Supervisor` implementation.
 Its default methods create the standard runtime and controller; hosts can
-specialize either. Runtime control, package activation and shutdown depend on
+specialize either or customize the effective package configuration without
+rewriting the file. Runtime control, package activation and shutdown depend on
 the `ManagedRuntime` contract rather than a concrete process manager.
 Shared service mechanisms and launcher decoration remain in the runner.
 These hooks do not imply every desired customization point or
@@ -104,9 +106,10 @@ for an initial structural refactor:
 - Startup dependency ordering and adapting a running composition are different
   concerns. A provider can appear after its consumer, disappear, or be replaced
   by another instance or version.
-- The contract registry already offers scoped registration/withdrawal
-  subscriptions and replays existing providers. Active module loading,
-  replacement, and a complete handover protocol remain unimplemented.
+- The contract registry offers scoped registration/withdrawal subscriptions
+  and replays existing providers. The manager can stop and restart supplied
+  module instances, but package loading and a seamless handover protocol
+  remain unimplemented.
 - Product classifications such as mandatory, essential, optional, or fundamental
   do not alone establish lifecycle ownership, reload eligibility, continuity
   requirements, or the need for tighter Core integration.
@@ -123,15 +126,63 @@ for an initial structural refactor:
   lossless reload or recovery. Handover, interruption, rollback, and failure
   behavior require explicit design.
 
-Do not introduce a full Event Engine, identity system, generic reload mechanism,
-or speculative extension infrastructure merely to reorganize consumer code.
+The in-process Event Engine is an optional module. Do not add a daemon
+engine, callbacks, acknowledgement, retry, replay, cross-process transport,
+a durable product-identity store, seamless handover, or speculative extension
+infrastructure merely to reorganize consumer code.
 
 ## Implemented foundation
 
-- **MIAX Core** (`miax.core`) is the kernel: modules declare versioned contract
+- **MIAX Core** (`miax.core`) is the kernel. Modules declare versioned contract
   IDs (`name/N`) they provide, require and optionally use; a contract registry
-  wires implementations; Core starts modules in dependency order, rolls back
-  started modules on failure and stops in reverse. Composition is fixed today.
+  wires implementations. Core constructs a module manager that owns the module
+  table and the composition state (`stopped`, `starting`, `ready`, `stopping`).
+  The host calls `add`, `module`, `start`, `stop`, and `status` on that
+  manager. Core does not forward them. The manager starts modules in
+  dependency order, rolls back started modules on failure, prepares active
+  modules for shutdown before releasing resources, and stops in reverse.
+  It is not itself a module. The host can add, start, stop, remove, and
+  restart individual instances while ready. Other modules remain running and
+  can observe contract withdrawal and registration. The host or module owns
+  reconnection and availability policy. Replacement may use an explicit new
+  instance and is not seamless; package loading and handover remain open.
+  Core owns only the contract registry and the manager. The manager releases a
+  module's registrations on stop. The host-chosen module id is the module's
+  only identifier; `ModuleContext.identity` is `Identity(module_id)`. When an
+  Event Engine is provided or explicitly attached, the manager publishes
+  subsequent module state changes as `miax.core.module.state/1`; attachment
+  before startup permits observing early transitions without replay. Publication
+  failures are logged and never change the lifecycle.
+- **Identity** (`miax.identity`) is a value, not a service. `Identity` wraps a
+  UUID (`Identity.new()`) or a caller-chosen name of 1-256 characters. It is
+  immutable, hashable and needs no registry, so a component labels its
+  requests, subscriptions, tools and calls without shared state. The object
+  that owns a lifecycle (request, subscription, tool call) owns its state.
+  `IdentityRegistry` is optional and only for identities that need tracking,
+  saving or linking: it records a `name/N` type, an active/retired state and
+  named relations. Retire is idempotent and does not cascade; `forget` deletes.
+  It grants no permissions. With a path it owns that SQLite file exclusively
+  (a second open fails with `in_use`) and changes memory only after the write
+  commits. This is component identity, not product or user identity.
+- **Event Engine** (`miax.event`, `miax.event/1`) accepts versioned events and
+  leaves each one on the matching subscription's queue. The host adds
+  `EventEngineModule` through the module manager. Core does not construct or
+  own the engine. A registrar `Identity` registers an event type using the
+  `name/N` grammar. The same definition may be registered again; a different
+  definition is a conflict. Matching is exact: there is no type hierarchy and
+  no prefix filter. An event carries schema version 1, a JSON payload with no
+  live objects, and an origin `Identity`. `subscribe` returns a subscription
+  with its own new identity for the given subscriber. The subscription owns
+  its lifecycle: `cancel` is idempotent, removes it from the engine and wakes a
+  waiting `receive`, which then raises `cancelled` once the queue is drained.
+  `publish` returns when every matching active subscription has accepted the
+  event. It does not call a handler and it does not wait for `pull`. Each
+  subscription has its own bounded queue, 64 events by default. A full queue
+  clears that subscription, leaves one lag error, and ends it. Other
+  subscribers and the publisher continue. `pull` is synchronous and
+  non-blocking. There is no daemon, callback, acknowledgement, retry, replay,
+  or cross-process transport. Inference observation stays on the request
+  handle.
 - **Neural Engine** (`miax.neural`, `miax.neural/1`) owns model connections and
   active inference requests. `infer(operation)` submits immediately and returns
   a handle for results, independent snapshot-then-live observation and explicit
@@ -139,7 +190,8 @@ or speculative extension infrastructure merely to reorganize consumer code.
   captures a provider/model/input and adapts complete or streamed text/tool
   output. Slow observers fail explicitly without stalling execution. Shutdown
   awaits upstream cleanup before closing shared transports. Handles are
-  process-local, not durable jobs or an orchestration system. Lifecycle timing
+  process-local, not durable jobs or an orchestration system. Each handle's
+  `id` is a new `Identity`; the handle owns its lifecycle. Lifecycle timing
   and provider evidence receipts are implemented, with unknown accounting and
   unconfirmed settings represented honestly. The host can supply a persistent
   SQLite catalog of families/models/variants/offerings with editable IDs/aliases.
@@ -173,13 +225,37 @@ or speculative extension infrastructure merely to reorganize consumer code.
   Cancellation reaches existing Whisper/Piper cleanup without closing shared
   host resources. No fake streaming, device handling, hosted service or live
   Voice Interaction Engine is implied; speech remains independently usable.
-- **Tool Engine** (`miax.tools`, `miax.tools/1`) aggregates tool providers
-  registered under `miax.tools.provider/1`. It publishes `ToolDefinition`
-  metadata and executes a named tool with explicit arguments. Ordinary failures
-  become error results for the caller. `NativeTools` hosts in-process tools;
-  an MCP adapter is a later provider. Neither engine depends on the other.
-  Text generation understands model-facing tool messages, not the tool registry
-  or executor. The application or agent decides whether to act on those messages.
+- **Tool Engine** (`miax.tools`, `miax.tools/1`) discovers and executes a named
+  tool. The host decides whether a model's tool call becomes `invoke`. There is
+  no agent loop, and neither engine calls the other. Providers register under
+  `miax.tools.provider/1`. Each accepted tool gets a new `Identity`. Tools are
+  keyed by provider id and name (1-64 characters of letters, digits, `_`, and
+  `-`), so providers such as MCP servers may reuse names; an ambiguous name
+  needs `provider=` at invocation. The same provider may register the same
+  definition again and keep that identity. A changed definition gets a new one.
+  `specs()` reads this registry and returns immutable records whose schemas are
+  copies. Schemas go through a replaceable `SchemaValidator`; the default
+  `BasicSchemaValidator` enforces a small subset and refuses every keyword it
+  does not enforce. The Tool Engine does not import the Neural Engine;
+  converting a registered tool into a model-facing `ToolSpec` is the host's
+  job. `invoke` validates a detached copy of the arguments before the function
+  runs. The host may set a gate that sees the registered tool, its own copy of
+  the checked arguments, and the call identity. A separate optional
+  context-aware gate and scoped providers can also receive host-supplied
+  invocation context. It describes the caller and inputs but is not proof of
+  user approval. Denial is an error result. If
+  the tool is replaced or removed while the gate waits, the result is
+  `changed` and nothing runs. With no gate, calling `invoke`
+  is the host's decision. The engine does not open a dialog. Hints
+  (`read_only`, `destructive`, `idempotent`, `open_world`) are data. The engine
+  does not treat them as permission. Every attempt has its own call identity. Results use a code: `ok`, `unknown_tool`,
+  `ambiguous_tool`, `invalid_arguments`, `denied`, `changed`, `timed_out`, or
+  `failed`. Ordinary failures
+  are results. Timeout defaults to 30 seconds and result text to 16,000
+  characters. `NativeTools` hosts in-process functions. `get_current_time` is
+  marked read-only. An MCP adapter remains a later provider. The tool engine
+  does not publish events. Text generation understands model-facing tool
+  messages, not this registry.
 - **Recovery and spending** (`miax.neural.recovery`, `miax.neural.budget`) are
   optional caller-owned inference utilities.
   Optional `TextRecovery` owns separate, bounded attempts across explicitly
@@ -200,9 +276,32 @@ or speculative extension infrastructure merely to reorganize consumer code.
 - **Supervisor client** (`miax.supervisor.client`) speaks the local control
   protocol independently of any consuming application.
 
-There is no preassembled assistant, conversation runner, automatic tool loop,
-chat HTTP app, or assistant database. The application assembles the building
-blocks and owns those choices. `miax.memory` and `miax.context` are placeholders;
-whether they become one capability is open. `miax.identity` is reserved for
-reusable component IDs (modules, daemons, subscribers), not product or user
-identity. It does not define a representation, persistence, lifecycle or API.
+- **Context and memory** (`miax.context`) is one service. A context is an
+  append-only history owned by the service, not by an agent; one agent writes
+  it at a time and it can be handed to another (for example an upgraded
+  agent). Contexts nest, so a task context can sit under the context of the
+  agent that started it. Memories are durable knowledge promoted from contexts;
+  topics are overlapping relevance labels; entities and relations link them.
+  Recall fuses keyword, semantic and topic rankings, with optional reranking.
+  Windows are assembled within a token budget from a summary, recent entries,
+  memories, a topic index and opened topics, so agents see headings first and
+  open what they need. A consolidator summarizes and promotes memories.
+  Storage is `InMemoryStore` or `PostgresStore` (pgvector).
+- **Agents** (`miax.agents`) run profiles (instructions, model, tool globs,
+  context policy, advisory limits) as a supervised tree. Each agent has an
+  inbox and a tool loop over the Neural and Tool engines. Context, runtime and
+  host-supplied scoped tools are registered with the Tool Engine for model
+  calls; automatic window assembly continues independently. Without a Tool
+  Engine, agents offer no tools. Any agent may start, message, stop or replace others.
+  Limits pause the agent and notify its parent rather than stopping it. A work
+  board and schedules coordinate long-running work, and events publish agent
+  activity. `Responder` gives a fast first reply that the deep agent may
+  extend or revise. External agent products (Claude Code, Codex, OpenHands)
+  join the tree through adapters mirrored into a context and a work item.
+
+There is no preassembled assistant persona, conversation policy, chat HTTP app,
+or assistant database. The application assembles the building blocks and owns
+those choices. Component identity is the
+`Identity` value in `miax.identity`, not product or user identity. Use an
+`IdentityRegistry` with a path only when identities must be tracked across
+processes.

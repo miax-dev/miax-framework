@@ -32,24 +32,66 @@ are not instructions to implement them.
 
 ## Implementation orientation
 
-- `miax.core` provides fixed module composition, dependency-ordered lifecycle
-  and contract registration. Active package loading and module replacement
-  are not implemented.
+- `miax.core` provides module composition, lifecycle and contract registration.
+  Core constructs a module manager that owns the module table and composition
+  state. The host can add, start, stop, remove and restart individual module
+  instances while the manager is running. Stopping one does not automatically
+  stop its consumers; the host and modules own their response to availability
+  changes. Startup ordering is not a handover guarantee. Seamless replacement,
+  specialized handling for fundamental modules and package loading remain open.
+  A host may attach its Event Engine before startup to observe early transitions.
+  The manager publishes module state changes as `miax.core.module.state/1`.
 - `miax.neural` owns connections and inference requests, not conversation,
   memory, model-choice policy, budgets or agent orchestration.
 - Model-facing tool messages are inference data, not execution instructions.
   Neither engine depends on the other; the caller connects them when needed.
-- MIAX does not ship an assistant runtime, chat server, assistant database, or
-  automatic tool loop. Hosts compose inference, tool execution, and their own
-  interaction policies. Recovery and spending controls are explicit opt-ins.
+- `miax.event` accepts versioned events onto per-subscription queues. The host
+  may add `EventEngineModule` through the module manager. Core does not construct
+  the engine. Owners pull; the engine does not call handlers, acknowledge,
+  retry, replay, or leave the process.
+- `miax.agents` is the agent mechanism: profiles, a supervised agent tree with
+  per-agent inboxes and a tool loop, a work board, schedules, advisory limits
+  that pause and notify instead of stopping, a fast/deep responder and adapters
+  that mirror external agent products. It ships no persona, chat server or
+  interaction policy; the host supplies profiles and decides what reaches the
+  user. Model-requested context, runtime and host tools use the supplied Tool
+  Engine; without one agents still assemble context but offer no tools.
+  Recovery and spending controls remain explicit opt-ins.
+- `miax.tools` gives each tool and each attempt its own `Identity`. Tools are
+  keyed by provider and name, and the engine does not depend on `miax.neural`;
+  schema validation is replaceable. The host calls `invoke`
+  and may set a gate. The engine checks arguments before the function runs,
+  returns ordinary failures as results, and does not open a dialog or treat
+  hints as permission. An optional context-aware gate and providers receive
+  host-supplied caller information; that information is not itself approval.
+  Providers can be added, refreshed, and removed at
+  runtime; failures are reported per provider. The module manager drains
+  accepted tool calls before stopping provider modules. There is no MCP client.
 - Speech providers and audio processing are reusable without application wiring.
   The host owns resources, device access, playback and live coordination.
-- Memory, context and component identity are placeholders, not APIs. Memory
-  and context may become one capability. Component identity means identifiers
-  for things like modules, daemons or subscribers, not product or user identity.
+- `miax.identity.Identity` is an immutable value wrapping a UUID or a chosen
+  name; creating one needs no registry. The owner of a lifecycle owns its
+  state. `IdentityRegistry` is an optional tracker (type, active/retired,
+  relations) with no permissions; with a path it exclusively owns the file.
+  The module id is the module's only identifier. Identities name modules,
+  requests, event subscriptions, tools, calls, and later daemons, not product
+  or user identity. Catalog weight evidence stays a separate fact.
+- `miax.context` is one service for contexts and memory. Contexts are
+  append-only, owned by the service and written by one attached agent at a
+  time, so they outlive agents and can be handed over. Memories, topics,
+  entities and hybrid recall sit beside them. Storage is replaceable (in-memory
+  or PostgreSQL with pgvector); records carry device and time for later sync.
 - `supervisor/` is the optional Rust workspace. Its `service/` crate supplies
   the Supervisor library and default binary; runtime control, package activation
-  and shutdown share the `ManagedRuntime` contract.
+  and shutdown share the `ManagedRuntime` contract. A host may customize the
+  effective package configuration at startup without rewriting its config file,
+  including explicitly selected, namespace-restricted local imports alongside its
+  primary package source. Import-only manifests do not require a bootstrap; the
+  host owns their provenance and consent. For an import the host may reserve an
+  operation ID before submission, so it can query an accepted operation even if
+  its response is lost. Receipt retention is bounded, and missing receipts do not
+  prove that an in-flight request was rejected. Configured auxiliary
+  services (such as a database) start before and stop after the runtime.
 
 ## Behavioral guardrails
 

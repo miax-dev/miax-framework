@@ -11,7 +11,7 @@ import tempfile
 import wave
 
 from miax.audio.clip import AudioClip
-from miax.audio._process import terminate
+from miax.audio._process import isolated_environment, terminate
 from ...errors import ProviderError
 from ...providers.capabilities import Capabilities, ProviderModel, ProviderReceipt, SettingCapability, SettingValue
 from ..contracts import capture_resources, checked_audio, fixed_receipt, speech_settings
@@ -19,7 +19,9 @@ from ..synthesis import VoiceProfile
 
 
 class PiperProvider:
-    def __init__(self, executable: Path, profiles: Mapping[str, VoiceProfile], *, module: bool = True, timeout: float = 120, max_seconds: int = 600):
+    def __init__(self, executable: Path, profiles: Mapping[str, VoiceProfile], *, module: bool = True,
+                 command_prefix: tuple[str, ...] = (), isolate_environment: bool = False,
+                 timeout: float = 120, max_seconds: int = 600):
         # module=True runs `executable -m piper` (a Python environment); False runs a standalone Piper executable.
         self.profiles = capture_resources(profiles)
         for profile in self.profiles.values():
@@ -27,6 +29,10 @@ class PiperProvider:
                              'length_scale': profile.length_scale}, 'speech.speak')
         self.executable = executable
         self.module = module
+        self.command_prefix = tuple(command_prefix)
+        if any(not isinstance(value, str) or "\0" in value for value in self.command_prefix):
+            raise ValueError("Piper command arguments must be strings without NUL characters.")
+        self.isolate_environment = isolate_environment
         self.timeout = timeout
         self.max_seconds = max_seconds
         self._process: asyncio.subprocess.Process | None = None
@@ -78,10 +84,13 @@ class PiperProvider:
                 output = Path(directory) / "speech.wav"
                 try:
                     self._process = await asyncio.create_subprocess_exec(
-                        str(self.executable), *(("-m", "piper") if self.module else ()), "--model", str(profile.model),
+                        str(self.executable.resolve()) if self.isolate_environment else str(self.executable),
+                        *self.command_prefix, *(("-m", "piper") if self.module else ()), "--model", str(profile.model.resolve()),
                         "--speaker", str(profile.speaker_id), "--length-scale", str(profile.length_scale),
                         "--output-file", str(output), stdin=asyncio.subprocess.PIPE,
-                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                        cwd=directory if self.isolate_environment else None,
+                        env=isolated_environment(Path(directory)) if self.isolate_environment else None)
                     async with asyncio.timeout(self.timeout):
                         await self._process.communicate(text.encode("utf-8"))
                     if self._process.returncode or not output.is_file():

@@ -9,8 +9,8 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import logging
 from typing import Literal, Protocol
-from uuid import uuid4
 
+from miax.identity import Identity
 from miax.neural.errors import ProviderError
 from miax.neural.providers.capabilities import InferenceReceipt
 
@@ -54,7 +54,7 @@ class InferenceFailure:
 
 @dataclass(frozen=True)
 class InferenceSnapshot[Output]:
-    request_id: str
+    request_id: Identity
     revision: int
     status: RequestStatus
     output: Output
@@ -68,7 +68,7 @@ class InferenceSnapshot[Output]:
 
 @dataclass(frozen=True)
 class InferenceDelta[Delta]:
-    request_id: str
+    request_id: Identity
     revision: int
     delta: Delta
 
@@ -93,7 +93,7 @@ class RequestHandle[Output, Delta]:
         if not isinstance(observer_buffer, int) or isinstance(observer_buffer, bool) or observer_buffer < 1:
             raise ValueError('observer_buffer must be a positive integer.')
         loop = asyncio.get_running_loop()
-        self.id = uuid4().hex
+        self.id = Identity.new()
         self._snapshot = InferenceSnapshot(self.id, 0, 'submitted', operation.initial_output(),
                                            RequestReceipt(datetime.now(UTC)))
         self._observer_buffer = observer_buffer
@@ -178,7 +178,7 @@ class RequestHandle[Output, Delta]:
             error = InferenceCancelled()
             self._finish('cancelled', InferenceFailure(error.code, str(error)))
         elif not task.cancelled() and task.exception() is not None and not self._snapshot.terminal:
-            log.error('Inference request %s terminated unexpectedly.', self.id)
+            log.error('Inference request %s terminated unexpectedly.', str(self.id))
             self._finish('failed', InferenceFailure('inference_failed', 'The inference operation failed.'))
 
     async def _run(self, operation: InferenceOperation[Output, Delta]) -> None:
@@ -208,7 +208,7 @@ class RequestHandle[Output, Delta]:
             return
         except Exception as error:
             # Arbitrary adapter errors are not safe public error messages.
-            log.error('Inference request %s failed with %s.', self.id, type(error).__name__)
+            log.error('Inference request %s failed with %s.', str(self.id), type(error).__name__)
             self._finish('failed', InferenceFailure('inference_failed', 'The inference operation failed.'))
             return
         if self._cancel_requested:

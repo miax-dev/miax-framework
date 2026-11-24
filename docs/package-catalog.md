@@ -32,6 +32,37 @@ journaled staging, guarded activation and rollback pipeline. Local catalog
 sequence identifies a build; remote publication rollback/signature rules do
 not apply to explicit local selection.
 
+### Separately selected local imports
+
+An application may configure additional local bundle directories under
+`[packages.local_import_sources.<name>]` with an absolute `directory` and a
+reserved `package_prefix` ending in `-`. Prefixes must not overlap, and the
+configured primary catalog must not use a reserved prefix. An import catalog
+may contain only optional packages in its own namespace, each with exactly one
+selected version; it cannot contain a runtime or supervisor package.
+
+`install_local_import` selects one named source and supplies the SHA-256 of
+its exact `bundle.json`. The supervisor rejects an unknown source, a missing
+package, a changed manifest (including between planning and execution), or a
+conflicting primary namespace; it never falls back to the primary source. An
+import can use `miax-local-import/1`,
+containing only `format` and `catalog`; it is not a standalone installer and
+does not declare a bootstrap. Existing `miax-local-bundle/1` imports remain
+supported. A primary local build still requires its bootstrap and cannot use
+the import-only format. The application is responsible for making the directory
+service-readable, verifying any upstream downloads, obtaining consent, and
+publishing a complete bundle. A local checksum is not publisher authentication.
+Import sources are not fetched by the supervisor and do not alter its primary
+source or automatic update checks.
+
+Imported packages use the same inventory, journal, extraction limits,
+activation and rollback as other packages. `list_packages` shows installed
+imports; discovering or updating an import requires another explicit
+application-selected bundle. Every execution checks that the catalog's full
+contents still match the plan, even if its sequence number did not change.
+Selected packages and dependencies are reinstalled when the selected artifact
+or installed metadata differs, even if the package version is unchanged.
+
 Use distinct semantic-version build metadata, e.g. `0.1.0+local.<digest>`, for
 rebuilds of the same product version. They retain separate package directories
 and previous-build rollback. The supervisor reports its installed local build
@@ -276,6 +307,10 @@ download_timeout_secs = 14400
 trusted_keys = [{ key_id = "release-2026", public_key = "<base64 Ed25519>" }]
 runtime_package = "example-runtime" # optional
 check_interval_hours = 24           # optional; off by default
+
+[packages.local_import_sources.speech]
+directory = "/path/to/speech-import"
+package_prefix = "speech-upstream-"
 ```
 
 `trusted_keys` lists the catalog signing keys the installation trusts (key ID

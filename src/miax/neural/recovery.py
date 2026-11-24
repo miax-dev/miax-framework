@@ -118,7 +118,7 @@ class TextRecovery:
                         failure = error
                     snapshot = request.snapshot
                     attempt = RecoveryAttempt(
-                        len(attempts) + 1, request.id, reference, snapshot.status,
+                        len(attempts) + 1, str(request.id), reference, snapshot.status,
                         snapshot.output, snapshot.receipt, snapshot.error)
                 finally:
                     await request.aclose()

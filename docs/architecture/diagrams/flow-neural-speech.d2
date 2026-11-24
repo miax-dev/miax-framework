@@ -6,8 +6,8 @@ host: "Host composition\nexplicit workers, model IDs and voice profiles" {class:
 audio: "Audio subsystem / interface\nprepare PCM; capture and playback stay separate" {class: external; link: ./L4-audio.svg}
 capture: "SpeechTranscription / SpeechSynthesis\ncapture PreparedAudio or text + settings" {class: component; link: ../../../src/miax/neural/speech/operations.py}
 handle: "Ordinary RequestHandle\nexact selection, result, observation, cancel" {class: component; link: ./state-inference-request.svg}
-provider: "WhisperCppProvider / PiperProvider\nmetadata-only availability; fixed settings" {class: component; link: ../../../src/miax/neural/speech/contracts.py}
-backend: "Whisper warm worker / Piper per-utterance process" {class: component; link: ./L4-neural.svg}
+provider: "Whisper / pywhispercpp / Piper providers\nmetadata-only availability; fixed settings" {class: component; link: ../../../src/miax/neural/speech/contracts.py}
+backend: "Whisper warm worker / Piper per-utterance process\noptional external provider environments" {class: component; link: ./L4-neural.svg}
 result: "One immutable final Transcript / AudioClip\nsafe failure if missing, duplicate or malformed" {class: component}
 receipt: "Fixed setting evidence\nundisclosed identity/accounting stays unknown" {class: component}
 host -> provider: "configured resource mappings; no auto-install" {class: calls}
@@ -22,4 +22,4 @@ provider -> receipt {class: calls}
 receipt -> handle: "ReceiptUpdate" {class: calls}
 handle -> backend: "explicit cancel reaches owned-process cleanup" {class: calls}
 host -> backend: "close only after engine shutdown;\nshared resources remain host-owned" {class: calls}
-note: "No microphone/speaker access, implicit chat interaction or live Voice Interaction Engine.\nDiscovery never loads models or starts workers; model IDs do not attest weights.\nLocal streaming is explicitly unsupported; a request event is not incremental speech.\nNo hosted speech rollout, research/tool dependency, automatic retries or product wiring." {class: note}
+note: "No microphone/speaker access, implicit chat interaction or live Voice Interaction Engine.\nDiscovery never loads models or starts workers; model IDs do not attest weights.\nOptional provider workers use reduced environments, not a security sandbox.\nLocal streaming is unsupported; no automatic retries or product wiring." {class: note}

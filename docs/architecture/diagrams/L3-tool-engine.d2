@@ -4,45 +4,110 @@
 direction: right
 title: "Tool Engine internals (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 
-host: "Application orchestration" {class: external}
+host: "Application orchestration" {class: external; tooltip: "Decides whether a model's ToolCall becomes invoke. May supply a gate. miax.agents is one such orchestrator."}
 core: "MIAX Core registry" {class: external; link: ./L3-core.svg}
 
 tools: "miax.tools" {
   class: boundary
   module: "Tool Engine module\nToolEngineModule (miax.tools)" {
     class: component
-    tooltip: "start(): subscribe to miax.tools.provider/1 (earlier providers replayed), then provide miax.tools/1. stop(): remove every provider."
+    tooltip: "Owns its plugins: standalone providers passed as plugins= or added with add_plugin()/remove_plugin(). Plugins are not modules. start(): open, register plugins, subscribe to miax.tools.provider/1 for tools modules expose on their own state, and provide miax.tools/1. prepare_stop(): reject new calls, drain then cancel overdue calls; report cancellation failures before providers stop. stop(): remove providers and their tools, then close plugins."
     link: ../../../src/miax/tools/module.py
   }
   engine: "Tool Engine\nToolEngine" {
     class: component
-    tooltip: "Keeps an ordered provider list. No state per call; nothing is cached."
+    tooltip: "Providers can be added, refreshed and removed at runtime. Failed registration or listing is visible per provider and can be retried; other providers continue. A failed listing withdraws that provider's tools. Schemas use a replaceable validator. Timeout defaults to 30 seconds and result text to 16000 characters."
     link: ../../../src/miax/tools/engine.py
   }
-  catalog: "Catalog\n_catalog()" {class: component; tooltip: "Rebuilt on every specs() and invoke(): asks each provider for tools(). Invalid names are skipped; a name already taken is shadowed (first provider wins). A provider that fails to list is skipped."}
-  invoke: "Invocation\ninvoke(name, arguments)" {class: component; tooltip: "Unknown tool, missing required arguments, TypeError, timeout (30 s) and exceptions all become ToolResult(is_error=True). Results longer than 16000 characters are truncated."}
-  provider: "Tool provider protocol\nToolProvider: id, tools(), invoke()" {class: contract}
-  pmodule: "Tool provider module\nToolProviderModule" {class: component; tooltip: "Provides one ToolProvider under miax.tools.provider/1."}
-  native: "Native tools\nNativeTools" {class: component; tooltip: "In-process Python functions. tool() decorator or add(definition, function); sync or async."}
-  system: "System tools\nsystem_tools(): get_current_time" {class: component; link: ../../../src/miax/tools/system.py}
+  registry: "Registered tools\none Identity per tool" {
+    class: component
+    tooltip: "Each tool has its own Identity. The record holds description, input schema, optional output schema, and hints. Keyed by provider id and name; two providers may share a name. Records are immutable and return schema copies. The same definition keeps its identity. A changed definition gets a new identity."
+  }
+  gate: "Host gate" {
+    class: component
+    tooltip: "Optional gates see the registered tool, checked arguments and call identity. The context-aware gate also sees host-supplied caller provenance. Both must allow when configured. Context and hints are not permission. The engine does not open a dialog."
+  }
+  call: "Call identity\nIdentity.new()" {
+    class: component
+    tooltip: "Created for every attempt on a known tool. The result carries it, including denial, invalid arguments, timeout, and a tool exception."
+  }
+  invoke: "Invocation\ninvoke(name, arguments, context)" {
+    class: component
+    tooltip: "Validates detached arguments before invocation. A name offered by several providers is ambiguous without provider=. A tool replaced while the gate waits is changed and does not run. While draining, new calls return unavailable; accepted calls finish before provider shutdown."
+  }
+  provider: "Tool provider protocol\nToolProvider" {
+    class: contract
+    tooltip: "id, tools(), and invoke(); contextual providers may also receive the host-supplied invocation context."
+  }
+  native: "Native tools\nNativeTools" {
+    class: component
+    tooltip: "In-process Python functions. tool() decorator or add(definition, function). Sync or async."
+  }
+  system: "System tools\nsystem_tools(): get_current_time" {
+    class: component
+    tooltip: "get_current_time is marked read-only. The hint is data."
+    link: ../../../src/miax/tools/system.py
+  }
+  boundary: "Folder trust\nFolderTrust" {
+    class: component
+    tooltip: "Folders start untrusted except the agent's workspace and worktree containers. The user grants read or full access or blocks a folder; subfolders inherit and the most specific rule wins. Rules persist in a host-chosen file. Deleting what the agent does not own, sudo, machine commands, pushing to branches it does not own, merging pull requests, changing host-protected paths (the trust rules and what changes the agent itself) and commands a host guard flags need confirmation. Recording a trust decision needs the user's stated answer. Checks inspect tool requests; not an OS sandbox."
+    link: ../../../src/miax/tools/boundary.py
+  }
+  files: "File tools\nfile_tools(): read_file, list_directory,\nwrite_file, edit_file, delete_path,\nlist_folder_trust, set_folder_trust" {
+    class: component
+    tooltip: "Paged reads of 12000 characters. Edits need one exact unique match. Changes are checked by the boundary."
+    link: ../../../src/miax/tools/files.py
+  }
+  process: "Process tools\nProcessTools: run_command, read_process,\nwrite_process, stop_process, list_processes" {
+    class: component
+    tooltip: "Background processes with merged output, a 1 MB retained buffer and read cursors. Waits stay under the engine timeout. aclose() terminates every process group; the host calls it on shutdown."
+    link: ../../../src/miax/tools/process.py
+  }
 
-  module <-> engine: "add_provider() / remove_provider()" {class: owns}
-  engine -> catalog: "" {class: calls}
+  module -> engine: "add_provider() / remove_provider()" {class: calls}
+  engine -> registry: "add, refresh, remove" {class: owns}
   engine -> invoke: "" {class: calls}
-  catalog -> provider: "tools()" {class: contract-use}
-  invoke -> provider: "invoke(name, arguments)" {class: contract-use}
+  invoke -> gate: "allow before run" {class: calls}
+  invoke -> call: "one per attempt" {class: owns}
+  registry -> provider: "tools() on refresh" {class: contract-use}
+  invoke -> provider: "invoke checked arguments" {class: contract-use}
   native -> provider: "implements" {class: contract-use}
   system -> native: "builds" {class: calls}
-  pmodule -> native: "wraps" {class: knows}
+  module -> native: "plugins" {class: owns}
+  module -> process: "plugins; aclose() on stop" {class: owns}
+  files -> native: "builds" {class: calls}
+  process -> provider: "implements" {class: contract-use}
+  files -> boundary: "check_read / check_change / set" {class: calls}
+  process -> boundary: "check_command" {class: calls}
 }
 
-mcp: "MCP tool provider" {class: planned}
-permissions: "Permissions and\nconfirmation for tools" {class: planned}
-identity: "Tool identity and\nrelationships" {class: planned}
+web: "miax.web" {
+  class: boundary
+  tools: "Web tools\nweb_tools(): web_search, fetch_url" {
+    class: component
+    tooltip: "fetch_url pages readable text (12000 characters) from text responses up to 5 MB."
+    link: ../../../src/miax/web/tools.py
+  }
+  search: "Fallback search\nFallbackSearch" {
+    class: component
+    tooltip: "Tries available backends in order and records skipped ones: model-native search, Brave Search API, DuckDuckGo HTML."
+    link: ../../../src/miax/web/search.py
+  }
+  backends: "Search backends\nModelNativeSearch, BraveSearch,\nDuckDuckGoSearch" {
+    class: component
+    tooltip: "Model-native search uses a neural provider's web_search (OpenAI Responses or Gemini grounding). Brave needs a host-supplied key."
+    link: ../../../src/miax/web/backends.py
+  }
+  tools -> search: "search" {class: calls}
+  search -> backends: "in order" {class: calls}
+}
+web.tools -> tools.native: "builds" {class: calls}
 
-host -> tools.engine: "specs() → ToolDefinition records\ninvoke(name, arguments) → ToolResult" {class: calls}
+mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would implement the provider protocol. Remote annotations stay untrusted data. No client in this engine."}
+
+host -> tools.engine: "specs() → RegisteredTool\ninvoke(name, arguments, provider, context) → ToolResult" {class: calls}
+host -> tools.gate: "optional allow or deny" {class: calls}
 tools.module -> core: "subscribe(miax.tools.provider/1),\nprovide(miax.tools/1)" {class: contract-use}
-tools.pmodule -> core: "provide(miax.tools.provider/1)" {class: contract-use}
+owners: "Modules exposing their own tools\nContextServiceModule, AgentRuntimeModule, host modules" {class: external; tooltip: "Modules that own state contribute miax.tools.provider/1 for tools on that state. The Tool Engine registers them while the owner runs; the module manager only routes the contribution."}
+owners -> core: "provide(miax.tools.provider/1)" {class: contract-use}
 mcp -> tools.provider: "would implement" {class: planned-edge}
-permissions -> tools.invoke: "" {class: planned-edge}
-identity -> tools.catalog: "" {class: planned-edge}

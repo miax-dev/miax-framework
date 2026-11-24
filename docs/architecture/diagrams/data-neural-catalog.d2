@@ -16,10 +16,10 @@ model -> variant: "parent" {class: owns}
 variant -> offering: "served through" {class: owns}
 aliases -> variant: "e.g. provider:connection / model-id" {class: knows}
 host -> catalog: "put, aliases, rekey, offering links" {class: calls}
-catalog -> family: "stable local IDs" {class: owns}
+catalog -> family: "caller or generated IDs" {class: owns}
 catalog -> aliases: "editable; foreign keys follow rekey" {class: owns}
 catalog -> proposals: "schema 2; schema 1 upgraded in place" {class: owns}
 host -> proposals: "explicit accept / reject / revoke;\nreject stale candidate snapshots" {class: calls}
 proposals -> links: "accepted same-model claim only" {class: owns}
 links -> model: "stable model IDs; variants stay separate" {class: knows}
-note: "Discovery is explicit, inference-free and transactional per connection.\nMissing offerings become unavailable; failures preserve prior state.\nChanged reported identity retires the old offering ID.\nInferred proposals require caller acceptance; model links never prove variant equality.\nNo credentials, conversations, synchronization or implicit model substitution." {class: note}
+note: "Discovery is explicit, inference-free and transactional per connection.\nMissing offerings become unavailable; failures preserve prior state.\nChanged reported identity retires the old offering ID.\nThe identity column is weight evidence, not the row id.\nInferred proposals require caller acceptance; model links never prove variant equality.\nNo credentials, conversations, synchronization or implicit model substitution." {class: note}

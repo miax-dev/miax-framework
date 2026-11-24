@@ -4,14 +4,19 @@
 direction: down
 title: "MIAX runtime library: components (L2)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 
-host: "Consuming Core or host\n(composition root)" {class: external; tooltip: "Builds engines and modules, adds them to Core, starts Core. In Roscoe: RoscoeCore."}
+host: "Consuming Core or host\n(composition root)" {class: external; tooltip: "Builds engines and modules, adds them to the module manager, and starts that manager. In Roscoe: RoscoeCore."}
 
 registration: "Kernel and registration" {
   class: boundary
   direction: right
   core: "MIAX Core\nmiax.core.Core" {
     class: component
-    tooltip: "Implemented. Starts modules in dependency order, rolls back on failure, stops in reverse, reports status. Never routes calls. Click for internals."
+    tooltip: "Implemented. Constructs the contract registry and module manager, and holds them. Does not add, start, or stop modules. Never routes calls. Click for internals."
+    link: ./L3-core.svg
+  }
+  manager: "Module manager\nModuleManager" {
+    class: component
+    tooltip: "Implemented. Owns the module table and composition state. Starts modules in dependency order, rolls back on failure, stops in reverse, and reports status. The module id is the only module identifier. Not itself a module."
     link: ./L3-core.svg
   }
   registry: "Contract registry\nContractRegistry" {
@@ -22,22 +27,26 @@ registration: "Kernel and registration" {
   modules: "Module wrappers" {
     class: boundary
     nem: "Neural Engine module\nNeuralEngineModule" {class: component; link: ../../../src/miax/neural/module.py}
-    tem: "Tool Engine module\nToolEngineModule" {class: component; link: ../../../src/miax/tools/module.py}
-    tpm: "Tool provider module\nToolProviderModule" {class: component; link: ../../../src/miax/tools/module.py}
+    eem: "Event Engine module\nEventEngineModule" {class: component; link: ../../../src/miax/event/module.py}
+    tem: "Tool Engine module\nToolEngineModule" {class: component; tooltip: "Owns tool plugins (standalone providers); they are not modules."; link: ../../../src/miax/tools/module.py}
+    owners: "Modules exposing their own tools\nContextServiceModule, AgentRuntimeModule" {class: component; tooltip: "Tools on the module's own state, contributed while the module runs."}
   }
   contracts: "Contracts" {
     class: boundary
     neural: "miax.neural/1" {class: contract; tooltip: "Implemented by NeuralEngineModule (provides the NeuralEngine)."}
+    event: "miax.event/1" {class: contract; tooltip: "Implemented by EventEngineModule (provides the EventEngine)."}
     tools: "miax.tools/1" {class: contract; tooltip: "Implemented by ToolEngineModule (provides the ToolEngine)."}
-    provider: "miax.tools.provider/1" {class: contract; tooltip: "Any number of tool providers; ToolEngineModule subscribes."}
+    provider: "miax.tools.provider/1" {class: contract; tooltip: "Tools a module exposes on its own state; ToolEngineModule subscribes."}
   }
   core <-> registry: "owns" {class: owns}
-  core -> modules: "start(ModuleContext)\nin dependency order" {class: calls}
+  core <-> manager: "owns" {class: owns}
+  manager -> modules: "start(ModuleContext)\nin dependency order" {class: calls}
           contracts -> registry: "registered in" {class: knows}
   modules.nem -> contracts.neural: "provide" {class: contract-use}
+  modules.eem -> contracts.event: "provide" {class: contract-use}
   modules.tem -> contracts.tools: "provide" {class: contract-use}
   modules.tem -> contracts.provider: "subscribe" {class: contract-use}
-  modules.tpm -> contracts.provider: "provide" {class: contract-use}
+  modules.owners -> contracts.provider: "provide" {class: contract-use}
 }
 
 capabilities: "Capabilities" {
@@ -54,25 +63,55 @@ capabilities: "Capabilities" {
   }
   tools: "Tool Engine\nToolEngine" {
     class: component
-    tooltip: "Implemented. Catalog across providers, argument check, 30 s timeout, failures returned as results. Click for internals."
+    tooltip: "Implemented. Registers tools, checks arguments, and runs a named tool when the host calls invoke. An optional host gate may deny the call. Hints are data. Click for internals."
     link: ./L3-tool-engine.svg
   }
-  native: "Native tools\nNativeTools, system_tools()" {class: component; tooltip: "Implemented. Python functions as tools; system_tools() offers get_current_time."; link: ../../../src/miax/tools/system.py}
-  mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would register as another miax.tools.provider/1."}
+  native: "Native tools\nNativeTools, system_tools()" {class: component; tooltip: "Implemented. Python functions as tools. system_tools() offers get_current_time, marked read-only."; link: ../../../src/miax/tools/system.py}
+  mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would implement the provider protocol and register as another miax.tools.provider/1. Remote annotations stay untrusted data."}
   supervisor_client: "Supervisor client\nSupervisorClient" {class: component; link: ./L4-supervisor.svg}
-  audio: "Audio payloads and FFmpeg preparation" {class: component; link: ./L4-audio.svg}
-  deferred: "Memory, context, component identity" {class: planned; tooltip: "Placeholders only; no implementation or API."}
-  events: "Events and daemons" {class: planned}
+  audio: "Audio payloads and FFmpeg / PyAV preparation" {class: component; link: ./L4-audio.svg}
+  identity: "Identity\nIdentity value, optional IdentityRegistry" {
+    class: component
+    tooltip: "Implemented. Identity is an immutable UUID or name value; any component creates one without shared state. IdentityRegistry is an optional tracker with no permissions. Not product or user identity."
+    link: ./data-identity-registry.svg
+  }
+  events: "Event Engine\nEventEngine, Subscription" {
+    class: component
+    tooltip: "Implemented. Exact type match onto a bounded queue per subscription. publish returns after acceptance and does not call a handler. No acknowledgement, replay, or cross-process transport."
+    link: ./L3-event.svg
+  }
+  daemons: "Daemons" {class: planned; tooltip: "Planned. Not part of the Event Engine."}
+  context: "Context and memory\nContextService" {
+    class: component
+    tooltip: "Implemented. Append-only contexts owned by the service with one writer at a time and handover, memories, topics, entities and hybrid recall. In-memory or PostgreSQL with pgvector."
+    link: ../../../src/miax/context/service.py
+  }
+  agents: "Agent runtime\nAgentRuntime, Responder" {
+    class: component
+    tooltip: "Implemented. Profiles run as a supervised agent tree with inboxes and a tool loop, advisory limits, a work board, schedules, a fast/deep responder and external agent adapters. No persona or interaction policy. Click for internals."
+    link: ./L3-agents.svg
+  }
 }
 
 
-host -> registration.core: "add(module), start(), stop()" {class: calls}
+host -> registration.manager: "add(module), start(), stop()" {class: calls}
+host -> capabilities.identity: "optionally track identities" {class: calls}
 registration.modules.nem -> capabilities.neural: "wraps" {class: knows}
-registration.modules.tem -> capabilities.tools: "wraps; add_provider()" {class: calls}
-registration.modules.tpm -> capabilities.native: "wraps" {class: knows}
+registration.modules.eem -> capabilities.events: "wraps" {class: knows}
+registration.modules.tem -> capabilities.tools: "wraps; registers providers" {class: calls}
+registration.modules.tem -> capabilities.native: "owns plugins" {class: owns}
 capabilities.mcp -> registration.contracts.provider: "would provide" {class: planned-edge}
 
 capabilities.tools -> capabilities.native: "invoke(name, arguments)" {class: calls}
 capabilities.neural -> capabilities.providers: "capabilities() / operation-specific inference" {class: calls}
+capabilities.neural -> capabilities.identity: "Identity.new() per request" {class: knows}
+capabilities.events -> capabilities.identity: "Identity.new() per subscription" {class: knows}
+capabilities.tools -> capabilities.identity: "Identity.new() per tool and call" {class: knows}
 host -> capabilities.neural: "submit inference" {class: calls}
-host -> capabilities.tools: "list definitions; invoke by name and arguments" {class: calls}
+host -> capabilities.events: "publish; owning module pulls" {class: calls}
+host -> capabilities.tools: "list specs; invoke by name; optional gate" {class: calls}
+host -> capabilities.agents: "profiles; start, send, stop" {class: calls}
+capabilities.agents -> capabilities.neural: "TextGeneration per step" {class: calls}
+capabilities.agents -> capabilities.tools: "invoke allowed tools" {class: calls}
+capabilities.agents -> capabilities.context: "attach, append, assemble window" {class: calls}
+capabilities.agents -> capabilities.events: "publish agent events" {class: calls}
