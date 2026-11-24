@@ -5,6 +5,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 import json
 from types import MappingProxyType
+from urllib.parse import urlparse
 
 import httpx
 
@@ -150,6 +151,35 @@ class OpenAICompatibleProvider:
             raise ProviderError('invalid_setting', 'top_n must be an integer.')
         for result in ranking_results(body.get('results'), len(documents), limit):
             yield result
+
+    @property
+    def web_search_available(self) -> bool:
+        return urlparse(self.base_url).hostname == 'api.openai.com'
+
+    async def web_search(self, query: str, *, model: str, limit: int = 8) -> dict:
+        """OpenAI's hosted web search through the Responses API; other endpoints refuse."""
+        if not self.web_search_available:
+            raise ProviderError('web_search_unsupported', 'This endpoint has no known native web search.')
+        body = await self._request('/responses', {
+            'model': model, 'input': query, 'tools': [{'type': 'web_search'}],
+            'include': ['web_search_call.action.sources']})
+        answer: list[str] = []
+        sources: dict[str, dict] = {}
+        for item in body.get('output') or ():
+            if not isinstance(item, dict):
+                continue
+            if item.get('type') == 'message':
+                for part in item.get('content') or ():
+                    if isinstance(part, dict) and part.get('type') == 'output_text':
+                        answer.append(part.get('text') or '')
+                        for note in part.get('annotations') or ():
+                            if isinstance(note, dict) and note.get('type') == 'url_citation' and note.get('url'):
+                                sources.setdefault(note['url'], {'url': note['url'], 'title': note.get('title', '')})
+            elif item.get('type') == 'web_search_call':
+                for source in (item.get('action') or {}).get('sources') or ():
+                    if isinstance(source, dict) and source.get('url'):
+                        sources.setdefault(source['url'], {'url': source['url'], 'title': source.get('title', '')})
+        return {'answer': '\n'.join(answer).strip() or None, 'sources': list(sources.values())[:limit]}
 
     async def generate(self, messages: Sequence[Message], *, model: str, tools: Sequence[ToolSpec] = (),
                        settings: Mapping[str, SettingValue], stream: bool = True):
