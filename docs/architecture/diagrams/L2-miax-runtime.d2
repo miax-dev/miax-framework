@@ -69,7 +69,7 @@ capabilities: "Capabilities" {
   native: "Native tools\nNativeTools, system_tools()" {class: component; tooltip: "Implemented. Python functions as tools. system_tools() offers get_current_time, marked read-only."; link: ../../../src/miax/tools/system.py}
   mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would implement the provider protocol and register as another miax.tools.provider/1. Remote annotations stay untrusted data."}
   supervisor_client: "Supervisor client\nSupervisorClient" {class: component; link: ./L4-supervisor.svg}
-  audio: "Audio payloads and FFmpeg preparation" {class: component; link: ./L4-audio.svg}
+  audio: "Audio payloads and FFmpeg / PyAV preparation" {class: component; link: ./L4-audio.svg}
   identity: "Identity\nIdentity value, optional IdentityRegistry" {
     class: component
     tooltip: "Implemented. Identity is an immutable UUID or name value; any component creates one without shared state. IdentityRegistry is an optional tracker with no permissions. Not product or user identity."

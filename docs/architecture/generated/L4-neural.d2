@@ -673,6 +673,24 @@ direction: down
   link: "../../../src/miax/neural/speech/contracts.py#L22"
   "+synthesize(text, model, settings)": "AsyncIterator[AudioClip | ProviderReceipt]"
 }
+"miax.neural.speech.local._worker": "miax.neural.speech.local._worker" {class: boundary; link: "../../../src/miax/neural/speech/local/_worker.py"}
+"miax.neural.speech.local._worker"."(module)": {
+  shape: class
+  class: module-members
+  label: "_worker (module level)"
+  "-_activate_environment(directory, required)": "None"
+  "-_read_exact(stream, size)": "bytes"
+  "-_transcribe(arguments)": "int"
+  "+main(arguments)": "int"
+}
+"miax.neural.speech.local._worker"."_EnvironmentFinder": {
+  shape: class
+  link: "../../../src/miax/neural/speech/local/_worker.py#L33"
+  "+site": "Path"
+  "+roots": "set[str]"
+  "+__init__(site, roots)": " "
+  "+find_spec(fullname, path, target)": " "
+}
 "miax.neural.speech.local.piper": "miax.neural.speech.local.piper" {class: boundary; link: "../../../src/miax/neural/speech/local/piper.py"}
 "miax.neural.speech.local.piper"."PiperProvider": {
   shape: class
@@ -680,17 +698,47 @@ direction: down
   "+profiles": "Mapping[str, VoiceProfile]"
   "+executable": "Path"
   "+module": "bool"
+  "+command_prefix": "tuple[str, ...]"
+  "+isolate_environment": "bool"
   "+timeout": "float"
   "+max_seconds": "int"
   "-_process": "asyncio.subprocess.Process | None"
   "-_busy": " "
   "-_closed": " "
-  "+__init__(executable, profiles, module, timeout, max_seconds)": " "
+  "+__init__(executable, profiles, module, command_prefix, isolate_environment, timeout, max_seconds)": " "
   "+available(profile)": "bool"
   "+async discover()": "tuple[ProviderModel, ...]"
   "+async capabilities(model)": "Capabilities"
   "+async synthesize(text, model, settings)": "AsyncIterator[AudioClip | ProviderReceipt]"
   "+async synthesize_clip(text, profile)": "AudioClip"
+  "+async close()": "None"
+}
+"miax.neural.speech.local.pywhispercpp": "miax.neural.speech.local.pywhispercpp" {class: boundary; link: "../../../src/miax/neural/speech/local/pywhispercpp.py"}
+"miax.neural.speech.local.pywhispercpp"."PyWhisperCppProvider": {
+  shape: class
+  link: "../../../src/miax/neural/speech/local/pywhispercpp.py#L20"
+  "+command": "Sequence[str]"
+  "+site": "Path"
+  "+model": "Path"
+  "+model_name": "str"
+  "+language": "str"
+  "+max_seconds": "int"
+  "+startup_timeout": "float"
+  "+timeout": "float"
+  "-_process": "asyncio.subprocess.Process | None"
+  "-_directory": "tempfile.TemporaryDirectory | None"
+  "-_lock": " "
+  "-_loading": " "
+  "+__init__(command, site, model, model_name, language, max_seconds, startup_timeout, timeout)": " "
+  "+available (property)": "bool"
+  "+state (property)": "str"
+  "+async discover()": "tuple[ProviderModel, ...]"
+  "+async capabilities(model)": "Capabilities"
+  "+async transcribe(audio, model, settings)": "AsyncIterator[Transcript | ProviderReceipt]"
+  "-async _read_event()": "dict"
+  "-async _start()": "None"
+  "+async transcribe_clip(audio, language)": "Transcript"
+  "-async _stop()": "None"
   "+async close()": "None"
 }
 "miax.neural.speech.local.whisper_cpp": "miax.neural.speech.local.whisper_cpp" {class: boundary; link: "../../../src/miax/neural/speech/local/whisper_cpp.py"}
@@ -902,6 +950,7 @@ direction: down
 "miax.neural.speech.contracts"."SynthesisProvider" -> external."Protocol" {class: inherits}
 "miax.neural.speech.contracts"."TranscriptionProvider" -> "miax.neural.providers.capabilities"."DiscoveryProvider" {class: inherits}
 "miax.neural.speech.contracts"."TranscriptionProvider" -> external."Protocol" {class: inherits}
+"miax.neural.speech.local._worker"."_EnvironmentFinder" -> external."MetaPathFinder" {class: inherits}
 "miax.neural.budget.spending"."BudgetReservation" <-> "miax.neural.providers.capabilities"."Cost": "actual" {class: has}
 "miax.neural.budget.spending"."BudgetReservation" <-> "miax.neural.providers.capabilities"."Usage": "usage" {class: has}
 "miax.neural.budget.spending"."BudgetedText" <-> "miax.neural.budget.spending"."SpendingLedger": "ledger" {class: has}
@@ -969,5 +1018,6 @@ direction: down
 "miax.neural.text.generation"."TextGeneration" <-> "miax.neural.text.messages"."ToolSpec": "tools" {class: has}
 external: "Defined elsewhere" {class: boundary}
 external."Exception": "Exception" {class: external}
+external."MetaPathFinder": "MetaPathFinder" {class: external}
 external."Module": "Module" {class: external}
 external."Protocol": "Protocol" {class: external}

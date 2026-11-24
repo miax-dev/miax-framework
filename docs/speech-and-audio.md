@@ -81,6 +81,16 @@ does not close a shared transcriber/synthesizer. Hosts shut down the inference
 engine first, then close their speech resources. No hosted speech integration,
 automatic retry or live Voice Interaction Engine is required or enabled.
 
+The optional `pywhispercpp` adapter runs an explicitly selected model and language
+in a warm worker; it is an independently maintained whisper.cpp binding, and the
+currently published wheels are CPU-only. Piper can also run from a separately
+supplied Python package environment. `PyAVAudioProcessor` uses the independently
+maintained PyAV binding and its FFmpeg libraries for the same decoding, mono
+resampling and optional `afftdn` noise reduction. These adapters do not download
+or select resources. The host supplies the worker entry point and each provider
+environment. Workers receive a reduced environment and a private working
+directory, but process separation is not a security sandbox.
+
 ## Portable audio processing
 
 Provide a framework-controlled processing baseline that works independently of
