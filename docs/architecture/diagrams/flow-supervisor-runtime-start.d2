@@ -12,6 +12,8 @@ flow: "" {
 
   os -> launcher: "start at boot (service definition)" {class: calls}
   launcher -> supervisor: "run current installed version; forward signals" {class: calls}
+  supervisor -> composition: "configure_packages(config, packages, log)\nwhen packages are configured" {class: calls}
+  composition -> supervisor: "effective package configuration (validated)" {class: returns}
   supervisor -> composition: "start_runtime(config, state, logs)" {class: calls}
   composition -> supervisor: "ManagedRuntime (default: RuntimeManager)" {class: returns}
   supervisor -> composition: "controller(runtime, optional packages)" {class: calls}

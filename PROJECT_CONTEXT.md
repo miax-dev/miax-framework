@@ -83,10 +83,11 @@ are not instructions to implement them.
   or PostgreSQL with pgvector); records carry device and time for later sync.
 - `supervisor/` is the optional Rust workspace. Its `service/` crate supplies
   the Supervisor library and default binary; runtime control, package activation
-  and shutdown share the `ManagedRuntime` contract. A host may configure
-  explicitly selected, namespace-restricted local imports alongside its primary
-  package source. Import-only manifests do not require a bootstrap; the host owns
-  their provenance and consent. Configured auxiliary
+  and shutdown share the `ManagedRuntime` contract. A host may customize the
+  effective package configuration at startup without rewriting its config file,
+  including explicitly selected, namespace-restricted local imports alongside its
+  primary package source. Import-only manifests do not require a bootstrap; the
+  host owns their provenance and consent. Configured auxiliary
   services (such as a database) start before and stop after the runtime.
 
 ## Behavioral guardrails

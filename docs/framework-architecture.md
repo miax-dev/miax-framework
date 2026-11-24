@@ -91,7 +91,8 @@ Rust supervisor provides a library, composable controller traits, and a default
 binary. `service::run` uses the default controller composition;
 `service::run_with(path, &supervisor)` accepts a host's `Supervisor` implementation.
 Its default methods create the standard runtime and controller; hosts can
-specialize either. Runtime control, package activation and shutdown depend on
+specialize either or customize the effective package configuration without
+rewriting the file. Runtime control, package activation and shutdown depend on
 the `ManagedRuntime` contract rather than a concrete process manager.
 Shared service mechanisms and launcher decoration remain in the runner.
 These hooks do not imply every desired customization point or
