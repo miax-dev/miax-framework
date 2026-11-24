@@ -53,12 +53,12 @@ tools: "miax.tools" {
     tooltip: "get_current_time is marked read-only. The hint is data."
     link: ../../../src/miax/tools/system.py
   }
-  boundary: "Workspace boundary\nBoundary" {
+  boundary: "Folder trust\nFolderTrust" {
     class: component
-    tooltip: "Light, conversational boundary, not a sandbox. Reading is allowed anywhere. Changes outside the workspace roots, deletions outside them, sudo, git push and machine-level commands return a confirmation request; the model asks the user and retries with confirmed=true."
+    tooltip: "Folders start untrusted except the agent's workspace and worktree containers. The user grants read or full access or blocks a folder; subfolders inherit and the most specific rule wins. Rules persist in a host-chosen file. Deleting what the agent does not own, sudo, machine commands, pushing to branches it does not own and merging pull requests need confirmation. Checks inspect tool requests; not an OS sandbox."
     link: ../../../src/miax/tools/boundary.py
   }
-  files: "File tools\nfile_tools(): read_file, list_directory,\nwrite_file, edit_file, delete_path" {
+  files: "File tools\nfile_tools(): read_file, list_directory,\nwrite_file, edit_file, delete_path,\nlist_folder_trust, set_folder_trust" {
     class: component
     tooltip: "Paged reads of 12000 characters. Edits need one exact unique match. Changes are checked by the boundary."
     link: ../../../src/miax/tools/files.py
@@ -81,7 +81,7 @@ tools: "miax.tools" {
   pmodule -> provider: "provides" {class: calls}
   files -> native: "builds" {class: calls}
   process -> provider: "implements" {class: contract-use}
-  files -> boundary: "check_change" {class: calls}
+  files -> boundary: "check_read / check_change / set" {class: calls}
   process -> boundary: "check_command" {class: calls}
 }
 
