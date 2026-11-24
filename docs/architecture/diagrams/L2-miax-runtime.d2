@@ -28,15 +28,15 @@ registration: "Kernel and registration" {
     class: boundary
     nem: "Neural Engine module\nNeuralEngineModule" {class: component; link: ../../../src/miax/neural/module.py}
     eem: "Event Engine module\nEventEngineModule" {class: component; link: ../../../src/miax/event/module.py}
-    tem: "Tool Engine module\nToolEngineModule" {class: component; link: ../../../src/miax/tools/module.py}
-    tpm: "Tool provider module\nToolProviderModule" {class: component; link: ../../../src/miax/tools/module.py}
+    tem: "Tool Engine module\nToolEngineModule" {class: component; tooltip: "Owns tool plugins (standalone providers); they are not modules."; link: ../../../src/miax/tools/module.py}
+    owners: "Modules exposing their own tools\nContextServiceModule, AgentRuntimeModule" {class: component; tooltip: "Tools on the module's own state, contributed while the module runs."}
   }
   contracts: "Contracts" {
     class: boundary
     neural: "miax.neural/1" {class: contract; tooltip: "Implemented by NeuralEngineModule (provides the NeuralEngine)."}
     event: "miax.event/1" {class: contract; tooltip: "Implemented by EventEngineModule (provides the EventEngine)."}
     tools: "miax.tools/1" {class: contract; tooltip: "Implemented by ToolEngineModule (provides the ToolEngine)."}
-    provider: "miax.tools.provider/1" {class: contract; tooltip: "Any number of tool providers; ToolEngineModule subscribes."}
+    provider: "miax.tools.provider/1" {class: contract; tooltip: "Tools a module exposes on its own state; ToolEngineModule subscribes."}
   }
   core <-> registry: "owns" {class: owns}
   core <-> manager: "owns" {class: owns}
@@ -46,7 +46,7 @@ registration: "Kernel and registration" {
   modules.eem -> contracts.event: "provide" {class: contract-use}
   modules.tem -> contracts.tools: "provide" {class: contract-use}
   modules.tem -> contracts.provider: "subscribe" {class: contract-use}
-  modules.tpm -> contracts.provider: "provide" {class: contract-use}
+  modules.owners -> contracts.provider: "provide" {class: contract-use}
 }
 
 capabilities: "Capabilities" {
@@ -99,7 +99,7 @@ host -> capabilities.identity: "optionally track identities" {class: calls}
 registration.modules.nem -> capabilities.neural: "wraps" {class: knows}
 registration.modules.eem -> capabilities.events: "wraps" {class: knows}
 registration.modules.tem -> capabilities.tools: "wraps; registers providers" {class: calls}
-registration.modules.tpm -> capabilities.native: "wraps" {class: knows}
+registration.modules.tem -> capabilities.native: "owns plugins" {class: owns}
 capabilities.mcp -> registration.contracts.provider: "would provide" {class: planned-edge}
 
 capabilities.tools -> capabilities.native: "invoke(name, arguments)" {class: calls}

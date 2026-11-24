@@ -193,8 +193,16 @@ If the host approves a model's request, it calls
 The model call id and provider metadata stay on the inference side. The host
 decides whether to feed the result back to the model.
 
-`ToolEngineModule` provides `miax.tools/1` (`TOOL_ENGINE`) and subscribes to
-`miax.tools.provider/1` (`TOOL_PROVIDER`). Each accepted tool gets a new
+`ToolEngineModule` provides `miax.tools/1` (`TOOL_ENGINE`). Tools reach it in
+two ways. Plugins are standalone providers the Tool Engine owns, such as file,
+process or web tools: pass them as `ToolEngineModule(plugins=[...])`, or use
+`add_plugin` and `await remove_plugin(...)` while it runs. Plugins are not
+modules; the engine registers them on start and calls their `aclose()`, if
+any, on stop or removal. A module that owns state exposes tools on that state
+by contributing `miax.tools.provider/1` (`TOOL_PROVIDER`), for example
+`ContextServiceModule` (context and memory tools) and `AgentRuntimeModule`
+(agent tools). The Tool Engine subscribes to that contribution and removes the
+tools when the owner stops; the module manager only routes it. Each accepted tool gets a new
 `Identity`. A tool name is 1-64 characters of letters, digits, `_`, and `-`.
 A tool is keyed by provider id and name, so two providers may offer the same
 name. A tool identity is minted separately.
@@ -297,7 +305,7 @@ publish events. A host that wants a call event can publish it from the result.
 ```python
 from miax.core import Core
 from miax.tools import (
-    NativeTools, ToolDefinition, ToolEngine, ToolEngineModule, ToolHints, ToolProviderModule,
+    NativeTools, ToolDefinition, ToolEngine, ToolEngineModule, ToolHints,
 )
 
 def echo(text: str) -> str:
@@ -313,8 +321,7 @@ tools.add(ToolDefinition(
 engine = ToolEngine()
 engine.gate = lambda tool, arguments, call: tool.definition.hints.read_only
 core = Core()
-core.modules.add(ToolProviderModule(tools))
-core.modules.add(ToolEngineModule(engine))
+core.modules.add(ToolEngineModule(engine, plugins=[tools]))
 await core.modules.start()
 offered = [(tool.name, tool.description, tool.parameters) for tool in engine.specs()]
 result = await engine.invoke("echo", {"text": "hi"})
@@ -871,8 +878,10 @@ engine tools allowed by their profile globs, including context and runtime tools
 (`start_agent`, `start_external_agent`, `message_agent`, `report`,
 `stop_agent`, `resume_agent`, `replace_agent`, `list_agents`, work item and
 schedule tools); spawning tools are hidden when `can_spawn` is false. The
-runtime registers its scoped providers on `open()` and removes them on
-`close()`. If no Tool Engine is supplied, agents offer no tools, but automatic
+runtime's own tools are `runtime.tool_provider`; `AgentRuntimeModule`
+contributes them as `TOOL_PROVIDER`, and context tools come from the context
+service's owner. A host without modules adds them with
+`tool_engine.add_provider(...)`. If no Tool Engine is supplied, agents offer no tools, but automatic
 context assembly and text inference still work.
 
 An optional `request_id` keeps that input separate from other inbox messages

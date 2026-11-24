@@ -4,7 +4,7 @@ import unittest
 
 from miax.agents import claude_code, AdvisoryLimits, AgentError, AgentProfile, AgentRuntime, ModelChoice, ProfileRegistry, Responder
 from miax.agents.agent import render_window
-from miax.context import ContextService, InMemoryStore, NewEntry, assemble
+from miax.context import ContextService, InMemoryStore, NewEntry, assemble, context_tools
 from miax.neural import Capabilities, NeuralEngine
 from miax.neural.providers.contracts import ModelConnection
 from miax.neural.text.messages import ToolCall
@@ -42,7 +42,9 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def runtime(self, scripts, *profiles, scoped=()):
         self.provider = Scripted(scripts)
         engine = NeuralEngine({'test': ModelConnection('test', 'Test', 'controlled', self.provider)})
-        runtime = AgentRuntime(engine, self.contexts, ProfileRegistry(profiles), tools=ToolEngine(), scoped=scoped)
+        runtime = AgentRuntime(engine, self.contexts, ProfileRegistry(profiles), tools=ToolEngine())
+        for provider in (context_tools(self.contexts), runtime.tool_provider, *scoped):
+            runtime.tools.add_provider(provider)
         runtime.subscribe(self.events.append)
         await runtime.open()
         self.addAsyncCleanup(runtime.close)
@@ -137,23 +139,6 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([entry.role for entry in await self.contexts.history(agent.context_id)],
                          ['user', 'assistant'])
         self.assertEqual(provider.seen[0][2], [])
-
-    async def test_invalid_scoped_provider_does_not_leave_partial_registration(self):
-        broken = ScopedTools('host.broken')
-
-        @broken.tool('invalid', 'Invalid schema', {
-            'type': 'object', 'properties': {'name': {'type': 'string', 'pattern': '^x'}}})
-        def invalid(scope, name):
-            return name
-
-        tools = ToolEngine()
-        neural = NeuralEngine()
-        runtime = AgentRuntime(neural, self.contexts, tools=tools, scoped=(broken,))
-        with self.assertRaises(AgentError) as error:
-            await runtime.open()
-        self.assertEqual(error.exception.code, 'invalid_tools')
-        self.assertEqual(tools.providers, ())
-        self.assertEqual(tools.specs(), ())
 
     async def test_agent_can_stop_itself_from_a_tool(self):
         runtime = await self.runtime({'main': [[ToolCall('stop', 'stop_agent', {'agent_id': 'main'})]]},

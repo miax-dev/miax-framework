@@ -14,9 +14,15 @@ from miax.neural.providers.ollama import OllamaProvider
 from miax.neural.providers.openai_compatible import OpenAICompatibleProvider
 from miax.tools import (
     NativeTools, ScopedTools, ToolDefinition, ToolEngine, ToolEngineModule, ToolError, ToolHints,
-    ToolInput, ToolInvocationContext, ToolProviderModule,
+    TOOL_PROVIDER, ToolInput, ToolInvocationContext,
 )
 from miax.tools.system import system_tools
+
+
+def owner(provider, id=None):
+    """A module that exposes tools on its own state through the Tool Engine."""
+    return FunctionModule(id or f'{provider.id}.owner', provides=(TOOL_PROVIDER,),
+                          start=lambda _context: {TOOL_PROVIDER: provider})
 
 
 class CoreTests(unittest.IsolatedAsyncioTestCase):
@@ -187,8 +193,8 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
                 tools.add(definition, lambda text: text)
                 engine = ToolEngine()
                 core = Core()
-                modules = [ToolEngineModule(engine), ToolProviderModule(tools)] if engine_first else [
-                    ToolProviderModule(tools), ToolEngineModule(engine)]
+                modules = [ToolEngineModule(engine), owner(tools)] if engine_first else [
+                    owner(tools), ToolEngineModule(engine)]
                 for module in modules:
                     core.modules.add(module)
                 await core.modules.start()
@@ -231,8 +237,7 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
                 working.add(ToolDefinition('ping', 'Ping'), lambda: 'pong')
                 engine = ToolEngine()
                 core = Core()
-                modules = [ToolEngineModule(engine), ToolProviderModule(weather),
-                           ToolProviderModule(working)]
+                modules = [ToolEngineModule(engine), owner(weather), owner(working)]
                 if not engine_first:
                     modules = [modules[1], modules[2], modules[0]]
                 for module in modules:
@@ -254,6 +259,32 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await engine.invoke('ping', {})).content, 'pong')
                 await core.modules.stop()
                 self.assertEqual(engine.provider_failures, ())
+
+    async def test_tool_engine_owns_plugins_without_module_registrations(self):
+        class Plugin(NativeTools):
+            closed = 0
+
+            async def aclose(self):
+                self.closed += 1
+
+        files, web = Plugin('files'), Plugin('web')
+        files.add(ToolDefinition('read', 'Read'), lambda: 'text')
+        web.add(ToolDefinition('fetch', 'Fetch'), lambda: 'page')
+        module = ToolEngineModule(plugins=[files])
+        core = Core()
+        core.modules.add(module)
+        await core.modules.start()
+        self.assertEqual(core.modules.status()['modules'].keys(), {'miax.tools'})
+        self.assertEqual((await module.engine.invoke('read', {})).content, 'text')
+        module.add_plugin(web)
+        self.assertEqual((await module.engine.invoke('fetch', {})).content, 'page')
+        await module.remove_plugin(web)
+        self.assertEqual(((await module.engine.invoke('fetch', {})).code, web.closed), ('unknown_tool', 1))
+        await core.modules.stop()
+        self.assertEqual((files.closed, module.engine.providers), (1, ()))
+        await core.modules.start()
+        self.assertEqual((await module.engine.invoke('read', {})).content, 'text')
+        await core.modules.stop()
 
     async def test_runtime_provider_conflict_is_visible_and_can_be_retried(self):
         engine = ToolEngine()
@@ -285,7 +316,7 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
                 provider.add(ToolDefinition('slow', 'Slow'), run)
                 engine = ToolEngine()
                 core = Core()
-                provider_module = ToolProviderModule(provider)
+                provider_module = owner(provider)
                 async def stop_provider():
                     stopped.append('provider')
                 provider_module.stop = stop_provider
@@ -376,7 +407,7 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
             return 'finished'
 
         provider.add(ToolDefinition('run', 'Run'), run)
-        module = ToolProviderModule(provider)
+        module = owner(provider)
         async def stop_provider():
             stopped.append(True)
         module.stop = stop_provider
@@ -401,7 +432,7 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
         provider = NativeTools('self-stop')
         core = Core()
         provider.add(ToolDefinition('stop', 'Stop'), core.modules.stop)
-        core.modules.add(ToolProviderModule(provider))
+        core.modules.add(owner(provider))
         core.modules.add(ToolEngineModule(engine))
         await core.modules.start()
         with self.assertLogs('miax.tools', level='ERROR'):

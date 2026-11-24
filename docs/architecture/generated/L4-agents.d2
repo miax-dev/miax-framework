@@ -230,7 +230,7 @@ direction: down
 "miax.agents.module": "miax.agents.module" {class: boundary; link: "../../../src/miax/agents/module.py"}
 "miax.agents.module"."AgentRuntimeModule": {
   shape: class
-  link: "../../../src/miax/agents/module.py#L9"
+  link: "../../../src/miax/agents/module.py#L10"
   "+id": " "
   "+version": " "
   "+provides": " "
@@ -358,9 +358,8 @@ direction: down
   "-_listeners": "list[AgentListener]"
   "-_schedules": "dict[str, tuple[Schedule, asyncio.Task]]"
   "+adapters": "dict[str, ExternalAgentAdapter]"
-  "-_scoped": " "
-  "-_registered_tools": "ToolEngine | None"
-  "+__init__(neural, contexts, profiles, tools, board, events, scoped, adapters)": " "
+  "+tool_provider": "ScopedTools"
+  "+__init__(neural, contexts, profiles, tools, board, events, adapters)": " "
   "+async open()": "None"
   "+async close()": "None"
   "+subscribe(listener)": "Callable[[], None]"

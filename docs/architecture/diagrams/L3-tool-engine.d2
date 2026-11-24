@@ -11,7 +11,7 @@ tools: "miax.tools" {
   class: boundary
   module: "Tool Engine module\nToolEngineModule (miax.tools)" {
     class: component
-    tooltip: "start(): open, subscribe to miax.tools.provider/1, and provide miax.tools/1. prepare_stop(): reject new calls, drain then cancel overdue calls; report cancellation failures before providers stop. stop(): remove providers and their tools."
+    tooltip: "Owns its plugins: standalone providers passed as plugins= or added with add_plugin()/remove_plugin(). Plugins are not modules. start(): open, register plugins, subscribe to miax.tools.provider/1 for tools modules expose on their own state, and provide miax.tools/1. prepare_stop(): reject new calls, drain then cancel overdue calls; report cancellation failures before providers stop. stop(): remove providers and their tools, then close plugins."
     link: ../../../src/miax/tools/module.py
   }
   engine: "Tool Engine\nToolEngine" {
@@ -38,11 +38,6 @@ tools: "miax.tools" {
   provider: "Tool provider protocol\nToolProvider" {
     class: contract
     tooltip: "id, tools(), and invoke(); contextual providers may also receive the host-supplied invocation context."
-  }
-  pmodule: "Tool provider module\nToolProviderModule" {
-    class: component
-    tooltip: "Provides the provider under miax.tools.provider/1."
-    link: ../../../src/miax/tools/module.py
   }
   native: "Native tools\nNativeTools" {
     class: component
@@ -78,7 +73,8 @@ tools: "miax.tools" {
   invoke -> provider: "invoke checked arguments" {class: contract-use}
   native -> provider: "implements" {class: contract-use}
   system -> native: "builds" {class: calls}
-  pmodule -> provider: "provides" {class: calls}
+  module -> native: "plugins" {class: owns}
+  module -> process: "plugins; aclose() on stop" {class: owns}
   files -> native: "builds" {class: calls}
   process -> provider: "implements" {class: contract-use}
   files -> boundary: "check_read / check_change / set" {class: calls}
@@ -112,5 +108,6 @@ mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would implement the
 host -> tools.engine: "specs() → RegisteredTool\ninvoke(name, arguments, provider, context) → ToolResult" {class: calls}
 host -> tools.gate: "optional allow or deny" {class: calls}
 tools.module -> core: "subscribe(miax.tools.provider/1),\nprovide(miax.tools/1)" {class: contract-use}
-tools.pmodule -> core: "provide(miax.tools.provider/1)" {class: contract-use}
+owners: "Modules exposing their own tools\nContextServiceModule, AgentRuntimeModule, host modules" {class: external; tooltip: "Modules that own state contribute miax.tools.provider/1 for tools on that state. The Tool Engine registers them while the owner runs; the module manager only routes the contribution."}
+owners -> core: "provide(miax.tools.provider/1)" {class: contract-use}
 mcp -> tools.provider: "would implement" {class: planned-edge}
