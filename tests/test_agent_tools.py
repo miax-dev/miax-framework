@@ -1,11 +1,12 @@
 import asyncio
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
 import httpx
 
-from miax.tools import Access, FolderTrust
+from miax.tools import Access, FolderTrust, file_tools
 from miax.web import DuckDuckGoSearch, FallbackSearch, SearchError
 
 DDG_PAGE = """
@@ -56,6 +57,41 @@ class FolderTrustTests(unittest.TestCase):
             self.assertIsNone(self.trust.check_command(command, self.home), command)
         for command in guarded:
             self.assertEqual(self.code(self.trust.check_command(command, self.home)), "confirm", command)
+
+    def test_changes_to_protected_paths_and_guarded_commands_need_confirmation(self):
+        code = self.projects / "app" / "src" / "agent"
+        code.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=self.projects / "app", check=True)
+        trust = FolderTrust(self.home, store=self.trust.store, protected={code: "it changes running code"},
+                            command_guard=lambda words, cwd: "it restarts the agent" if words[:2] == ["agent", "restart"]
+                            else None)
+        self.assertIsNone(self.code(trust.check_change(self.home / "x")))
+        trust.set(self.trust.store.parent, Access.FULL)
+        self.assertEqual(self.code(trust.check_change(self.trust.store)), "confirm")
+        app = self.projects / "app"
+        self.assertIsNone(trust.check_read(code / "main.py"))
+        self.assertIsNone(trust.check_change(app / "README"))
+        self.assertIsNone(trust.check_command("make test", app))
+        for change in (trust.check_change(code / "main.py"), trust.check_delete(code),
+                       trust.check_command("cp patch.py src/agent/main.py", app),
+                       trust.check_command("make", code), trust.check_command("git pull", app),
+                       trust.check_command(f"git -C {app} checkout develop", self.home),
+                       trust.check_command("agent restart", self.home)):
+            self.assertEqual(self.code(change), "confirm")
+
+
+class FileToolTests(unittest.TestCase):
+    def test_trust_rules_change_only_with_confirmation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            trust = FolderTrust(base / "home", store=base / "trust.json")
+            tools = file_tools(trust)
+            arguments = {"path": str(base / "projects"), "access": "full"}
+            refused = asyncio.run(tools.invoke("set_folder_trust", arguments))
+            self.assertEqual(refused.code, "denied")
+            self.assertEqual(trust.rules(), {})
+            asyncio.run(tools.invoke("set_folder_trust", {**arguments, "confirmed": True}))
+            self.assertEqual(trust.rules(), {str(base / "projects"): "full"})
 
 
 class SearchTests(unittest.TestCase):

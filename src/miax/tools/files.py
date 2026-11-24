@@ -85,10 +85,10 @@ def file_tools(boundary: FolderTrust, *, id: str = 'miax.tools.files') -> Native
 
     @tools.tool('write_file', 'Create or replace a text file, creating parent directories as needed.',
                 {'type': 'object', 'additionalProperties': False, 'required': ['path', 'content'], 'properties': {
-                    'path': {'type': 'string'}, 'content': {'type': 'string'}}})
-    def write_file(path: str, content: str):
+                    'path': {'type': 'string'}, 'content': {'type': 'string'}, 'confirmed': _CONFIRMED}})
+    def write_file(path: str, content: str, confirmed: bool = False):
         target = boundary.resolve(path)
-        if denial := _blocked(boundary.check_change(target)):
+        if denial := _blocked(boundary.check_change(target), confirmed):
             return denial
         target.parent.mkdir(parents=True, exist_ok=True)
         existed = target.exists()
@@ -98,10 +98,10 @@ def file_tools(boundary: FolderTrust, *, id: str = 'miax.tools.files') -> Native
     @tools.tool('edit_file', 'Replace one exact, unique piece of text in a file.',
                 {'type': 'object', 'additionalProperties': False, 'required': ['path', 'old_text', 'new_text'],
                  'properties': {'path': {'type': 'string'}, 'old_text': {'type': 'string'},
-                                'new_text': {'type': 'string'}}})
-    def edit_file(path: str, old_text: str, new_text: str):
+                                'new_text': {'type': 'string'}, 'confirmed': _CONFIRMED}})
+    def edit_file(path: str, old_text: str, new_text: str, confirmed: bool = False):
         target = boundary.resolve(path)
-        if denial := _blocked(boundary.check_change(target)):
+        if denial := _blocked(boundary.check_change(target), confirmed):
             return denial
         if not target.is_file():
             return ToolResult(f'{target} is not a file.', True)
@@ -144,8 +144,14 @@ def file_tools(boundary: FolderTrust, *, id: str = 'miax.tools.files') -> Native
                     'path': {'type': 'string'},
                     'access': {'type': 'string', 'enum': ['read', 'full', 'blocked', 'unset'],
                                'description': 'read: read-only. full: read, change and run commands. '
-                                              'unset: remove the rule so Roscoe asks again.'}}})
-    def set_folder_trust(path: str, access: str):
+                                              'unset: remove the rule so Roscoe asks again.'},
+                    'confirmed': {'type': 'boolean', 'description': 'Set to true only when the user stated this '
+                                                                    'decision for this folder.'}}})
+    def set_folder_trust(path: str, access: str, confirmed: bool = False):
+        if not confirmed:
+            return ToolResult('Confirmation needed: this changes the folder trust rules. Ask the user what access '
+                              f'they want for {boundary.resolve(path)}, then call this tool again with their answer '
+                              'and confirmed set to true.', code='denied')
         target = boundary.set(path, None if access == 'unset' else Access(access))
         return {'path': str(target), 'access': access}
 

@@ -55,7 +55,7 @@ tools: "miax.tools" {
   }
   boundary: "Folder trust\nFolderTrust" {
     class: component
-    tooltip: "Folders start untrusted except the agent's workspace and worktree containers. The user grants read or full access or blocks a folder; subfolders inherit and the most specific rule wins. Rules persist in a host-chosen file. Deleting what the agent does not own, sudo, machine commands, pushing to branches it does not own and merging pull requests need confirmation. Checks inspect tool requests; not an OS sandbox."
+    tooltip: "Folders start untrusted except the agent's workspace and worktree containers. The user grants read or full access or blocks a folder; subfolders inherit and the most specific rule wins. Rules persist in a host-chosen file. Deleting what the agent does not own, sudo, machine commands, pushing to branches it does not own, merging pull requests, changing host-protected paths (the trust rules and what changes the agent itself) and commands a host guard flags need confirmation. Recording a trust decision needs the user's stated answer. Checks inspect tool requests; not an OS sandbox."
     link: ../../../src/miax/tools/boundary.py
   }
   files: "File tools\nfile_tools(): read_file, list_directory,\nwrite_file, edit_file, delete_path,\nlist_folder_trust, set_folder_trust" {
