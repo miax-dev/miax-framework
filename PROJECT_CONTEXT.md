@@ -87,7 +87,10 @@ are not instructions to implement them.
   effective package configuration at startup without rewriting its config file,
   including explicitly selected, namespace-restricted local imports alongside its
   primary package source. Import-only manifests do not require a bootstrap; the
-  host owns their provenance and consent. Configured auxiliary
+  host owns their provenance and consent. For an import the host may reserve an
+  operation ID before submission, so it can query an accepted operation even if
+  its response is lost. Receipt retention is bounded, and missing receipts do not
+  prove that an in-flight request was rejected. Configured auxiliary
   services (such as a database) start before and stop after the runtime.
 
 ## Behavioral guardrails

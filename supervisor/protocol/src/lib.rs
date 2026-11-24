@@ -215,6 +215,10 @@ pub struct InstallLocalImportParams {
     pub packages: Vec<PackageSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
+    /// A caller-selected ID allows an accepted operation to be queried even
+    /// if the acceptance response is lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -288,6 +292,7 @@ impl CommandParams {
                 let digest = params.bundle_sha256.as_bytes();
                 if params.source.trim().is_empty()
                     || params.packages.is_empty()
+                    || params.operation_id.is_some_and(|id| id.is_nil())
                     || digest.len() != 64
                     || !digest
                         .iter()
@@ -295,7 +300,7 @@ impl CommandParams {
                 {
                     return Err(ControlError {
                         code: ControlErrorCode::InvalidRequest,
-                        message: "install_local_import requires a source, a bundle SHA-256 and at least one package".to_owned(),
+                        message: "install_local_import requires a source, a bundle SHA-256, at least one package and a non-nil operation ID when supplied".to_owned(),
                     });
                 }
                 Self::InstallLocalImport(params)
@@ -662,17 +667,19 @@ mod tests {
 
     #[test]
     fn local_import_is_a_distinct_command_with_a_required_source() {
+        let operation_id = Uuid::from_u128(1);
         let params = serde_json::json!({
             "source": "speech-upstream",
             "bundle_sha256": "a".repeat(64),
-            "packages": [{"id": "speech-upstream-model"}]
+            "packages": [{"id": "speech-upstream-model"}],
+            "operation_id": operation_id,
         });
         let parsed = CommandParams::parse(ControlCommand::InstallLocalImport, Some(&params))
             .expect("valid import request");
         assert!(matches!(
             parsed,
-            CommandParams::InstallLocalImport(InstallLocalImportParams { source, .. })
-                if source == "speech-upstream"
+            CommandParams::InstallLocalImport(InstallLocalImportParams { source, operation_id: Some(id), .. })
+                if source == "speech-upstream" && id == operation_id
         ));
         assert_eq!(
             serde_json::to_value(ControlCommand::InstallLocalImport).unwrap(),
@@ -685,6 +692,13 @@ mod tests {
             )
             .is_err()
         );
+        for id in ["not-a-uuid", "00000000-0000-0000-0000-000000000000"] {
+            let mut invalid = params.clone();
+            invalid["operation_id"] = serde_json::json!(id);
+            assert!(
+                CommandParams::parse(ControlCommand::InstallLocalImport, Some(&invalid)).is_err()
+            );
+        }
     }
 
     #[test]
