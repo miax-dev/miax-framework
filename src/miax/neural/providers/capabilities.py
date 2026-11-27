@@ -76,6 +76,11 @@ class ProviderModel:
     variant: str | None = None
     original: bool | None = None
     aliases: tuple[str, ...] = ()
+    properties: Mapping[str, SettingValue] = field(default_factory=dict)
+
+    def __post_init__(self):
+        object.__setattr__(self, 'aliases', tuple(self.aliases))
+        object.__setattr__(self, 'properties', capture_settings(self.properties))
 
 
 @dataclass(frozen=True)

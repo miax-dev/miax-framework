@@ -20,6 +20,29 @@ from miax.neural.providers._wire import openai_message, tool_call, tool_definiti
 from miax.neural.vectors.contracts import embedding_vectors, ranking_results, vector_settings
 
 
+def catalog_properties(entry: dict) -> dict[str, str | int]:
+    """Facts carried on a catalog record: price, context length and reasoning."""
+    properties: dict[str, str | int] = {}
+    pricing = entry.get("pricing")
+    if isinstance(pricing, dict):
+        for source, name in (("prompt", "price_prompt"), ("completion", "price_completion")):
+            value = pricing.get(source)
+            if isinstance(value, str) and value.strip():
+                properties[name] = value.strip()
+    context = entry.get("context_length")
+    if type(context) is int and context >= 0:
+        properties["context_length"] = context
+    reasoning = entry.get("reasoning")
+    if isinstance(reasoning, dict):
+        if reasoning.get("mandatory") is True:
+            properties["reasoning"] = "mandatory"
+        elif reasoning.get("default_enabled") is True:
+            properties["reasoning"] = "default"
+        else:
+            properties["reasoning"] = "optional"
+    return properties
+
+
 @dataclass(frozen=True)
 class OpenAICompatibleProvider:
     client: httpx.AsyncClient
@@ -91,7 +114,8 @@ class OpenAICompatibleProvider:
             catalog.setdefault(entry["id"], entry)
         # No selection publishes the catalog. A selection still limits it.
         names = [name for name in self.models if name in catalog] if self.models else list(catalog)
-        return [ProviderModel(name, self.model_capabilities.get(name, capabilities_for(catalog[name])))
+        return [ProviderModel(name, self.model_capabilities.get(name, capabilities_for(catalog[name])),
+                              properties=catalog_properties(catalog[name]))
                 for name in names]
 
     async def capabilities(self, model: str) -> Capabilities:

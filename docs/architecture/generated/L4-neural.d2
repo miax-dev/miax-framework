@@ -344,10 +344,12 @@ direction: down
   "+variant": "str | None"
   "+original": "bool | None"
   "+aliases": "tuple[str, ...]"
+  "+properties": "Mapping[str, SettingValue]"
+  "+__post_init__()": " "
 }
 "miax.neural.providers.capabilities"."Usage": {
   shape: class
-  link: "../../../src/miax/neural/providers/capabilities.py#L82"
+  link: "../../../src/miax/neural/providers/capabilities.py#L87"
   "+input_tokens": "int | None"
   "+output_tokens": "int | None"
   "+total_tokens": "int | None"
@@ -356,13 +358,13 @@ direction: down
 }
 "miax.neural.providers.capabilities"."Cost": {
   shape: class
-  link: "../../../src/miax/neural/providers/capabilities.py#L91"
+  link: "../../../src/miax/neural/providers/capabilities.py#L96"
   "+amount": "Decimal | None"
   "+currency": "str | None"
 }
 "miax.neural.providers.capabilities"."AppliedSetting": {
   shape: class
-  link: "../../../src/miax/neural/providers/capabilities.py#L97"
+  link: "../../../src/miax/neural/providers/capabilities.py#L102"
   "+name": "str"
   "+requested": "SettingValue"
   "+sent": "SettingValue"
@@ -371,7 +373,7 @@ direction: down
 }
 "miax.neural.providers.capabilities"."ProviderReceipt": {
   shape: class
-  link: "../../../src/miax/neural/providers/capabilities.py#L106"
+  link: "../../../src/miax/neural/providers/capabilities.py#L111"
   "+model": "str | None"
   "+variant": "str | None"
   "+provider": "str | None"
@@ -384,7 +386,7 @@ direction: down
 }
 "miax.neural.providers.capabilities"."InferenceReceipt": {
   shape: class
-  link: "../../../src/miax/neural/providers/capabilities.py#L121"
+  link: "../../../src/miax/neural/providers/capabilities.py#L126"
   "+connection_id": "str"
   "+provider_kind": "str"
   "+requested_model": "str"
@@ -399,13 +401,13 @@ direction: down
 }
 "miax.neural.providers.capabilities"."DiscoveryProvider": {
   shape: class
-  link: "../../../src/miax/neural/providers/capabilities.py#L140"
+  link: "../../../src/miax/neural/providers/capabilities.py#L145"
   "+async discover()": "Sequence[ProviderModel]"
   "+async capabilities(model)": "Capabilities"
 }
 "miax.neural.providers.capabilities"."InferenceProvider": {
   shape: class
-  link: "../../../src/miax/neural/providers/capabilities.py#L145"
+  link: "../../../src/miax/neural/providers/capabilities.py#L150"
   "+generate(messages, model, tools, settings, stream)": "AsyncIterator[GenerationEvent]"
 }
 "miax.neural.providers.contracts": "miax.neural.providers.contracts" {class: boundary; link: "../../../src/miax/neural/providers/contracts.py"}
@@ -472,9 +474,15 @@ direction: down
   "-async _stream_events(payload, settings)": " "
 }
 "miax.neural.providers.openai_compatible": "miax.neural.providers.openai_compatible" {class: boundary; link: "../../../src/miax/neural/providers/openai_compatible.py"}
+"miax.neural.providers.openai_compatible"."(module)": {
+  shape: class
+  class: module-members
+  label: "openai_compatible (module level)"
+  "+catalog_properties(entry)": "dict[str, str | int]"
+}
 "miax.neural.providers.openai_compatible"."OpenAICompatibleProvider": {
   shape: class
-  link: "../../../src/miax/neural/providers/openai_compatible.py#L24"
+  link: "../../../src/miax/neural/providers/openai_compatible.py#L47"
   "+client": "httpx.AsyncClient"
   "+base_url": "str"
   "+models": "tuple[str, ...]"
