@@ -51,7 +51,7 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         for entry in entries:
             if not isinstance(entry, dict) or not isinstance(entry.get('id'), str) or not entry['id']:
                 raise ProviderError('invalid_response', 'OpenRouter returned an unexpected model list.')
-            if entry['id'] not in self.models:
+            if self.models and entry['id'] not in self.models:
                 continue
             architecture = entry.get('architecture') or {}
             parameters = entry.get('supported_parameters')
@@ -91,7 +91,8 @@ class OpenRouterProvider(OpenAICompatibleProvider):
                         operations={'text.embed': 'supported', 'text.generate': 'unsupported'},
                         settings={'dimensions': SettingCapability('configurable')},
                         features={'streaming': 'unsupported'})))
-        return [found[name] for name in self.models if name in found]
+        names = list(self.models) if self.models else list(found)
+        return [found[name] for name in names if name in found]
 
     def _routing(self) -> dict[str, SettingValue | dict[str, str]]:
         # Disable the aggregator's implicit retry chain and parameter dropping.
