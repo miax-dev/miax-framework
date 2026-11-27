@@ -296,6 +296,9 @@ class OpenAICompatibleProvider:
                                 pending.clear()
                         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
                             raise ProviderError("invalid_response", "The provider returned an unexpected streaming response.") from None
+                        # A completed tool call is often followed by a usage event that repeats the finish reason.
+                        if finished and not content and not fragments:
+                            continue
                         if content:
                             yield content
                         for call in calls:
