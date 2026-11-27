@@ -33,6 +33,28 @@ class OpenAICompatibleProviderTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("synthetic-test-key", repr(provider))
         self.assertEqual(len(calls), 2)
 
+    async def test_empty_selection_publishes_the_catalog_without_a_cap(self):
+        def handler(request):
+            if request.url.path == "/v1/models":
+                return httpx.Response(200, json={"data": [
+                    {"id": "writer", "supported_parameters": ["tools", "temperature"]},
+                    {"id": "silent", "supported_parameters": ["temperature"]},
+                    {"id": "painter", "architecture": {"output_modalities": ["image"]}},
+                    {"id": "plain"},
+                    *({"id": f"chat-{index}"} for index in range(100)),
+                ]})
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "API fixture reply"}}]})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            provider = OpenAICompatibleProvider(client, "https://provider.example/v1", ())
+            found = {model.id: model for model in await provider.discover()}
+            self.assertEqual(len(found), 104)
+            self.assertEqual(found["writer"].capabilities.features["tools"], "supported")
+            self.assertEqual(found["silent"].capabilities.features["tools"], "unsupported")
+            self.assertEqual(found["painter"].capabilities.operations["text.generate"], "unsupported")
+            self.assertEqual(found["plain"].capabilities.features["tools"], "supported")
+            self.assertEqual(await complete(provider, [Message("user", "Hello")], model="plain"), "API fixture reply")
+            self.assertEqual((await provider.capabilities("silent")).features["tools"], "unsupported")
+
     async def test_errors_never_echo_upstream_details_or_keys(self):
         for status, code in [(401, "provider_auth"), (403, "provider_auth"), (429, "provider_limit"), (500, "provider_error")]:
             with self.subTest(status=status):
