@@ -8,7 +8,7 @@ from types import MappingProxyType
 from miax.neural.text.messages import Message, ToolSpec
 from miax.neural.errors import ProviderError
 from miax.neural.providers.capabilities import AppliedSetting, Capabilities, Cost, ProviderModel, ProviderReceipt, SettingCapability, SettingValue, optional_text
-from miax.neural.providers.openai_compatible import OpenAICompatibleProvider
+from miax.neural.providers.openai_compatible import OpenAICompatibleProvider, catalog_properties
 
 _PARAMETERS = {
     'temperature': 'temperature', 'top_p': 'top_p', 'max_output_tokens': 'max_tokens',
@@ -51,7 +51,7 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         for entry in entries:
             if not isinstance(entry, dict) or not isinstance(entry.get('id'), str) or not entry['id']:
                 raise ProviderError('invalid_response', 'OpenRouter returned an unexpected model list.')
-            if entry['id'] not in self.models:
+            if self.models and entry['id'] not in self.models:
                 continue
             architecture = entry.get('architecture') or {}
             parameters = entry.get('supported_parameters')
@@ -76,7 +76,8 @@ class OpenRouterProvider(OpenAICompatibleProvider):
             found[entry['id']] = ProviderModel(
                 entry['id'], self.model_capabilities.get(entry['id'], capabilities), canonical_model=f'hf:{identity}' if identity else None,
                 variant=self.quantization, original=None,
-                aliases=tuple(value for value in (optional_text(entry, 'canonical_slug'),) if value))
+                aliases=tuple(value for value in (optional_text(entry, 'canonical_slug'),) if value),
+                properties=catalog_properties(entry))
         if self.embedding_models:
             body = await self._request('/embeddings/models')
             entries = body.get('data')
@@ -91,7 +92,8 @@ class OpenRouterProvider(OpenAICompatibleProvider):
                         operations={'text.embed': 'supported', 'text.generate': 'unsupported'},
                         settings={'dimensions': SettingCapability('configurable')},
                         features={'streaming': 'unsupported'})))
-        return [found[name] for name in self.models if name in found]
+        names = list(self.models) if self.models else list(found)
+        return [found[name] for name in names if name in found]
 
     def _routing(self) -> dict[str, SettingValue | dict[str, str]]:
         # Disable the aggregator's implicit retry chain and parameter dropping.

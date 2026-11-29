@@ -936,6 +936,8 @@ class ProviderToolTests(unittest.IsolatedAsyncioTestCase):
             {'choices': [{'index': 0, 'delta': {'tool_calls': [{'index': 0, 'id': 'c1', 'function': {'name': 'get_', 'arguments': '{"time'}}]}}]},
             {'choices': [{'index': 0, 'delta': {'tool_calls': [{'index': 0, 'function': {'name': 'time', 'arguments': 'zone": "UTC"}'}}]}}]},
             {'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'tool_calls'}]},
+            {'choices': [{'index': 0, 'delta': {'content': ''}, 'finish_reason': 'tool_calls'}],
+             'usage': {'prompt_tokens': 3, 'completion_tokens': 2}},
         ]
         content = ''.join(f'data: {json.dumps(event)}\n\n' for event in events) + 'data: [DONE]\n\n'
         transport = httpx.MockTransport(lambda request: httpx.Response(200, text=content))
