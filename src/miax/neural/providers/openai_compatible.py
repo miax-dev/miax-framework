@@ -20,6 +20,29 @@ from miax.neural.providers._wire import openai_message, tool_call, tool_definiti
 from miax.neural.vectors.contracts import embedding_vectors, ranking_results, vector_settings
 
 
+def catalog_properties(entry: dict) -> dict[str, str | int]:
+    """Facts carried on a catalog record: price, context length and reasoning."""
+    properties: dict[str, str | int] = {}
+    pricing = entry.get("pricing")
+    if isinstance(pricing, dict):
+        for source, name in (("prompt", "price_prompt"), ("completion", "price_completion")):
+            value = pricing.get(source)
+            if isinstance(value, str) and value.strip():
+                properties[name] = value.strip()
+    context = entry.get("context_length")
+    if type(context) is int and context >= 0:
+        properties["context_length"] = context
+    reasoning = entry.get("reasoning")
+    if isinstance(reasoning, dict):
+        if reasoning.get("mandatory") is True:
+            properties["reasoning"] = "mandatory"
+        elif reasoning.get("default_enabled") is True:
+            properties["reasoning"] = "default"
+        else:
+            properties["reasoning"] = "optional"
+    return properties
+
+
 @dataclass(frozen=True)
 class OpenAICompatibleProvider:
     client: httpx.AsyncClient
@@ -66,19 +89,37 @@ class OpenAICompatibleProvider:
         return body
 
     async def discover(self) -> Sequence[ProviderModel]:
+        def capabilities_for(entry: dict) -> Capabilities:
+            architecture = entry.get("architecture")
+            outputs = architecture.get("output_modalities") if isinstance(architecture, dict) else None
+            parameters = entry.get("supported_parameters")
+            if isinstance(outputs, list) and "text" not in outputs:
+                text = "unsupported"
+            else:
+                text = "supported"
+            if isinstance(parameters, list) and all(isinstance(item, str) for item in parameters):
+                tools = "supported" if "tools" in parameters else "unsupported"
+            else:
+                tools = "supported"
+            return Capabilities(operations={"text.generate": text}, features={"streaming": "supported", "tools": tools})
+
         body = await self._request("/models")
         entries = body.get("data")
-        if not isinstance(entries, list) or any(not isinstance(item, dict) or not isinstance(item.get("id"), str) for item in entries):
+        if not isinstance(entries, list) or any(
+                not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip()
+                for item in entries):
             raise ProviderError("invalid_response", "The provider returned an unexpected model list.")
-        available = {item["id"] for item in entries}
-        # Only expose models the owner enabled, rather than guessing
-        # capabilities from a provider's mixed embedding/image/chat catalog.
-        return [ProviderModel(name, self.model_capabilities.get(name, Capabilities(
-            operations={'text.generate': 'supported'}, features={'streaming': 'supported'})))
-                for name in self.models if name in available]
+        catalog: dict[str, dict] = {}
+        for entry in entries:
+            catalog.setdefault(entry["id"], entry)
+        # No selection publishes the catalog. A selection still limits it.
+        names = [name for name in self.models if name in catalog] if self.models else list(catalog)
+        return [ProviderModel(name, self.model_capabilities.get(name, capabilities_for(catalog[name])),
+                              properties=catalog_properties(catalog[name]))
+                for name in names]
 
     async def capabilities(self, model: str) -> Capabilities:
-        if model not in self.models:
+        if self.models and model not in self.models:
             raise ProviderError('model_not_available', 'This model is not enabled for this connection.')
         for offering in await self.discover():
             if offering.id == model:
@@ -87,7 +128,7 @@ class OpenAICompatibleProvider:
 
     def _payload(self, messages: Sequence[Message], model: str, tools: Sequence[ToolSpec], stream: bool,
                  settings: Mapping[str, SettingValue] | None = None) -> dict:
-        if model not in self.models:
+        if self.models and model not in self.models:
             raise ProviderError("model_not_available", "This model is not enabled for this connection.")
         payload = {"model": model, "messages": [openai_message(message) for message in messages], "stream": stream}
         if tools:
@@ -127,7 +168,7 @@ class OpenAICompatibleProvider:
                        usage=usage_from_openai(body) if body.get('usage') is not None else previous.usage)
 
     def _vector_payload(self, model: str, settings: Mapping[str, SettingValue], operation: str) -> dict:
-        if model not in self.models:
+        if self.models and model not in self.models:
             raise ProviderError('model_not_available', 'This model is not enabled for this connection.')
         vector_settings(settings, operation)
         return {'model': model, **settings}
@@ -255,6 +296,9 @@ class OpenAICompatibleProvider:
                                 pending.clear()
                         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
                             raise ProviderError("invalid_response", "The provider returned an unexpected streaming response.") from None
+                        # A completed tool call is often followed by a usage event that repeats the finish reason.
+                        if finished and not content and not fragments:
+                            continue
                         if content:
                             yield content
                         for call in calls:
