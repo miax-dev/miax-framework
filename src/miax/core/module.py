@@ -47,8 +47,10 @@ class Module:
 
     ``requires`` must have an active provider before start; ``uses`` are optional
     but still start first when some module declares them. Start registers every
-    contract in ``provides`` through the context. The host-chosen ``id`` is the
-    module's only identifier; ``ModuleContext.identity`` wraps it as an Identity.
+    contract in ``provides`` through the context. ``in_use`` reports work that
+    must finish before this instance can be replaced; the default is idle.
+    The host-chosen ``id`` is the module's only identifier; ``ModuleContext.identity``
+    wraps it as an Identity.
     """
 
     id: str = ''
@@ -62,6 +64,10 @@ class Module:
 
     async def stop(self) -> None:
         pass
+
+    def in_use(self) -> bool:
+        """True while this instance has work that must finish before replacement."""
+        return False
 
 
 async def call(function, *args):
@@ -84,10 +90,11 @@ class FunctionModule(Module):
     def __init__(self, id: str, *, version: str = '0',
                  provides: Sequence[str] = (), requires: Sequence[str] = (), uses: Sequence[str] = (),
                  start: Callable[[ModuleContext], object | Awaitable[object]] | None = None,
-                 stop: Callable[[], object | Awaitable[object]] | None = None):
+                 stop: Callable[[], object | Awaitable[object]] | None = None,
+                 in_use: Callable[[], object | Awaitable[object]] | None = None):
         self.id, self.version = id, version
         self.provides, self.requires, self.uses = tuple(provides), tuple(requires), tuple(uses)
-        self._start, self._stop = start, stop
+        self._start, self._stop, self._in_use = start, stop, in_use
 
     async def start(self, context: ModuleContext) -> None:
         provided = await call(self._start, context)
@@ -96,3 +103,8 @@ class FunctionModule(Module):
 
     async def stop(self) -> None:
         await call(self._stop)
+
+    def in_use(self) -> bool | Awaitable[bool]:
+        if self._in_use is None:
+            return False
+        return self._in_use()

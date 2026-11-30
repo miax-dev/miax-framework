@@ -36,8 +36,8 @@ and `closed`.
 ## Core
 
 Core owns the contract registry and constructs a `ModuleManager` as
-`core.modules`. The host adds, looks up, starts, and stops modules on the
-manager. Core does not forward those calls. The manager holds the module
+`core.modules`. The host adds, looks up, starts, stops, and replaces modules
+on the manager. Core does not forward those calls. The manager holds the module
 entries and the composition state (`stopped`, `starting`, `ready`,
 `stopping`). It is not a module. The host-chosen module id is the module's only
 identifier: `core.modules.module('miax.neural')` looks it up and
@@ -57,12 +57,27 @@ may require a fresh instance. This is not a seamless handover: the old contract
 is withdrawn before the new one appears, and failure to start the replacement
 is reported without restoring the old instance.
 
+`await replace_module(id, replacement)` unloads the current instance only after
+the replacement has started and registered the same contracts. The replacement
+must be a different instance with the same module ID and the same provided
+contract IDs. `first()` keeps returning the current implementation while the
+replacement starts. Subscribers then see the new registration and, only after
+that start succeeds, removal of the current implementation. If start fails,
+including when a provided contract was not registered, registrations made by
+the replacement are withdrawn, the current instance is not stopped, and it
+remains the module for that ID. A module whose `in_use()` is true raises
+`CoreError('module_busy')` before the replacement starts. `in_use` may be
+omitted and defaults to idle; it may be synchronous or asynchronous. The caller
+retries when the module is idle. Consumers are not stopped or rebound. If the
+previous instance then fails to stop, the replacement is already current.
+
 Contract subscribers receive removal and addition notifications. Other modules
 are not automatically stopped, restarted or rebound; their owners decide how
 to handle unavailability and reconnection. A module's declared `requires`
 must be present when it starts, not continuously thereafter. Individual
 startup failure leaves other modules running. Lifecycle operations cannot
 overlap; a conflicting operation raises `CoreError('lifecycle_busy')`.
+A module that is in use raises `CoreError('module_busy')` from `replace_module`.
 Package discovery/loading and automatic replacement policies are not provided.
 
 When an Event Engine is provided under `miax.event/1`, the manager registers

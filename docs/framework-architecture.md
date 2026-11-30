@@ -107,9 +107,9 @@ for an initial structural refactor:
   concerns. A provider can appear after its consumer, disappear, or be replaced
   by another instance or version.
 - The contract registry offers scoped registration/withdrawal subscriptions
-  and replays existing providers. The manager can stop and restart supplied
-  module instances, but package loading and a seamless handover protocol
-  remain unimplemented.
+  and replays existing providers. The manager can stop, restart, and replace
+  supplied module instances. Replacement starts the new instance before
+  unloading the current one. Package loading remains unimplemented.
 - Product classifications such as mandatory, essential, optional, or fundamental
   do not alone establish lifecycle ownership, reload eligibility, continuity
   requirements, or the need for tighter Core integration.
@@ -123,12 +123,12 @@ for an initial structural refactor:
   automatically preserves subscriptions, in-flight operations, exclusive
   resources, or compatibility when a provider changes.
 - Persistent data can support reconstruction, but is not a guarantee of
-  lossless reload or recovery. Handover, interruption, rollback, and failure
-  behavior require explicit design.
+  lossless reload or recovery. Migration of in-flight work and automatic
+  consumer rebinding remain open.
 
 The in-process Event Engine is an optional module. Do not add a daemon
 engine, callbacks, acknowledgement, retry, replay, cross-process transport,
-a durable product-identity store, seamless handover, or speculative extension
+a durable product-identity store, or speculative extension
 infrastructure merely to reorganize consumer code.
 
 ## Implemented foundation
@@ -141,11 +141,19 @@ infrastructure merely to reorganize consumer code.
   manager. Core does not forward them. The manager starts modules in
   dependency order, rolls back started modules on failure, prepares active
   modules for shutdown before releasing resources, and stops in reverse.
-  It is not itself a module. The host can add, start, stop, remove, and
-  restart individual instances while ready. Other modules remain running and
-  can observe contract withdrawal and registration. The host or module owns
-  reconnection and availability policy. Replacement may use an explicit new
-  instance and is not seamless; package loading and handover remain open.
+  It is not itself a module. The host can add, start, stop, remove, restart,
+  and replace individual instances while ready. `replace_module` starts the
+  new instance of the same module id and the same provided contracts before
+  unloading the current one. `first()` keeps returning the current
+  implementation until that start succeeds. A failed start withdraws only
+  what the new instance registered and leaves the current instance in place.
+  A module whose `in_use()` is true raises `module_busy` before the replacement
+  starts; the caller retries when it is idle. Other modules remain running and
+  can observe the new registration and, only then, withdrawal of the current
+  one. The host or module owns reconnection and availability policy.
+  Replacement does not migrate in-flight work or rebind consumers.
+  `restart_module` still stops before it starts, and package loading remains
+  open.
   Core owns only the contract registry and the manager. The manager releases a
   module's registrations on stop. The host-chosen module id is the module's
   only identifier; `ModuleContext.identity` is `Identity(module_id)`. When an
