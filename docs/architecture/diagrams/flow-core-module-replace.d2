@@ -1,0 +1,25 @@
+# Flow: replace one idle module while the manager is ready.
+# A failed start or module_busy leaves the current instance unchanged.
+...@_style
+title: "Flow: replace an idle module" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+flow: "" {
+  shape: sequence_diagram
+  host: "Composition root" {class: external}
+  manager: "ModuleManager" {class: component; link: ./L3-core.svg}
+  registry: "ContractRegistry" {class: component; link: ./L3-core.svg}
+  current: "Current module" {class: external}
+  successor: "Replacement\n(same id and contracts)" {class: external}
+
+  host -> manager: "replace_module(id, replacement)" {class: calls}
+  manager -> current: "in_use()" {class: calls}
+  current -> manager: "idle" {class: returns}
+  manager -> successor: "start(ModuleContext); the current registration is still present" {class: calls}
+  successor -> registry: "provide() the same contracts" {class: calls}
+  registry -> manager: "subscribers observe the new implementation; first() is still current" {class: returns}
+  manager -> manager: "entry.module = replacement; the entry stays active" {class: calls}
+  manager -> registry: "withdraw only the current instance" {class: calls}
+  registry -> manager: "subscribers observe its removal; first() is the successor" {class: returns}
+  manager -> current: "prepare_stop(), then stop()" {class: calls}
+  manager -> host: "the successor is current" {class: returns}
+}
+note: "If in_use() is true, replace_module raises module_busy and does not start the replacement.\nIf start fails, only registrations the replacement added are withdrawn.\nThe current instance stays current and is not stopped." {shape: text; near: bottom-center}

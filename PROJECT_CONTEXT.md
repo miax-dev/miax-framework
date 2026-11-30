@@ -34,11 +34,14 @@ are not instructions to implement them.
 
 - `miax.core` provides module composition, lifecycle and contract registration.
   Core constructs a module manager that owns the module table and composition
-  state. The host can add, start, stop, remove and restart individual module
-  instances while the manager is running. Stopping one does not automatically
-  stop its consumers; the host and modules own their response to availability
-  changes. Startup ordering is not a handover guarantee. Seamless replacement,
-  specialized handling for fundamental modules and package loading remain open.
+  state. The host can add, start, stop, remove, restart and replace individual
+  module instances while the manager is running. Replacement starts the new
+  instance of the same contract before unloading the current one. A failed start
+  leaves the current instance in place. A module that is in use reports busy,
+  and the caller retries when it is idle. Stopping or replacing one does not
+  automatically stop its consumers; the host and modules own their response to
+  availability changes. Startup ordering is not a handover guarantee. Package
+  loading and specialized handling for fundamental modules remain open.
   A host may attach its Event Engine before startup to observe early transitions.
   The manager publishes module state changes as `miax.core.module.state/1`.
 - `miax.neural` owns connections and inference requests, not conversation,

@@ -1,8 +1,9 @@
 """Module manager: the module table and its lifecycle.
 
 Core constructs one manager with the contract registry. The host adds, starts,
-and stops modules here. The manager uses the registry and does not replace it.
-It is not a module. Package loading and seamless hand-over are not implemented.
+stops, and replaces modules here. The manager uses the registry and does not
+replace it. It is not a module. Package loading is not implemented. Replacing
+an idle module starts the new instance before the current one is unloaded.
 
 When an Event Engine is provided under ``miax.event/1`` or attached by the
 host, the manager publishes module state changes as ``miax.core.module.state/1``.
@@ -16,7 +17,7 @@ import logging
 from miax.identity import Identity
 
 from .module import ModuleContext, call
-from .registry import ContractRegistry, CoreError, Registration, validate_contract
+from .registry import ContractRegistry, CoreError, Registration, Subscription, validate_contract
 
 log = logging.getLogger(__name__)
 
@@ -161,6 +162,79 @@ class ModuleManager:
             if replacement is not None:
                 entry.module = replacement
             await self._start_entry(identifier)
+
+    async def replace_module(self, identifier: str, replacement) -> None:
+        """Start ``replacement``, then unload the current instance of the same contract.
+
+        The replacement uses the same module ID and provides the same contracts.
+        It is started while the current instance is still registered, so ``first()``
+        keeps returning the current implementation until the successor has started.
+        A failed start withdraws only what the successor registered and leaves the
+        current instance in place. A module whose ``in_use()`` is true raises
+        ``CoreError('module_busy')`` before the successor starts; the caller retries
+        when it is idle. Consumers are not stopped. If stopping the previous
+        instance fails, the successor is already current.
+        """
+        with self._operation():
+            self._require_ready()
+            entry = self._entries[identifier]
+            if identifier not in self._started:
+                raise CoreError('module_inactive', f'Module {identifier} is not active.')
+            current = entry.module
+            if replacement is current:
+                raise CoreError('invalid_module', 'A replacement must be a different instance.')
+            if self._validate_module(replacement) != identifier:
+                raise CoreError('invalid_module', 'A replacement must have the same module ID.')
+            if set(replacement.provides) != set(current.provides):
+                raise CoreError('invalid_module', 'A replacement must provide the same contracts.')
+            if await self._in_use(current):
+                raise CoreError('module_busy', f'Module {identifier} is in use; retry when it is idle.')
+            # Remember the current instance so a failed start cannot withdraw it.
+            prior_registrations, prior_subscriptions = self._registry.owned(identifier)
+            kept_registrations, kept_subscriptions = set(prior_registrations), set(prior_subscriptions)
+            try:
+                await self._start_instance(identifier, replacement, kept_registrations)
+            except BaseException:
+                self._release_added(identifier, kept_registrations, kept_subscriptions)
+                raise
+            entry.module = replacement
+            entry.error = None
+            self._retire(prior_registrations, prior_subscriptions)
+            await call(getattr(current, 'prepare_stop', None))
+            await current.stop()
+
+    async def _start_instance(self, identifier: str, module, prior_registrations: set[Registration]) -> None:
+        for contract in module.requires:
+            if not self._registry.registrations(contract):
+                raise CoreError('missing_dependency', f'No active provider for {contract}.')
+        await module.start(ModuleContext(self._registry, identifier))
+        registrations, _subscriptions = self._registry.owned(identifier)
+        provided = {item.contract for item in registrations if item not in prior_registrations}
+        missing = [contract for contract in module.provides if contract not in provided]
+        if missing:
+            raise CoreError('contract_not_provided', f'{identifier} did not provide {", ".join(missing)}.')
+
+    def _release_added(self, identifier: str, kept_registrations: set[Registration],
+                       kept_subscriptions: set[Subscription]) -> None:
+        registrations, subscriptions = self._registry.owned(identifier)
+        for subscription in subscriptions:
+            if subscription not in kept_subscriptions:
+                self._registry.unsubscribe(subscription)
+        for registration in reversed(registrations):
+            if registration not in kept_registrations:
+                self._registry.withdraw(registration)
+
+    def _retire(self, registrations, subscriptions) -> None:
+        for subscription in subscriptions:
+            self._registry.unsubscribe(subscription)
+        for registration in reversed(tuple(registrations)):
+            self._registry.withdraw(registration)
+
+    async def _in_use(self, module) -> bool:
+        probe = getattr(module, 'in_use', None)
+        if probe is None:
+            return False
+        return bool(await call(probe))
 
     async def _start_entry(self, identifier: str) -> None:
         entry = self._entries[identifier]
