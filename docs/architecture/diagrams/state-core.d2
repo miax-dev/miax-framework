@@ -14,4 +14,4 @@ starting -> ready: "every module active" {class: transition}
 starting -> stopping: "a module failed → rollback\n(error re-raised)" {class: transition; link: ./flow-core-startup-rollback.svg}
 ready -> stopping: "stop()" {class: transition}
 stopping -> stopped: "all started modules stopped\n(first stop error re-raised)" {class: transition}
-ready -> ready: "add, start, stop, remove,\nrestart individual modules" {class: transition}
+ready -> ready: "add, start, stop, remove,\nrestart or replace one module" {class: transition; link: ./flow-core-module-replace.svg}

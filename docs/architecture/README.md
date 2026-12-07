@@ -53,6 +53,7 @@ Each diagram has its own legend.
 - [Module manager startup](rendered/flow-core-startup.svg)
 - [Module manager startup failure and rollback](rendered/flow-core-startup-rollback.svg)
 - [Module manager shutdown](rendered/flow-core-shutdown.svg)
+- [Replace an idle module](rendered/flow-core-module-replace.svg)
 - [Supervisor-managed runtime start](rendered/flow-supervisor-runtime-start.svg)
 - [Explicit text recovery](rendered/flow-neural-recovery.svg)
 - [Embedding and native reranking requests](rendered/flow-neural-vectors.svg)
@@ -80,9 +81,10 @@ Explicitly requested unsupported or unknown tools fail before text generation.
 
 ## Not implemented yet
 
-- Package discovery/loading and seamless module hand-over between versions.
-  The manager can already add, start, stop, remove and restart supplied module
-  instances while ready; consumers own reconnection.
+- Package discovery/loading. The manager can add, start, stop, remove, restart
+  and replace supplied module instances while ready. Replacement starts the new
+  instance before unloading the current one; a failed start leaves the current
+  instance, and a module in use reports busy. Consumers own reconnection.
 - MCP client, web search, and tools beyond `get_current_time`. A host may set a tool gate; the engine does not decide permission or open a dialog.
 - Memory and context are placeholders, not APIs.
 - Daemon Engine. The Event Engine is in-process queues only: no callbacks,

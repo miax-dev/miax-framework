@@ -15,7 +15,7 @@ core: "miax.core" {
   }
   manager: "Module manager\nmanager.ModuleManager" {
     class: component
-    tooltip: "Owns module table and composition state. Initial startup respects declared dependencies. While ready, add, start, stop, remove and restart supplied instances without stopping their consumers. Contract subscribers observe availability changes. Preparation drains work before shutdown. Seamless handover is not implemented."
+    tooltip: "Owns module table and composition state. Initial startup respects declared dependencies. While ready, add, start, stop, remove, restart and replace supplied instances without stopping their consumers. replace_module starts the new instance of the same contracts before unloading the current one. A failed start leaves the current instance. A module in use raises module_busy. Contract subscribers observe availability changes. Preparation drains work before shutdown. Package loading is not implemented."
     link: ../../../src/miax/core/manager.py
   }
   entry: "Module entry\n_Entry (one per module)" {class: component; tooltip: "module, state (inactive, starting, active, stopping, stopped, failed) and last error. See state-module."; link: ./state-module.svg}
@@ -32,7 +32,7 @@ core: "miax.core" {
     tooltip: "Created per module start by the module manager. Contract access is bound to that module's ID. identity is Identity(module_id)."
     link: ../../../src/miax/core/module.py
   }
-  module: "Module protocol\nid, version,\nprovides, requires, uses,\nstart(context), stop()" {class: contract; link: ../../../src/miax/core/module.py}
+  module: "Module protocol\nid, version,\nprovides, requires, uses,\nstart(context), stop(),\nin_use()" {class: contract; link: ../../../src/miax/core/module.py}
   function: "Function module\nFunctionModule" {class: component; tooltip: "Adapts plain start/stop functions to the module protocol."}
 
   kernel <-> manager: "owns" {class: owns}
@@ -50,13 +50,10 @@ core: "miax.core" {
 
 modules: "Any module\n(engine wrappers, application modules)" {class: external}
 dynamic: "Package loader\n(dynamic composition)" {class: planned}
-handover: "Seamless module hand-over\nbetween versions" {class: planned; tooltip: "A supplied replacement can be restarted explicitly, but seamless hand-over is not implemented."}
-
-host -> core.manager: "add(), remove(), start_module(), stop_module(), restart_module()\nstart(), stop(), status(), attach_event_engine()" {class: calls}
-core.manager -> modules: "start(context), stop()" {class: calls}
+host -> core.manager: "add(), remove(), start_module(), stop_module(),\nrestart_module(), replace_module()\nstart(), stop(), status(), attach_event_engine()" {class: calls}
+core.manager -> modules: "start(context), stop(), in_use()" {class: calls}
 modules -> core.context: "provide(), require(), subscribe() …" {class: calls}
 core.registry -> modules: "added / removed callbacks\n(replayed on subscribe)" {class: calls}
 events: "Event Engine\nmiax.event/1 (optional)" {class: external; tooltip: "Host-attached or provided by EventEngineModule. See L3-event."; link: ./L3-event.svg}
 core.manager -> events: "publish(miax.core.module.state/1)\nwhen provided" {class: contract-use}
 dynamic -> core.manager: "" {class: planned-edge}
-handover -> core.manager: "" {class: planned-edge}

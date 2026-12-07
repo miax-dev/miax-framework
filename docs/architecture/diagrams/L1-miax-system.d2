@@ -41,7 +41,7 @@ miax: "MIAX framework" {
     tooltip: "Implemented. Speak the supervisor protocol over the Unix-domain socket."
     link: ../../../supervisor/client/src/lib.rs
   }
-  dynamic: "Dynamic composition\npackage-loaded modules" {class: planned; tooltip: "Package loading is planned. The module manager can already change supplied module instances while running."}
+  dynamic: "Dynamic composition\npackage-loaded modules" {class: planned; tooltip: "Package loading is planned. The module manager can already replace an idle supplied instance while running."}
   session: "Session helper" {class: planned; tooltip: "Planned. Per-user helper for user-session work."}
 
   supervisor <-> packages: "installs and updates components" {class: owns}

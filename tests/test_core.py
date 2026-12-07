@@ -141,6 +141,116 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(core.modules.status()['modules']['speech']['state'], 'active')
         await core.modules.stop()
 
+    async def test_replace_module_starts_the_successor_before_dropping_the_current(self):
+        events = []
+        core = Core()
+        await core.modules.start()
+
+        def watch(context):
+            context.subscribe('test.thing/1',
+                              lambda item: events.append(('added', item.implementation)),
+                              lambda item: events.append(('removed', item.implementation)))
+
+        current = FunctionModule('worker', version='1', provides=('test.thing/1',),
+                                 start=lambda _: {'test.thing/1': 'current'},
+                                 stop=lambda: events.append(('stop', 'current')))
+        core.modules.add(current)
+        await core.modules.start_module('worker')
+        core.modules.add(FunctionModule('speech', requires=('test.thing/1',), start=watch,
+                                        stop=lambda: events.append(('stop', 'speech'))))
+        await core.modules.start_module('speech')
+
+        def start_next(context):
+            events.append(('successor-saw', context.require('test.thing/1')))
+            return {'test.thing/1': 'next'}
+
+        successor = FunctionModule('worker', version='2', provides=('test.thing/1',),
+                                   start=start_next, stop=lambda: events.append(('stop', 'next')))
+        await core.modules.replace_module('worker', successor)
+        self.assertEqual(events, [
+            ('added', 'current'),
+            ('successor-saw', 'current'),
+            ('added', 'next'),
+            ('removed', 'current'),
+            ('stop', 'current'),
+        ])
+        self.assertIs(core.modules.module('worker'), successor)
+        self.assertEqual(core.registry.first('test.thing/1'), 'next')
+        self.assertEqual(core.registry.providers('test.thing/1'), ('next',))
+        self.assertEqual(core.modules.status()['modules']['worker'],
+                         {'state': 'active', 'version': '2', 'provides': ['test.thing/1']})
+        self.assertEqual(core.modules.status()['modules']['speech']['state'], 'active')
+        self.assertEqual(core.modules.state, 'ready')
+        await core.modules.stop()
+        self.assertEqual(events[-2:], [('stop', 'speech'), ('stop', 'next')])
+
+    async def test_replace_module_keeps_the_current_instance_when_start_fails(self):
+        stops = []
+        core = Core()
+        current = FunctionModule('worker', provides=('test.thing/1',),
+                                 start=lambda _: {'test.thing/1': 'current'},
+                                 stop=lambda: stops.append('current'))
+        core.modules.add(current)
+        await core.modules.start()
+
+        def boom(context):
+            context.provide('test.thing/1', 'partial')
+            context.provide('test.extra/1', 'extra')
+            raise RuntimeError('unavailable')
+
+        successor = FunctionModule('worker', provides=('test.thing/1',), start=boom,
+                                   stop=lambda: stops.append('successor'))
+        with self.assertRaisesRegex(RuntimeError, 'unavailable'):
+            await core.modules.replace_module('worker', successor)
+        self.assertEqual(stops, [])
+        self.assertIs(core.modules.module('worker'), current)
+        self.assertEqual(core.registry.providers('test.thing/1'), ('current',))
+        self.assertEqual(core.registry.providers('test.extra/1'), ())
+        self.assertEqual(core.modules.state, 'ready')
+        self.assertEqual(core.modules.status()['modules']['worker']['state'], 'active')
+        self.assertNotIn('error', core.modules.status()['modules']['worker'])
+
+        silent = FunctionModule('worker', provides=('test.thing/1',), start=lambda _: None,
+                                stop=lambda: stops.append('silent'))
+        with self.assertRaises(CoreError) as missing:
+            await core.modules.replace_module('worker', silent)
+        self.assertEqual(missing.exception.code, 'contract_not_provided')
+        mismatched = FunctionModule('worker', provides=('test.other/1',),
+                                    start=lambda _: stops.append('mismatched'))
+        with self.assertRaises(CoreError) as invalid:
+            await core.modules.replace_module('worker', mismatched)
+        self.assertEqual(invalid.exception.code, 'invalid_module')
+        self.assertEqual(stops, [])
+        self.assertIs(core.modules.module('worker'), current)
+        self.assertEqual(core.registry.first('test.thing/1'), 'current')
+        await core.modules.stop()
+
+    async def test_replace_module_reports_busy_until_the_module_is_idle(self):
+        started = []
+        busy = True
+        core = Core()
+        current = FunctionModule('worker', provides=('test.thing/1',),
+                                 start=lambda _: {'test.thing/1': 'current'},
+                                 in_use=lambda: busy)
+        core.modules.add(current)
+        await core.modules.start()
+        successor = FunctionModule('worker', version='2', provides=('test.thing/1',),
+                                   start=lambda _: started.append('next') or {'test.thing/1': 'next'})
+        with self.assertRaises(CoreError) as error:
+            await core.modules.replace_module('worker', successor)
+        self.assertEqual(error.exception.code, 'module_busy')
+        self.assertEqual(started, [])
+        self.assertIs(core.modules.module('worker'), current)
+        self.assertEqual(core.registry.first('test.thing/1'), 'current')
+        self.assertEqual(core.modules.status()['modules']['worker']['state'], 'active')
+        busy = False
+        await core.modules.replace_module('worker', successor)
+        self.assertEqual(started, ['next'])
+        self.assertIs(core.modules.module('worker'), successor)
+        self.assertEqual(core.registry.first('test.thing/1'), 'next')
+        self.assertEqual(core.modules.status()['modules']['worker']['version'], '2')
+        await core.modules.stop()
+
     async def test_failed_runtime_stop_retains_module_for_retry(self):
         attempts = 0
         core = Core()
