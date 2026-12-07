@@ -22,14 +22,14 @@ direction: down
 }
 "miax.core.manager"."_Entry": {
   shape: class
-  link: "../../../src/miax/core/manager.py#L29"
+  link: "../../../src/miax/core/manager.py#L30"
   "+module": "object"
   "+state": "str"
   "+error": "str | None"
 }
 "miax.core.manager"."ModuleManager": {
   shape: class
-  link: "../../../src/miax/core/manager.py#L35"
+  link: "../../../src/miax/core/manager.py#L36"
   "-_registry": " "
   "-_entries": "dict[str, _Entry]"
   "-_started": "list[str]"
@@ -50,6 +50,11 @@ direction: down
   "+async start_module(identifier)": "None"
   "+async stop_module(identifier)": "None"
   "+async restart_module(identifier, replacement)": "None"
+  "+async replace_module(identifier, replacement)": "None"
+  "-async _start_instance(identifier, module, prior_registrations)": "None"
+  "-_release_added(identifier, kept_registrations, kept_subscriptions)": "None"
+  "-_retire(registrations, subscriptions)": "None"
+  "-async _in_use(module)": "bool"
   "-async _start_entry(identifier)": "None"
   "-async _stop_all()": "None"
   "-async _stop_entry(identifier)": "None"
@@ -93,10 +98,11 @@ direction: down
   "+uses": "Sequence[str]"
   "+async start(context)": "None"
   "+async stop()": "None"
+  "+in_use()": "bool"
 }
 "miax.core.module"."FunctionModule": {
   shape: class
-  link: "../../../src/miax/core/module.py#L77"
+  link: "../../../src/miax/core/module.py#L83"
   "+id": "str"
   "+version": "str"
   "+provides": "Sequence[str]"
@@ -104,9 +110,11 @@ direction: down
   "+uses": "Sequence[str]"
   "-_start": "Callable[[ModuleContext], object | Awaitable[..."
   "-_stop": "Callable[[], object | Awaitable[object]] | None"
-  "+__init__(id, version, provides, requires, uses, start, stop)": " "
+  "-_in_use": "Callable[[], object | Awaitable[object]] | None"
+  "+__init__(id, version, provides, requires, uses, start, stop, in_use)": " "
   "+async start(context)": "None"
   "+async stop()": "None"
+  "+in_use()": "bool | Awaitable[bool]"
 }
 "miax.core.registry": "miax.core.registry" {class: boundary; link: "../../../src/miax/core/registry.py"}
 "miax.core.registry"."(module)": {

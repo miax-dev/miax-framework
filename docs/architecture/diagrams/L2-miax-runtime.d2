@@ -16,7 +16,7 @@ registration: "Kernel and registration" {
   }
   manager: "Module manager\nModuleManager" {
     class: component
-    tooltip: "Implemented. Owns the module table and composition state. Starts modules in dependency order, rolls back on failure, stops in reverse, and reports status. The module id is the only module identifier. Not itself a module."
+    tooltip: "Implemented. Owns the module table and composition state. Starts modules in dependency order, rolls back on failure, stops in reverse, and reports status. While ready, an idle module can be replaced by starting the new instance first. The module id is the only module identifier. Not itself a module."
     link: ./L3-core.svg
   }
   registry: "Contract registry\nContractRegistry" {
