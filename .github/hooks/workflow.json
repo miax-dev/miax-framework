@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {"type": "command", "bash": "python3 tools/agent-hooks/lifecycle.py start copilot", "powershell": "python tools/agent-hooks/lifecycle.py start copilot"}
+    ],
+    "agentStop": [
+      {"type": "command", "bash": "python3 tools/agent-hooks/lifecycle.py stop copilot", "powershell": "python tools/agent-hooks/lifecycle.py stop copilot"}
+    ]
+  }
+}

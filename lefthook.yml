@@ -1,0 +1,27 @@
+# Managed by the component workflow sync.
+pre-commit:
+  commands:
+    guard:
+      run: bash tools/hooks/guard.sh pre-commit
+    secrets:
+      run: bash tools/hooks/guard.sh secrets
+    diagrams:
+      skip:
+        - run: test ! -x .githooks/pre-commit
+      run: .githooks/pre-commit
+
+commit-msg:
+  commands:
+    format:
+      run: bash tools/hooks/guard.sh commit-msg {1}
+
+pre-merge-commit:
+  commands:
+    guard:
+      run: bash tools/hooks/guard.sh pre-merge-commit
+
+pre-push:
+  commands:
+    check:
+      run: bash tools/hooks/guard.sh pre-push
+      use_stdin: true
