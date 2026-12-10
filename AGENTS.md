@@ -6,6 +6,7 @@ repository.
 - Prepare releases on `release/<version>`; start released hotfixes on
   `hotfix/<name>` from `master`. Do not create releases/tags as part of ordinary
   development.
+- Use normal merge commits (`git merge --no-ff`); never squash merge.
 - A submodule checkout can be detached. Fetch and create the appropriate
   feature branch before making framework changes; preserve any local work.
 - When consumer integration is in scope, publish framework changes before

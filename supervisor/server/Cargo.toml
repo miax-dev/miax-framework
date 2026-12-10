@@ -2,6 +2,7 @@
 name = "miax-supervisor-server"
 edition = "2024"
 description = "Unix-domain-socket control server for optional MIAX supervisors."
+license.workspace = true
 
 [dependencies]
 libc = "0.2"

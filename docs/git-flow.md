@@ -95,5 +95,6 @@ Do not update/reset through uncommitted framework work.
 The GitHub repository defaults to `develop`. `master` is retained for releases;
 `main` is not a development branch. `just setup` installs the local Git hooks.
 It does not enable server-side branch protection or change global Git settings.
+GitHub allows merge commits and disallows squash merging.
 
 Reference: [original Git Flow model](https://nvie.com/posts/a-successful-git-branching-model/).

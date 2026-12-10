@@ -3,6 +3,7 @@ name = "miax-supervisor-logging"
 version = "0.1.0"
 edition = "2024"
 description = "Bounded rotating files shared by the MIAX launcher and supervisor."
+license.workspace = true
 
 [dependencies]
 libc = "0.2"
