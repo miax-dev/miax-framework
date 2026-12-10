@@ -3,7 +3,7 @@
 - Tier: 1
 - Branch: feature/neutral-folder-trust
 - Issue: pending
-- Repos: miax-framework, core
+- Repos: miax-framework
 
 ## Goal
 
@@ -13,8 +13,7 @@ Make the reusable folder-trust defaults and confirmation text consumer-neutral.
 
 - Use `.agent-worktrees` and `agent/` as defaults.
 - Keep `worktree_suffix` and `branch_prefix` as the existing override points.
-- Core integration is a separate consumer change and must explicitly retain
-  Roscoe's current names.
+- Consumers can retain their existing naming by setting both options explicitly.
 
 ## Progress
 
@@ -24,5 +23,4 @@ Make the reusable folder-trust defaults and confirmation text consumer-neutral.
 
 ## Next
 
-Publish the Framework pull request and wait for its merge before Core updates
-the Framework pin.
+Complete; the Framework change and its downstream adoption are merged.

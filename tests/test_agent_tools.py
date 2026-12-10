@@ -43,16 +43,15 @@ class FolderTrustTests(unittest.TestCase):
 
     def test_owned_folders_are_free_and_foreign_deletes_need_confirmation(self):
         worktree = self.projects / "app.agent-worktrees" / "task"
-        roscoe_worktree = self.projects / "app.roscoe-worktrees" / "task"
-        roscoe_trust = FolderTrust(self.home, store=self.trust.store, worktree_suffix=".roscoe-worktrees",
-                                   branch_prefix="roscoe/")
+        custom_worktree = self.projects / "app.custom-worktrees" / "task"
+        custom_trust = FolderTrust(self.home, store=self.trust.store, worktree_suffix=".custom-worktrees")
         self.assertTrue(self.trust.owned(worktree))
-        self.assertFalse(self.trust.owned(roscoe_worktree))
-        self.assertTrue(roscoe_trust.owned(roscoe_worktree))
-        self.assertFalse(roscoe_trust.owned(worktree))
+        self.assertFalse(self.trust.owned(custom_worktree))
+        self.assertTrue(custom_trust.owned(custom_worktree))
+        self.assertFalse(custom_trust.owned(worktree))
         self.assertIsNone(self.trust.check_delete(self.home / "build"))
         self.assertIsNone(self.trust.check_command("rm -rf build", worktree))
-        self.assertIsNone(roscoe_trust.check_command("rm -rf build", roscoe_worktree))
+        self.assertIsNone(custom_trust.check_command("rm -rf build", custom_worktree))
         self.trust.set(self.projects, Access.FULL)
         self.assertEqual(self.code(self.trust.check_delete(self.projects / "notes.txt")), "confirm")
         self.assertEqual(self.code(self.trust.check_command("make && rm notes.txt", self.projects)), "confirm")
@@ -60,14 +59,14 @@ class FolderTrustTests(unittest.TestCase):
     def test_commands_needing_confirmation(self):
         free = ["make build", "git push -u origin agent/speech", "gh pr create --fill", "git merge develop"]
         guarded = ["sudo make install", "git push origin develop", "git push --tags", "gh pr merge 12",
-                   "git branch -D develop", "git branch -D roscoe/speech", "dd if=x of=/dev/disk2"]
+                   "git branch -D develop", "git branch -D custom/speech", "dd if=x of=/dev/disk2"]
         for command in free:
             self.assertIsNone(self.trust.check_command(command, self.home), command)
         for command in guarded:
             self.assertEqual(self.code(self.trust.check_command(command, self.home)), "confirm", command)
-        roscoe_trust = FolderTrust(self.home, worktree_suffix=".roscoe-worktrees", branch_prefix="roscoe/")
-        self.assertIsNone(roscoe_trust.check_command("git push -u origin roscoe/speech", self.home))
-        self.assertIsNone(roscoe_trust.check_command("git branch -D roscoe/speech", self.home))
+        custom_trust = FolderTrust(self.home, branch_prefix="custom/")
+        self.assertIsNone(custom_trust.check_command("git push -u origin custom/speech", self.home))
+        self.assertIsNone(custom_trust.check_command("git branch -D custom/speech", self.home))
 
     def test_changes_to_protected_paths_and_guarded_commands_need_confirmation(self):
         code = self.projects / "app" / "src" / "agent"

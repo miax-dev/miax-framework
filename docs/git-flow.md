@@ -67,34 +67,33 @@ bring the correction into `develop`. If release preparation is already active,
 include the fix in that release branch so release completion brings it back into
 `develop`. Check that all maintained lines receive the fix.
 
-## Coordinating Roscoe and the framework
+## Coordinating a consumer and the framework
 
-Both repositories follow this workflow independently. Roscoe has one direct
-framework submodule; there is no additional Git nesting. Framework development
-does not automatically include consumer adoption or validation. Apply the
+Framework development does not automatically include consumer adoption
+or validation. If a consumer uses this repository as a Git submodule, apply the
 coordination steps below only when consumer integration is explicitly in scope.
 
 1. For framework changes, fetch its remote and create a framework feature branch
    from its `origin/develop`; a freshly cloned submodule is normally detached.
 2. Test, commit, and push framework work, then integrate it into framework
    `develop` with a normal merge commit.
-3. On the corresponding Roscoe feature branch, select that published framework
+3. On the corresponding consumer feature branch, select that published framework
    commit, run the application checks, and commit the updated submodule reference.
-4. Integrate the Roscoe feature into Roscoe `develop` with a normal merge commit.
+4. Follow the consumer's review and integration rules.
 
-For a Roscoe-only change, the framework does not need a new branch or commit.
-For a Roscoe release, pin an explicitly tested framework revision; prefer a
-released framework revision when it has an independent release lifecycle.
+A consumer-only change need not modify the framework. For a consumer release,
+pin an explicitly tested revision; prefer a released framework revision if
+one applies.
 
 Normal `git submodule update --init --recursive` restores the exact commit in
-Roscoe, even though the submodule's branch hint is `develop`. Do not silently
+the consumer, regardless of the submodule's branch hint. Do not silently
 advance the dependency using `--remote` during ordinary builds or setup. The
 branch hint only selects the upstream for an explicitly requested remote update.
 Do not update/reset through uncommitted framework work.
 
 ## GitHub and local defaults
 
-Both GitHub repositories default to `develop`. Local working checkouts should be
+This GitHub repository defaults to `develop`. Local working checkouts should be
 on `develop` between tasks; start a feature branch before editing. `master` is
 retained for releases; `main` has been renamed and is not a development branch.
 GitHub allows merge commits and disallows squash merging. No branch-protection
