@@ -1,7 +1,7 @@
 """Folder trust and action checks for agent tools.
 
 Every folder starts untrusted except the agent's own: its home workspace and
-worktree containers (``<repo>.roscoe-worktrees`` style folders beside a
+worktree containers (``<repo>.agent-worktrees`` style folders beside a
 repository). The user grants ``read`` or ``full`` access, or blocks a folder.
 Rules are inherited by subfolders and the most specific rule wins, so a
 subfolder of a trusted folder can still be blocked.
@@ -74,7 +74,7 @@ class FolderTrust:
     """Persistent folder access rules plus checks for consequential actions."""
 
     def __init__(self, home: str | Path, *, store: str | Path | None = None,
-                 worktree_suffix: str = '.roscoe-worktrees', branch_prefix: str = 'roscoe/',
+                 worktree_suffix: str = '.agent-worktrees', branch_prefix: str = 'agent/',
                  protected: Mapping[str | Path, str] | None = None,
                  command_guard: Callable[[Sequence[str], Path], str | None] | None = None):
         """``protected`` maps paths to why changing them needs confirmation, even
@@ -172,7 +172,7 @@ class FolderTrust:
             return check
         if reason := self.protection(path):
             return _confirm(reason)
-        return None if self.owned(path) else _confirm(f'it deletes {path}, which Roscoe did not create')
+        return None if self.owned(path) else _confirm(f'it deletes {path}, which the agent did not create')
 
     def check_command(self, command: str, cwd: Path) -> Check | None:
         if check := self._require(cwd, Access.FULL):
@@ -184,7 +184,7 @@ class FolderTrust:
         if _MACHINE.search(command):
             return _confirm('the command changes the machine or its disks')
         if not self.owned(cwd) and _GIT_DESTRUCTIVE.search(command):
-            return _confirm('the command discards Git work or history that Roscoe does not own')
+            return _confirm('the command discards Git work or history that the agent does not own')
         for words in _segments(command):
             if check := self._check_segment(words, cwd):
                 return check
@@ -203,7 +203,7 @@ class FolderTrust:
                 if check := self._require(target, Access.FULL):
                     return check
                 if not self.owned(target):
-                    return _confirm(f'the command deletes {target}, which Roscoe did not create')
+                    return _confirm(f'the command deletes {target}, which the agent did not create')
         if program == 'gh' and words[1:3] == ['pr', 'merge']:
             return _confirm('merging a pull request needs the user\'s approval')
         if program == 'git':
@@ -221,12 +221,12 @@ class FolderTrust:
                 foreign = [name for name in arguments[2:] if not name.startswith('-')
                            and not name.startswith(self.branch_prefix)]
                 if foreign:
-                    return _confirm(f'the command deletes branches Roscoe does not own: {", ".join(foreign)}')
+                    return _confirm(f'the command deletes branches the agent does not own: {", ".join(foreign)}')
         return None
 
     def _check_push(self, arguments: list[str], cwd: Path) -> Check | None:
         if any(flag in arguments for flag in ('--all', '--mirror', '--tags')):
-            return _confirm('the command pushes refs Roscoe does not own')
+            return _confirm('the command pushes refs the agent does not own')
         positional = [word for word in arguments if not word.startswith('-')]
         refspecs = positional[1:]
         if not refspecs:
@@ -237,7 +237,7 @@ class FolderTrust:
         foreign = [target for target in targets if target and not target.startswith(self.branch_prefix)]
         if not targets or foreign:
             names = ', '.join(foreign) or 'an unknown branch'
-            return _confirm(f'the command pushes to {names}, which Roscoe does not own')
+            return _confirm(f'the command pushes to {names}, which the agent does not own')
         return None
 
 
