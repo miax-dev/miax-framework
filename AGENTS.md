@@ -10,12 +10,12 @@ repository.
   development.
 - Preserve commits with normal merge commits (`git merge --no-ff`). Do not squash
   merge, rebase shared history, or force-push.
-- A Roscoe submodule checkout can be detached. Fetch and create the appropriate
+- A submodule checkout can be detached. Fetch and create the appropriate
   feature branch before making framework changes; preserve any local work.
 - When consumer integration is in scope, publish framework changes before
   updating the parent's pinned reference. Never stage framework source as
   ordinary parent files.
-- Keep reusable functionality independent of Roscoe's identity/configuration.
+- Keep reusable functionality independent of consumer identity and configuration.
   Run relevant framework checks. Consumer adoption and validation are separate
   scoped work; do not automatically edit or test consumers after framework changes.
 - Keep `docs/architecture/` current. Any change to components, boundaries,

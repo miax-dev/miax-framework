@@ -6,7 +6,7 @@ browser: hover a box for its responsibility and status, click a linked box to
 drill down to the next diagram or the source file.
 
 Applications document their own composition and link here instead of
-redrawing framework parts (Roscoe: [`../../../docs/architecture/`](../../../docs/architecture/README.md)).
+redrawing framework parts.
 
 ## Visual vocabulary
 

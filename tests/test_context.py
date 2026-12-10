@@ -34,7 +34,7 @@ class FakeCompleter:
 class ContextServiceTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.service = ContextService(InMemoryStore(), device='test-device', embedder=FakeEmbedder())
-        self.context = await self.service.create_context('continuous', 'Roscoe')
+        self.context = await self.service.create_context('continuous', 'Test assistant')
 
     async def test_single_writer_and_handover(self):
         await self.service.attach(self.context.id, 'agent-1')
@@ -112,7 +112,7 @@ class ContextServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_tools_use_caller_scope(self):
         tools = context_tools(self.service)
-        scope = {'context_id': self.context.id, 'agent_id': 'roscoe'}
+        scope = {'context_id': self.context.id, 'agent_id': 'agent-1'}
         other = await self.service.create_context('task', 'Private project')
         await self.service.append(other.id, [NewEntry('user', 'Private engine detail')])
         stored = json.loads((await tools.invoke('remember', {'content': 'Likes jazz', 'topic': 'Music'}, scope)).content)
