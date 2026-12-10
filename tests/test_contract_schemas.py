@@ -27,3 +27,29 @@ class PackageCatalogSchemaTests(unittest.TestCase):
         catalog = json.loads(INVALID_FIXTURE.read_text(encoding="utf-8"))
         with self.assertRaises(ValidationError):
             self.validator.validate(catalog)
+
+
+class SupervisorControlSchemaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        schema = json.loads((CONTRACTS / "supervisor-control-v1.schema.json").read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(schema)
+        cls.validator = Draft202012Validator(schema, format_checker=FormatChecker())
+        cls.frames = [
+            json.loads(line)
+            for line in (CONTRACTS / "fixtures" / "supervisor-control-v1.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        ]
+
+    def test_exchange_frames_match_schema(self):
+        for frame in self.frames:
+            with self.subTest(frame=frame):
+                self.validator.validate(frame)
+
+    def test_required_correlation_and_progress_bounds(self):
+        status = next(frame for frame in self.frames if frame["type"] == "response")
+        progress = next(frame for frame in self.frames if frame["type"] == "operation_progress")
+        for frame in (dict(status, request_id=None), dict(progress, percentage=101)):
+            with self.subTest(frame=frame), self.assertRaises(ValidationError):
+                self.validator.validate(frame)
