@@ -2,6 +2,7 @@
 name = "miax-supervisor-client"
 edition = "2024"
 description = "Async Unix-domain-socket control client for optional MIAX supervisors."
+license.workspace = true
 
 [dependencies]
 miax-supervisor-protocol = { path = "../protocol" }

@@ -5,6 +5,9 @@ context and memory, an agent runtime, speech/audio, and optional supervision.
 Consumers choose and compose the parts they need. MIAX supplies agent mechanisms
 but no finished assistant, persona or interaction policy.
 
+MIAX Framework is licensed under Apache-2.0. See [LICENSE](LICENSE) and
+[NOTICE](NOTICE).
+
 ## Repository layout
 
 ```text

@@ -3,6 +3,7 @@ name = "miax-supervisor"
 version = "0.1.0"
 edition = "2024"
 description = "Optional MIAX supervisor: runs an application-configured runtime, recovers it after crashes and exposes the control socket."
+license.workspace = true
 
 [[bin]]
 name = "miax-supervisor"
