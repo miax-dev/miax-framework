@@ -17,7 +17,6 @@ operations). An assistant is the set of blocks it selects plus its own identity.
 - **General-purpose (multi-purpose) assistants** serve many kinds of purpose and
   must be dynamic and evolvable. They warrant the full set of mechanisms:
   dynamic composition, a supervisor, a session helper and package updates.
-  Roscoe is the reference example.
 - **Single-purpose (specialised) assistants** serve one purpose or a related
   subset of purposes. They select only the parts they need and may use fixed
   composition without any operations layer, for example a minimal watch

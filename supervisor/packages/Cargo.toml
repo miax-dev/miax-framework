@@ -3,6 +3,7 @@ name = "miax-supervisor-packages"
 version = "0.1.0"
 edition = "2024"
 description = "Signed package catalogs, verified downloads and staged component installation for optional MIAX supervisors."
+license.workspace = true
 
 [lib]
 path = "src/lib.rs"

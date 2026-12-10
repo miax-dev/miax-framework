@@ -1,5 +1,5 @@
-//! Supervisor configuration. The application (for example Roscoe setup)
-//! writes this TOML file; MIAX supplies only the mechanism.
+//! Supervisor configuration. The consuming application writes this TOML file;
+//! MIAX supplies only the mechanism.
 
 use miax_supervisor_packages::PackagesConfig;
 use serde::Deserialize;

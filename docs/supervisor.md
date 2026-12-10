@@ -4,8 +4,8 @@
 supervisor binary. It runs one application-configured runtime process and
 optional auxiliary services (such as a database), recovers them after crashes, keeps bounded logs and incident bundles, and serves the
 [control protocol](supervisor-protocol.md) over a Unix-domain socket. It is
-application-neutral: the application (for example Roscoe setup) writes the
-configuration and installs the service.
+application-neutral: the consuming application writes the configuration and
+installs the service.
 
 ```sh
 miax-supervisor --config /path/to/supervisor.toml
@@ -45,9 +45,12 @@ This is a composition seam, not a dynamic module-replacement API.
 
 ## Configuration
 
+Replace the example paths with locations appropriate for your application and
+service account.
+
 ```toml
 [control]
-socket = "/Library/Application Support/Roscoe/run/supervisor.sock"
+socket = "/path/to/assistant/run/supervisor.sock"
 socket_mode = 0o666            # default 0o600; access is enforced by peer credentials
 allowed_groups = ["admin"]     # root and the supervisor's own user are always allowed
 allowed_users = []
@@ -71,7 +74,7 @@ max_attempts = 5               # recovery attempts before needs_repair
 stable_after_secs = 300        # running this long resets the failure count
 
 [logs]
-directory = "/Library/Logs/Roscoe"
+directory = "/path/to/assistant/logs"
 max_bytes = 10485760           # default 10 MiB per file
 max_files = 5                  # default 5, including the active file
 
@@ -79,11 +82,11 @@ max_files = 5                  # default 5, including the active file
 keep = 10                      # default 10
 
 [state]
-directory = "/Library/Application Support/Roscoe/state"
+directory = "/path/to/assistant/state"
 
 [packages]                     # optional; enables the package commands
 catalog_url = "https://downloads.example.com/catalog.json"
-components_directory = "/Library/Application Support/Roscoe/components"
+components_directory = "/path/to/assistant/components"
 channel = "stable"             # default "stable"
 trusted_keys = [{ key_id = "release-2026", public_key = "<base64 Ed25519>" }]
 runtime_package = "example-runtime"   # optional; package the runtime command runs
@@ -154,8 +157,7 @@ before logging is available are also sent to the OS syslog, and capture failure
 stops the child rather than silently losing its output.
 
 Service managers must not independently append to `launcher.log`: the launcher
-owns that file. Roscoe's LaunchDaemon sends the launcher's inherited stdout/stderr
-to `/dev/null`; use the OS system log for failures before launcher log setup.
+owns that file. Use the OS system log for failures before launcher log setup.
 Custom configurations omitting `[logs]` retain inherited output, leaving logging
 and rotation to their service manager.
 
@@ -198,7 +200,7 @@ It reads the same configuration file: its own section plus `[state]`,
 
 ```toml
 [launcher]
-versions_directory = "/Library/Application Support/Roscoe/components/supervisor"
+versions_directory = "/path/to/assistant/components/supervisor"
 executable = "miax-supervisor"  # default; path inside <versions_directory>/<version>/
 health_timeout_secs = 30        # default 30
 stop_timeout_secs = 30          # default 30; SIGTERM, then SIGKILL, for a failed new version
@@ -308,9 +310,9 @@ The supervisor exits with 75 only for a hand-over; the launcher consumes it.
 
 The launcher is not replaced by the unprivileged supervisor hand-over. The
 application owns its protected replacement and service-definition maintenance.
-Roscoe integrates this into CLI/Manager package updates: verified staging,
-administrator consent when files differ, graceful shutdown, atomic launcher
-replacement, health checks and retained recovery backups.
+An application can stage and verify the replacement, get administrator consent
+when files differ, stop the service gracefully, then replace the launcher
+atomically, check service health and retain a recovery backup.
 
 `miax-launcher --check-supervisor VERSION --config FILE` probes the expected
 supervisor without acquiring the launcher's lifetime lock.

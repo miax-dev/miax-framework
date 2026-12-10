@@ -832,7 +832,7 @@ own accurate quota metadata and source refresh.
 
 Calling `infer(TextGeneration(...))` directly does not activate this policy.
 The host must use the guard for workflows governed by its grants; engine,
-provider, assistant and Roscoe defaults are unchanged. Model research,
+provider and host defaults are unchanged. Model research,
 shortlisting and the choice of which permitted model best fits a task remain
 separate work.
 

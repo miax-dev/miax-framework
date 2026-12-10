@@ -3,6 +3,7 @@ name = "miax-launcher"
 version = "0.1.0"
 edition = "2024"
 description = "Minimal launcher for the optional MIAX supervisor: starts the current supervisor version and hands over to a newly installed one with health-checked rollback."
+license.workspace = true
 
 [[bin]]
 name = "miax-launcher"

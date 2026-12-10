@@ -15,7 +15,8 @@ Keep the existing architecture check and standalone Python and Rust checks.
 ## Progress
 
 Added only the shared workflow and preserved the existing diagram hook.
+Merged current `develop` (licence, neutral docs) and graduated to `develop`.
 
 ## Next
 
-Integrate the checked workflow after approval.
+Complete; graduated to `develop`.
