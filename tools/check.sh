@@ -6,6 +6,17 @@ root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1
 failed=0
 
+# shellcheck disable=SC2329 # invoked through step
+component_checks() (
+  # Git hook state must not leak into tests that create other repositories.
+  vars=$(git rev-parse --local-env-vars) || exit 1
+  while IFS= read -r name; do
+    [[ -z $name ]] || unset "$name"
+  done <<<"$vars"
+  unset GIT_REFLOG_ACTION
+  bash tools/check-component.sh
+)
+
 step() {
   local name=$1
   shift
@@ -30,5 +41,5 @@ else
   skip "shellcheck is not installed"
 fi
 step "work status" bash tools/work.sh status --check
-step "component checks" bash tools/check-component.sh
+step "component checks" component_checks
 exit "$failed"
