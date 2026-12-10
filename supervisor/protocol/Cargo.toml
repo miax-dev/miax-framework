@@ -2,6 +2,7 @@
 name = "miax-supervisor-protocol"
 edition = "2024"
 description = "Language-neutral control protocol types for optional MIAX supervisors."
+license.workspace = true
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
