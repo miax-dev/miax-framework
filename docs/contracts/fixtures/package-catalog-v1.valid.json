@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-10T12:00:00Z",
+  "sequence": 42,
+  "expires_at": "2027-01-10T12:00:00Z",
+  "channels": {
+    "stable": {
+      "description": "Released versions"
+    }
+  },
+  "packages": [
+    {
+      "id": "roscoe-core",
+      "name": "Roscoe Core",
+      "kind": "runtime",
+      "selection": "mandatory",
+      "versions": [
+        {
+          "version": "1.2.0",
+          "channels": ["stable"],
+          "min_supervisor_version": "0.1.0",
+          "released_at": "2026-12-09T10:00:00Z",
+          "notes": "Example release",
+          "artifacts": {
+            "linux-x86_64": {
+              "url": "https://downloads.example.com/roscoe-core-1.2.0.tar.gz",
+              "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "size": 123456789,
+              "format": "tar.gz",
+              "entry": "bin/roscoe-core",
+              "unpacked_size": 400000000
+            }
+          },
+          "contents": [
+            {
+              "kind": "runtime",
+              "name": "roscoe-core",
+              "path": "bin/roscoe-core"
+            },
+            {
+              "kind": "module",
+              "name": "roscoe",
+              "path": "modules/roscoe",
+              "description": "Assistant module"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

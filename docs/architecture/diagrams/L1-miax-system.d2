@@ -23,7 +23,7 @@ miax: "MIAX framework" {
   }
   contracts: "Contracts\nversioned IDs, supervisor protocol" {
     class: partial
-    tooltip: "Partial. Contract IDs (name/N) and Python protocols exist; the supervisor protocol is documented. Language-neutral schemas are planned."
+    tooltip: "Partial. Contract IDs (name/N) and Python protocols exist; the supervisor protocol is documented, with language-neutral schemas planned."
     link: ../../supervisor-protocol.md
   }
   supervisor: "Supervisor and launcher\nmiax-supervisor, miax-launcher (Rust)" {
@@ -33,7 +33,7 @@ miax: "MIAX framework" {
   }
   packages: "Package manager\nRust crate packages" {
     class: component
-    tooltip: "Implemented. Signed catalogs, explicitly selected local imports, verified artifacts and staged component installs. Import callers can reserve an operation ID before submission and query retained receipts after a lost response."
+    tooltip: "Implemented. Signed catalogs have a version-1 JSON Schema and shared fixtures. Explicitly selected local imports, verified artifacts and staged component installs are supported. Import callers can reserve an operation ID before submission and query retained receipts after a lost response."
     link: ../../../supervisor/packages/src/lib.rs
   }
   clients: "Supervisor clients\nmiax.supervisor (Python), client crate (Rust)" {

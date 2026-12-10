@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-10T12:00:00Z",
+  "sequence": 43,
+  "channels": {
+    "stable": {}
+  },
+  "packages": [
+    {
+      "id": "roscoe-core",
+      "name": "Roscoe Core",
+      "kind": "runtime",
+      "selection": "mandatory",
+      "versions": [
+        {
+          "version": "1.2.1",
+          "channels": ["stable"],
+          "artifacts": {
+            "linux-x86_64": {
+              "url": "https://downloads.example.com/roscoe-core-1.2.1.tar.gz",
+              "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "size": 123456789,
+              "format": "tar.gz"
+            }
+          },
+          "contents": [
+            {
+              "kind": "runtime",
+              "name": "roscoe-core",
+              "path": "../outside"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

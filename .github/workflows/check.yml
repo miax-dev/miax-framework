@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/**"
       - "docs/architecture/**"
+      - "docs/contracts/**"
       - "docs/work/**"
       - "pyproject.toml"
       - "scripts/**"
@@ -40,7 +41,7 @@ jobs:
       - name: Python environment
         run: |
           python -m venv .venv
-          .venv/bin/python -m pip install --quiet -e '.[network]'
+          .venv/bin/python -m pip install --quiet -e '.[network,test]'
       # tools/check.sh skips missing tools; CI must not.
       - run: shellcheck --version && cargo --version
       - run: bash tools/check.sh
