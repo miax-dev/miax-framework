@@ -144,7 +144,7 @@ def file_tools(boundary: FolderTrust, *, id: str = 'miax.tools.files') -> Native
                     'path': {'type': 'string'},
                     'access': {'type': 'string', 'enum': ['read', 'full', 'blocked', 'unset'],
                                'description': 'read: read-only. full: read, change and run commands. '
-                                              'unset: remove the rule so Roscoe asks again.'},
+                                              'unset: remove the rule so the agent asks again.'},
                     'confirmed': {'type': 'boolean', 'description': 'Set to true only when the user stated this '
                                                                     'decision for this folder.'}}})
     def set_folder_trust(path: str, access: str, confirmed: bool = False):
