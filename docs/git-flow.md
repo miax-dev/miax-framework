@@ -9,8 +9,9 @@ GitHub. The workflow uses ordinary Git commands, not a required git-flow plugin.
 | Branch | Starts from | Purpose and completion |
 | --- | --- | --- |
 | `master` | existing bootstrap history | Release line; no routine development |
-| `develop` | `master` initially | Integration line and GitHub default branch |
-| `feature/<name>` | `develop` | Focused development; merge into `develop` |
+| `develop` | `master` initially | Reviewed integration and GitHub default branch |
+| `next` | `develop` | Queue for finished Show work before human graduation |
+| `feature/<name>` | `develop` | Focused development; Show merges into `next`, Ask goes to a PR against `develop` |
 | `release/<version>` | `develop` | Stabilize a planned release; merge into `master` and back into `develop` |
 | `hotfix/<name>` | `master` | Fix a released version; merge into `master` and back into `develop` (or an active release branch) |
 
@@ -36,20 +37,19 @@ Make focused commits and run relevant checks. Push with an upstream when ready:
 git push -u origin feature/<name>
 ```
 
-Merge reviewed work into `develop` with a normal merge commit. With a pull
-request, select **Create a merge commit**. For an authorized local integration:
+Classify finished work using [`AGENTS.md`](../AGENTS.md). For Ask work, use a
+pull request to `develop`. For approved Show work, integrate locally:
 
 ```sh
-git switch develop
+git switch next
 git pull --ff-only
 git merge --no-ff feature/<name>
-git push origin develop
+git push origin next
 ```
 
-`pull --ff-only` synchronizes the local branch without inventing integration
-merges. `merge --no-ff` records the actual feature integration and preserves all
-its commits. Do not use squash merges or rewrite shared history. Remove topic
-branches only after confirming their commits are integrated and published.
+`pull --ff-only` synchronizes the local branch. `merge --no-ff` preserves each
+feature's commits. Graduate `next` into `develop` with a pull request and select
+**Create a merge commit**. Do not squash or rewrite shared history.
 
 ## Releases and hotfixes
 
@@ -75,8 +75,7 @@ coordination steps below only when consumer integration is explicitly in scope.
 
 1. For framework changes, fetch its remote and create a framework feature branch
    from its `origin/develop`; a freshly cloned submodule is normally detached.
-2. Test, commit, and push framework work, then integrate it into framework
-   `develop` with a normal merge commit.
+2. Test, commit, and push framework work. Follow the framework's review route.
 3. On the corresponding consumer feature branch, select that published framework
    commit, run the application checks, and commit the updated submodule reference.
 4. Follow the consumer's review and integration rules.
@@ -93,11 +92,9 @@ Do not update/reset through uncommitted framework work.
 
 ## GitHub and local defaults
 
-This GitHub repository defaults to `develop`. Local working checkouts should be
-on `develop` between tasks; start a feature branch before editing. `master` is
-retained for releases; `main` has been renamed and is not a development branch.
-GitHub allows merge commits and disallows squash merging. No branch-protection
-rules, hooks, global Git settings, or release automation are installed by this
-workflow setup.
+The GitHub repository defaults to `develop`. `master` is retained for releases;
+`main` is not a development branch. `just setup` installs the local Git hooks.
+It does not enable server-side branch protection or change global Git settings.
+GitHub allows merge commits and disallows squash merging.
 
 Reference: [original Git Flow model](https://nvie.com/posts/a-successful-git-branching-model/).

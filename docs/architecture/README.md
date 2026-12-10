@@ -119,5 +119,5 @@ scripts/render-diagrams.sh          # regenerate and render (needs d2 0.9.0)
 scripts/render-diagrams.sh --check  # verify everything is current (no d2 needed)
 ```
 
-The pre-commit hook in `.githooks/` runs the check. Enable it once per clone
-with `git config core.hooksPath .githooks`.
+`just setup` installs the checkout-local pre-commit hook, which invokes
+`.githooks/pre-commit` for this check. `just check` runs it on demand too.
