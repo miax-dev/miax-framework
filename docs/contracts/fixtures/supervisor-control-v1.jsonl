@@ -1,0 +1,12 @@
+{"type":"hello","supported_versions":{"major":1,"minimum_minor":0,"maximum_minor":0}}
+{"type":"hello_accepted","selected_version":{"major":1,"minor":0}}
+{"type":"request","request_id":"00000000-0000-0000-0000-000000000001","command":"status"}
+{"type":"response","request_id":"00000000-0000-0000-0000-000000000001","response":{"kind":"status","runtime":{"state":"stopped","pid":null,"since":null,"exit":null},"supervisor":{"lifecycle":"stopped","version":"0.1.0","recovery":null,"message":null,"launched_by_launcher":false}}}
+{"type":"request","request_id":"00000000-0000-0000-0000-000000000002","command":"start"}
+{"type":"request_accepted","request_id":"00000000-0000-0000-0000-000000000002","operation_id":"00000000-0000-0000-0000-000000000003"}
+{"type":"operation_progress","operation_id":"00000000-0000-0000-0000-000000000003","sequence":1,"state":"running","percentage":50,"message":"Starting runtime"}
+{"type":"operation_finished","operation_id":"00000000-0000-0000-0000-000000000003","result":{"outcome":"succeeded","runtime":{"state":"running","pid":1234,"since":"2026-11-09T16:27:54Z","exit":null}}}
+{"type":"get_operation","request_id":"00000000-0000-0000-0000-000000000004","operation_id":"00000000-0000-0000-0000-000000000003"}
+{"type":"operation","request_id":"00000000-0000-0000-0000-000000000004","operation":{"operation_id":"00000000-0000-0000-0000-000000000003","state":"succeeded","sequence":2,"percentage":null,"message":null,"result":{"outcome":"succeeded","runtime":{"state":"running","pid":1234,"since":"2026-11-09T16:27:54Z","exit":null}}}}
+{"type":"get_operation","request_id":"00000000-0000-0000-0000-000000000005","operation_id":"00000000-0000-0000-0000-000000000006"}
+{"type":"error","request_id":"00000000-0000-0000-0000-000000000005","error":{"code":"operation_not_found","message":"Unknown operation"}}
