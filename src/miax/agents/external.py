@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from miax.context import NewEntry
 from miax.context.records import now
+from miax.observe import guard_task, span, use
 
 from .agent import AgentEvent, AgentInfo, Inbound
 from .profiles import AdvisoryLimits, AgentProfile, ModelChoice
@@ -225,7 +226,8 @@ class ExternalAgent:
         return self.status != 'stopped'
 
     def start(self, *, hold=None) -> None:
-        self._task = asyncio.create_task(self._run(), name=f'miax-external:{self.id}')
+        with use(None):
+            self._task = guard_task(asyncio.create_task(self._run(), name=f'miax-external:{self.id}'), logger=log)
 
     def send(self, inbound: Inbound) -> None:
         self._inbox.put_nowait(inbound)
@@ -272,53 +274,62 @@ class ExternalAgent:
                     break
                 batch.append(item)
             self._request_id = first.request_id
-            self._set('working')
-            new = [NewEntry(item.role, item.content, author=item.sender,
-                            data={**item.data, **({'request_id': item.request_id} if item.request_id else {})})
-                   for item in batch if not item.recorded]
-            if new:
-                await self.runtime.contexts.append(self.context_id, new, agent_id=self.id)
-            await self._work(status='in_progress')
-            final, failure, last = None, None, None
-            try:
-                async for event in self.adapter.run('\n\n'.join(item.content for item in batch),
-                                                    session=self.session, cwd=self.cwd):
-                    if event.kind == 'session':
-                        self.session = event.text
-                    elif event.kind == 'text' and event.text:
-                        last = event.text
-                        await self._append('assistant', event.text)
-                        self._emit('message', text=event.text, final=False)
-                    elif event.kind == 'tool':
-                        await self._append('event', _summary(event), external_tool=event.text)
-                        self._emit('tool_call', name=event.text, arguments=dict(event.data))
-                    elif event.kind == 'result':
-                        final = event.text or last
-                        if event.text and event.text != last:
-                            await self._append('assistant', event.text, result=True)
-                    elif event.kind == 'error':
-                        failure = event.text
-                        await self._append('event', f'Error: {event.text}', error=True)
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                log.exception('External agent %s failed', self.id)
-                failure = str(error)
-            if failure and not final:
-                self._emit('error', message=failure)
-                await self._work(status='blocked', note=failure[:MAX_MIRRORED])
-                self.runtime._turn_failed(self, RuntimeError(failure))
-            else:
-                final = final or last
-                self._emit('message', text=final or '', final=True)
-                await self._work(status='done', result=(final or '')[:MAX_MIRRORED])
-                self.runtime._turn_finished(self, final, batch)
+            with span('agent.turn', parent=None if self.parent_id or first.role == 'event' else first.trace,
+                      link=first.trace if self.parent_id or first.role == 'event' else None, logger=log,
+                      agent_id=self.id, context_id=self.context_id, request_id=first.request_id,
+                      adapter=self.adapter.id, inputs=len(batch), sender=first.sender) as step:
+                await self._turn(batch, step)
             self._set('idle')
             self._request_id = None
+
+    async def _turn(self, batch, step) -> None:
+        self._set('working')
+        new = [NewEntry(item.role, item.content, author=item.sender,
+                        data={**item.data, **({'request_id': item.request_id} if item.request_id else {})})
+               for item in batch if not item.recorded]
+        if new:
+            await self.runtime.contexts.append(self.context_id, new, agent_id=self.id)
+        await self._work(status='in_progress')
+        final, failure, last = None, None, None
+        try:
+            async for event in self.adapter.run('\n\n'.join(item.content for item in batch),
+                                                session=self.session, cwd=self.cwd):
+                if event.kind == 'session':
+                    self.session = event.text
+                elif event.kind == 'text' and event.text:
+                    last = event.text
+                    await self._append('assistant', event.text)
+                    self._emit('message', text=event.text, final=False)
+                elif event.kind == 'tool':
+                    await self._append('event', _summary(event), external_tool=event.text)
+                    self._emit('tool_call', name=event.text, arguments=dict(event.data))
+                elif event.kind == 'result':
+                    final = event.text or last
+                    if event.text and event.text != last:
+                        await self._append('assistant', event.text, result=True)
+                elif event.kind == 'error':
+                    failure = event.text
+                    await self._append('event', f'Error: {event.text}', error=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            step.fail(getattr(error, 'code', None) or 'external_agent_failed', error)
+            failure = str(error)
+        if failure and not final:
+            if step.outcome == 'ok':
+                step.fail('external_agent_failed')
+            self._emit('error', message=failure)
+            await self._work(status='blocked', note=failure[:MAX_MIRRORED])
+            self.runtime._turn_failed(self, RuntimeError(failure))
+        else:
+            final = final or last
+            self._emit('message', text=final or '', final=True)
+            await self._work(status='done', result=(final or '')[:MAX_MIRRORED])
+            self.runtime._turn_finished(self, final, batch)
 
     async def _work(self, **changes) -> None:
         if self.work_item_id:
             try:
                 await self.runtime.update_work(self.work_item_id, by=self.id, notify=False, **changes)
             except Exception:
-                log.exception('Updating work item for %s failed', self.id)
+                log.exception('Updating work item for %s failed', self.id, extra={'event': 'agent.work_failed'})

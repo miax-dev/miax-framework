@@ -24,6 +24,7 @@ class ToolEngineModule(Module):
     def __init__(self, engine: ToolEngine | None = None, *, plugins: Iterable[ToolProvider] = ()):
         self.engine = engine or ToolEngine()
         self._plugins: list[ToolProvider] = list(plugins)
+        self._contributed: dict[str, tuple[ToolProvider, str]] = {}
         self._running = False
 
     @property
@@ -51,8 +52,7 @@ class ToolEngineModule(Module):
         self._running = True
         for plugin in self._plugins:
             self._add(plugin, 'plugin')
-        context.subscribe(TOOL_PROVIDER, lambda item: self._add(item.implementation, item.owner),
-                          lambda item: self.engine.remove_provider(item.implementation))
+        context.subscribe(TOOL_PROVIDER, self._contributed_added, self._contributed_removed)
         context.provide(TOOL_ENGINE, self.engine)
 
     async def prepare_stop(self) -> None:
@@ -61,6 +61,7 @@ class ToolEngineModule(Module):
     async def stop(self) -> None:
         await self.engine.aclose()
         self._running = False
+        self._contributed.clear()
         for provider in self.engine.providers:
             self.engine.remove_provider(provider)
         for failure in self.engine.provider_failures:
@@ -69,13 +70,35 @@ class ToolEngineModule(Module):
             try:
                 await _close(plugin)
             except Exception:
-                log.exception('Tool plugin %s did not close cleanly', getattr(plugin, 'id', plugin))
+                log.exception('Tool plugin %s did not close cleanly', getattr(plugin, 'id', plugin),
+                              extra={'event': 'tool.plugin_close_failed'})
+
+    def _contributed_added(self, item) -> None:
+        provider, owner = item.implementation, item.owner
+        provider_id = getattr(provider, 'id', None)
+        previous = self._contributed.get(provider_id)
+        if previous is not None and previous[0] is not provider:
+            if previous[1] != owner:
+                self._add(provider, owner)  # Records the conflict; the id stays with its owner.
+                return
+            # The owner is being replaced: its successor registers before the old instance retires.
+            self.engine.remove_provider(previous[0])
+        self._contributed[provider_id] = (provider, owner)
+        self._add(provider, owner)
+
+    def _contributed_removed(self, item) -> None:
+        provider = item.implementation
+        provider_id = getattr(provider, 'id', None)
+        if self._contributed.get(provider_id, (None,))[0] is provider:
+            del self._contributed[provider_id]
+        self.engine.remove_provider(provider)
 
     def _add(self, provider: ToolProvider, source: str) -> None:
         try:
             self.engine.add_provider(provider)
         except ToolError as error:
-            log.error('Tool provider registration failed (%s): %s', source, error)
+            log.error('Tool provider registration failed (%s): %s', source, error,
+                      extra={'event': 'tool.registration_failed', 'attributes': {'source': source, 'code': error.code}})
 
 
 async def _close(plugin: object) -> None:

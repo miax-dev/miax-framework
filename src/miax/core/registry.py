@@ -96,4 +96,6 @@ class ContractRegistry:
         try:
             callback(registration)
         except Exception:  # noqa: BLE001
-            log.exception('Contract subscriber failed for %s', registration.contract)
+            log.exception('Contract subscriber failed for %s', registration.contract,
+                          extra={'event': 'contract.subscriber_failed',
+                                 'attributes': {'contract': registration.contract}})

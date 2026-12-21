@@ -33,6 +33,53 @@ memory changes, so a failed write leaves both unchanged. Error codes are
 `invalid_type`, `invalid_relation`, `unknown_identity`, `conflict`, `in_use`
 and `closed`.
 
+## Observability
+
+`miax.observe` records what components do in the shared
+[record format](contracts/observe-record-v1.md). See the
+[conventions](observability.md) for traces, errors and content.
+
+```python
+import logging
+from miax import observe
+
+log = logging.getLogger(__name__)
+
+async with observe.span('index.build', module='docs', files=12) as step:
+    built = await build()
+    step.set(entries=len(built))
+```
+
+`span(name, *, level=INFO, logger=None, new_trace=False, link=None, parent=...,
+**attributes)` opens a step under the current one, or a new trace when there is
+none. On exit it writes one record with `duration_ms` and
+`attributes.outcome` (`ok`, `error`, `cancelled`). An exception is recorded
+and re-raised: one with a string `code` is an expected failure, recorded as a
+warning without its stack; any other is an error with its stack. `step.set(**attributes)` adds
+metadata; `step.fail(code, error=None)` marks a failure that did not raise;
+`step.cancel()` marks cancellation. `new_trace=True` with `link=context` starts
+a linked trace for background work; `parent=context` continues a captured
+context, and `parent=None` starts a new trace. Keyword ids `request_id`,
+`context_id`, `agent_id` and `module` apply to the step and the steps inside it.
+
+`current()` returns the `TraceContext` (`trace_id`, `span_id`,
+`parent_span_id`, `link_trace_id`, `ids`) and `use(context)` runs a block in a
+captured one. `bind(**ids)` adds ids without a step. `traceparent()` and
+`parse_traceparent(header)` convert to and from the W3C header.
+
+Host functions: `JsonFormatter(component)` formats records; `ContextFilter()`
+captures trace context when a record is created and must be attached to a
+handler that hands records to another thread (for example `QueueHandler`).
+`record_fields(record, component)` returns the record as a dictionary and
+`redact(value)` applies the secret-redaction safety net.
+`set_slow_thresholds({'model.call': 30})` makes longer steps warnings.
+`enable_content(True)` lets `content(event, **payload)` write prompts, replies
+and tool data to the `miax.content` logger, which does not propagate; the host
+routes it to a separate file and sets its level to `DEBUG`.
+
+`create_task(coroutine, name=...)` and `guard_task(task)` record an exception
+that ends a background task as `task.failed`; cancellation is not a failure.
+
 ## Core
 
 Core owns the contract registry and constructs a `ModuleManager` as
@@ -219,7 +266,7 @@ by contributing `miax.tools.provider/1` (`TOOL_PROVIDER`), for example
 (agent tools). The Tool Engine subscribes to that contribution and removes the
 tools when the owner stops; the module manager only routes it. Each accepted tool gets a new
 `Identity`. A tool name is 1-64 characters of letters, digits, `_`, and `-`.
-A tool is keyed by provider id and name, so two providers may offer the same
+When a module is replaced, its successor's provider takes over the same id; a provider id that a different module owns still conflicts. A tool is keyed by provider id and name, so two providers may offer the same
 name. A tool identity is minted separately.
 
 `RegisteredTool` is immutable. `parameters`, `output`, and `definition` return
@@ -898,6 +945,16 @@ contributes them as `TOOL_PROVIDER`, and context tools come from the context
 service's owner. A host without modules adds them with
 `tool_engine.add_provider(...)`. If no Tool Engine is supplied, agents offer no tools, but automatic
 context assembly and text inference still work.
+
+`AgentRuntimeModule(factory)` (`miax.agents/1`) lets a host load the runtime as a module. It requires
+`miax.neural/1` and `miax.context/1`, which exist only once their modules run, so it takes a
+factory instead of a built runtime. At each start it calls
+`factory(neural_engine, context_service)` with the active providers and fills in the
+Event Engine and Tool Engine if the runtime has none. The host decides everything else the factory
+builds: profiles, work board and external agent adapters. It opens the runtime, provides
+`AGENT_RUNTIME` and the runtime's tools, and closes the runtime on stop, so a restart builds a new one.
+While any agent is running the module is in use, so the module manager refuses to replace it
+(`module_busy`) instead of leaving the agents in the retired runtime.
 
 An optional `request_id` keeps that input separate from other inbox messages
 and is copied to its `AgentEvent.request_id`, including fast-responder events.

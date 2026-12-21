@@ -328,6 +328,34 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
                 await core.modules.stop()
                 self.assertEqual(engine.specs(), ())
 
+    async def test_replacing_a_module_keeps_its_tool_provider_under_the_same_id(self):
+        def versioned(label):
+            tools = NativeTools('state.tools')
+            tools.add(ToolDefinition('where', 'Report the version'), lambda: label)
+            return FunctionModule('state', version=label, provides=(TOOL_PROVIDER,),
+                                  start=lambda _context: {TOOL_PROVIDER: tools})
+
+        engine = ToolEngine()
+        core = Core()
+        core.modules.add(ToolEngineModule(engine))
+        core.modules.add(versioned('1'))
+        await core.modules.start()
+        self.assertEqual((await engine.invoke('where', {})).content, '1')
+        await core.modules.replace_module('state', versioned('2'))
+        self.assertEqual([spec.provider_id for spec in engine.specs()], ['state.tools'])
+        self.assertEqual((await engine.invoke('where', {})).content, '2')
+        # Another module may not take over an id that a different module owns.
+        clash = NativeTools('state.tools')
+        clash.add(ToolDefinition('other', 'Other'), lambda: 'x')
+        core.modules.add(owner(clash, id='intruder'))
+        await core.modules.start_module('intruder')
+        self.assertEqual((await engine.invoke('where', {})).content, '2')
+        self.assertEqual((await engine.invoke('other', {})).code, 'unknown_tool')
+        await core.modules.replace_module('state', versioned('3'))
+        self.assertEqual((await engine.invoke('where', {})).content, '3')
+        await core.modules.stop()
+        self.assertEqual(engine.specs(), ())
+
     async def test_provider_failure_is_scoped_visible_and_retryable(self):
         class Unavailable(NativeTools):
             def __init__(self):
@@ -545,7 +573,7 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
         core.modules.add(owner(provider))
         core.modules.add(ToolEngineModule(engine))
         await core.modules.start()
-        with self.assertLogs('miax.tools', level='ERROR'):
+        with self.assertLogs('miax.tools', level='WARNING'):
             result = await asyncio.wait_for(engine.invoke('stop', {}), 1)
         self.assertEqual(result.code, 'failed')
         self.assertIn('cannot wait for itself', result.content)

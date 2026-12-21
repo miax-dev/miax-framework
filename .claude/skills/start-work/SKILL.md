@@ -9,10 +9,8 @@ description: Start a scoped bug fix, feature or documentation change with the co
 
 1. Read `AGENTS.md`, project context, the current focus, and active work records.
    Inspect the branch and working tree; do not switch away from unrelated local work.
-2. Fetch `origin/develop`. Use `feature/<name>` from it unless the maintainer
-   assigned a branch or asked you to continue existing work.
+2. Fetch `origin/develop` and create the branch `AGENTS.md`, Branches names,
+   unless the maintainer assigned one or asked you to continue existing work.
 3. Run `just work new <name> <tier>`; fill in the goal, issue link, and next step.
-   Leave `Issue: pending` if an issue cannot be linked.
-4. A small fix needs a clear goal. For a feature, architecture or library
-   choice, agree the design before implementing. Use `design-discussion`.
+4. Plan by tier (`AGENTS.md`, Planning). For Tier 1, use `design-discussion`.
 5. If multiple repositories are involved, use `cross-repo-change`.
