@@ -7,8 +7,9 @@ description: Propose or supersede a durable architectural decision without rewri
 
 # Record a decision
 
-1. Reserve ADRs for consequential or hard-to-reverse choices. Read existing
-   ADRs and use the repository's template, if present.
+1. Check that the choice belongs in an ADR (`AGENTS.md`, Decisions): a
+   product or technical decision, not how we work. Read existing ADRs and use
+   the repository's template, if present.
 2. Draft a Proposed record with context, options, tradeoffs and consequences.
    Only the maintainer can accept a decision.
 3. If an accepted record conflicts with new evidence, propose a new ADR

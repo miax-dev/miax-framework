@@ -6,9 +6,6 @@ repository.
 - Prepare releases on `release/<version>`; start released hotfixes on
   `hotfix/<name>` from `master`. Do not create releases/tags as part of ordinary
   development.
-- Use normal merge commits (`git merge --no-ff`); never squash merge.
-- A submodule checkout can be detached. Fetch and create the appropriate
-  feature branch before making framework changes; preserve any local work.
 - When consumer integration is in scope, publish framework changes before
   updating the parent's pinned reference. Never stage framework source as
   ordinary parent files.
@@ -50,35 +47,87 @@ repository.
 <!-- BEGIN GENERATED: shared-agent-rules -->
 ## Shared development workflow
 
-- Run `just setup` once to install checkout-local hooks, then `just check` to
-  run supported checks. Install `just`, `lefthook`, Bash and Python 3; add
-  ShellCheck and Gitleaks for the shell and secret checks.
-- Read the component's README, project context and relevant decisions before
-  editing. If present, read `docs/context.md` and the current work file.
-- Develop on `feature/<name>` from `develop`, not on a detached checkout or on
-  `next`, `develop`, or `master`. Preserve local changes and use the same
-  feature name across components for coordinated work.
-- Use Conventional Commits and keep changes coherent. On a feature branch,
-  temporary `wip:` or `fixup!` commits are fine; tidy them before integration.
-  Do not squash merge or rewrite shared history.
-- Keep the goal, decisions, progress, next action and issue in
-  `docs/work/<name>/work.md`. The `- Branch:` line names the feature branch.
-  Use `Issue: pending` when the issue cannot be linked yet.
-- For a small fix, write the goal and proceed. Discuss a feature, architectural
-  change or library choice first and get design approval before implementing it.
-  Only the maintainer accepts or supersedes a decision record.
-- **Show:** run the local checks, update the work file, then request approval
-  to merge into `next` with `--no-ff`. Graduation from `next` to `develop` is
-  one pull request with a digest for human review.
-- **Ask:** go directly to a pull request against `develop` for interface or
-  contract changes, decision acceptance or supersession, release or signing
-  changes, security, user data deletion or migration, and new third-party
-  dependencies. If unsure, treat it as Ask. Wait for human review.
-- Push feature branches freely. Get explicit approval before pushing or
-  merging into `next`, `develop`, or `master`. Do not bypass hooks.
-- Update affected documentation and contracts with the change. Report checks
-  that fail or cannot run. Keep shared tooling usable across platforms.
+These rules apply to every repository in the workspace. They are generated
+from the workspace's `tools/agent-rules/shared.md`; edit them there, never
+here. Why each one exists is in the workspace's `docs/standards.md`.
 
-Workflow skills are in `.claude/skills/`. Use `start-work`, `resume-work`,
-`self-review`, and `finish-work` for the usual flow.
+### Checks
+
+- Run `just setup` once to install checkout-local hooks, then `just check`
+  before saying work is done. Install `just`, `lefthook`, Bash and Python 3;
+  add ShellCheck and Gitleaks for the shell and secret checks.
+- Report checks that fail or cannot run. Never bypass hooks.
+
+### Branches
+
+- One unit of work is one `feature/<name>` branch from `develop`. Work across
+  repositories uses the same name in each. Preserve local changes; do not
+  work on a detached checkout.
+- Push your feature branch freely. When `just check` passes and the work file
+  is current, merge it into `next` with `git merge --no-ff`. No need to ask.
+- Never commit on, merge into, or push `develop` or `master`. The maintainer
+  graduates `next` into `develop`.
+- No squash merges, and never rewrite shared history.
+
+### Show and Ask
+
+- Record in the work file whether finished work is Show or Ask. Ask covers
+  contracts between components (IPC, CLI, protocol, module manifest,
+  framework public API); proposing, accepting or superseding an ADR;
+  release, packaging, signing or appcast changes; security (credentials,
+  permissions, entitlements, network exposure, auth); deleting or migrating
+  user data; a new third-party dependency. Everything else is Show. When
+  unsure, it is Ask.
+- Both go to `next`. The graduation digest lists Ask work first, so the
+  maintainer reviews it before it reaches `develop`.
+
+### Commits
+
+- Conventional Commits: `type(scope): summary`, types `feat fix docs style
+  refactor perf test build ci chore revert`, subject within 100 characters.
+- One coherent change per commit; explain the why in the body when it is not
+  obvious. Cross-repository work adds `Requires: <repo> <branch>`; providers
+  merge before consumers.
+- `wip:` and `fixup!` commits are fine on a feature branch. Tidy them before
+  merging into `next`: `git rebase -i --autosquash develop`, then
+  `git push --force-with-lease` (your own feature branch only).
+
+### Planning
+
+- Propose a tier; the maintainer may change it. When unsure, Tier 1.
+- Tier 0 (bug fix, small tweak, typo): write a one-line goal and proceed.
+- Tier 1 (feature, module, architecture, library choice): research, then
+  present one decision at a time with options, tradeoffs and a
+  recommendation. Record the result in `docs/work/<name>/design.md`. No code
+  until the maintainer approves it. If the design must change, stop and ask.
+
+### Work files
+
+- Each unit of work has `docs/work/<name>/work.md`: goal, decisions,
+  progress, next step, issue. Start with `just work new <name> [tier]`; read
+  it before resuming; update it before you stop.
+- Its `- Branch:` line names the feature branch; merging into `next` is
+  rejected otherwise. Use `Issue: pending` when an issue cannot be linked.
+- `docs/work/STATUS.md` is generated: run `just work status`, never edit it.
+
+### Decisions
+
+- ADRs in `docs/decisions/` record product and technical decisions:
+  architecture, contracts, data formats, key dependencies, security stance,
+  platforms. Cross-repository ones live in the workspace.
+- How we work is not an ADR: its rules are here, its reasons in the
+  workspace's `docs/standards.md`.
+- Follow accepted ADRs. If one blocks the work, stop and propose a
+  superseding ADR; no workarounds. Agents propose; only the maintainer
+  accepts.
+
+### Documentation
+
+- Update affected docs, diagrams and contracts in the same branch.
+- Link to the document that owns a fact instead of restating it. Never edit
+  generated files or sections by hand.
+- Do not assume one operating system; shell scripts run on bash 3.2.
+
+Workflow skills are in `.claude/skills/`: `start-work`, `resume-work`,
+`self-review` and `finish-work` cover the usual flow.
 <!-- END GENERATED: shared-agent-rules -->

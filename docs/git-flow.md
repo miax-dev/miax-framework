@@ -1,8 +1,9 @@
 # Git Flow workflow
 
-This repository uses `master` and `develop`. The user's preference is normal
-merge commits that preserve individual commits; squash merging is disabled on
-GitHub. The workflow uses ordinary Git commands, not a required git-flow plugin.
+The commands for this repository's branch flow. The rules are in
+[`AGENTS.md`](../AGENTS.md) (Shared development workflow); this page shows how
+to carry them out and does not restate them. The workflow uses ordinary Git
+commands, not a required git-flow plugin.
 
 ## Branch roles
 
@@ -10,8 +11,8 @@ GitHub. The workflow uses ordinary Git commands, not a required git-flow plugin.
 | --- | --- | --- |
 | `master` | existing bootstrap history | Release line; no routine development |
 | `develop` | `master` initially | Reviewed integration and GitHub default branch |
-| `next` | `develop` | Queue for finished Show work before human graduation |
-| `feature/<name>` | `develop` | Focused development; Show merges into `next`, Ask goes to a PR against `develop` |
+| `next` | `develop` | Where finished work collects before the maintainer graduates it |
+| `feature/<name>` | `develop` | Focused development; merges into `next` |
 | `release/<version>` | `develop` | Stabilize a planned release; merge into `master` and back into `develop` |
 | `hotfix/<name>` | `master` | Fix a released version; merge into `master` and back into `develop` (or an active release branch) |
 
@@ -37,8 +38,8 @@ Make focused commits and run relevant checks. Push with an upstream when ready:
 git push -u origin feature/<name>
 ```
 
-Classify finished work using [`AGENTS.md`](../AGENTS.md). For Ask work, use a
-pull request to `develop`. For approved Show work, integrate locally:
+Record whether the work is Show or Ask in its work file, then merge it into
+`next`:
 
 ```sh
 git switch next
@@ -48,8 +49,8 @@ git push origin next
 ```
 
 `pull --ff-only` synchronizes the local branch. `merge --no-ff` preserves each
-feature's commits. Graduate `next` into `develop` with a pull request and select
-**Create a merge commit**. Do not squash or rewrite shared history.
+feature's commits. The maintainer graduates `next` into `develop` with a pull
+request using **Create a merge commit**.
 
 ## Releases and hotfixes
 
@@ -95,6 +96,6 @@ Do not update/reset through uncommitted framework work.
 The GitHub repository defaults to `develop`. `master` is retained for releases;
 `main` is not a development branch. `just setup` installs the local Git hooks.
 It does not enable server-side branch protection or change global Git settings.
-GitHub allows merge commits and disallows squash merging.
+GitHub allows merge commits only.
 
 Reference: [original Git Flow model](https://nvie.com/posts/a-successful-git-branching-model/).

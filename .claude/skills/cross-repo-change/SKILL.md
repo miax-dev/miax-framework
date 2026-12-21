@@ -13,5 +13,4 @@ description: Coordinate one change across component repositories without silentl
    in commit bodies, and validate the provider and consumer together.
 3. Do not stage the parent workspace's gitlinks as part of ordinary development.
    Commit a component dependency pin only when expected and tested.
-4. Get approval for integration. Integrate providers first and keep changes
-   with external contract impact on the Ask route.
+4. Integrate providers before consumers (`AGENTS.md`, Commits and Branches).
