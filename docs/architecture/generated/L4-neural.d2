@@ -586,16 +586,22 @@ direction: down
   "+run(neural, reference, messages, tools, settings, stream, authorize)": "AsyncIterator[RecoveryEvent]"
 }
 "miax.neural.request": "miax.neural.request" {class: boundary; link: "../../../src/miax/neural/request.py"}
+"miax.neural.request"."(module)": {
+  shape: class
+  class: module-members
+  label: "request (module level)"
+  "-_plain(value)": "Any"
+}
 "miax.neural.request"."InferenceOperation": {
   shape: class
-  link: "../../../src/miax/neural/request.py#L22"
+  link: "../../../src/miax/neural/request.py#L25"
   "+initial_output()": "Output"
   "+run()": "AsyncGenerator[Delta | ReceiptUpdate, None]"
   "+accumulate(output, delta)": "Output"
 }
 "miax.neural.request"."RequestReceipt": {
   shape: class
-  link: "../../../src/miax/neural/request.py#L35"
+  link: "../../../src/miax/neural/request.py#L38"
   "+submitted_at": "datetime"
   "+started_at": "datetime | None"
   "+finished_at": "datetime | None"
@@ -603,18 +609,18 @@ direction: down
 }
 "miax.neural.request"."ReceiptUpdate": {
   shape: class
-  link: "../../../src/miax/neural/request.py#L45"
+  link: "../../../src/miax/neural/request.py#L48"
   "+receipt": "InferenceReceipt"
 }
 "miax.neural.request"."InferenceFailure": {
   shape: class
-  link: "../../../src/miax/neural/request.py#L50"
+  link: "../../../src/miax/neural/request.py#L53"
   "+code": "str"
   "+message": "str"
 }
 "miax.neural.request"."InferenceSnapshot": {
   shape: class
-  link: "../../../src/miax/neural/request.py#L56"
+  link: "../../../src/miax/neural/request.py#L59"
   "+request_id": "Identity"
   "+revision": "int"
   "+status": "RequestStatus"
@@ -625,24 +631,24 @@ direction: down
 }
 "miax.neural.request"."InferenceDelta": {
   shape: class
-  link: "../../../src/miax/neural/request.py#L70"
+  link: "../../../src/miax/neural/request.py#L73"
   "+request_id": "Identity"
   "+revision": "int"
   "+delta": "Delta"
 }
 "miax.neural.request"."InferenceCancelled": {
   shape: class
-  link: "../../../src/miax/neural/request.py#L79"
+  link: "../../../src/miax/neural/request.py#L82"
   "+__init__()": " "
 }
 "miax.neural.request"."ObserverLagged": {
   shape: class
-  link: "../../../src/miax/neural/request.py#L84"
+  link: "../../../src/miax/neural/request.py#L87"
   "+__init__()": " "
 }
 "miax.neural.request"."RequestHandle": {
   shape: class
-  link: "../../../src/miax/neural/request.py#L89"
+  link: "../../../src/miax/neural/request.py#L92"
   "+id": " "
   "-_snapshot": " "
   "-_observer_buffer": " "
@@ -660,6 +666,7 @@ direction: down
   "-_finish(status, error)": "None"
   "-_task_finished(task)": "None"
   "-async _run(operation)": "None"
+  "-async _execute(operation, step, first)": "None"
 }
 "miax.neural.speech.contracts": "miax.neural.speech.contracts" {class: boundary; link: "../../../src/miax/neural/speech/contracts.py"}
 "miax.neural.speech.contracts"."(module)": {

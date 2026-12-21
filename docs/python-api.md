@@ -33,6 +33,52 @@ memory changes, so a failed write leaves both unchanged. Error codes are
 `invalid_type`, `invalid_relation`, `unknown_identity`, `conflict`, `in_use`
 and `closed`.
 
+## Observability
+
+`miax.observe` records what components do in the shared
+[record format](contracts/observe-record-v1.md). See the
+[conventions](observability.md) for traces, errors and content.
+
+```python
+import logging
+from miax import observe
+
+log = logging.getLogger(__name__)
+
+async with observe.span('index.build', module='docs', files=12) as step:
+    built = await build()
+    step.set(entries=len(built))
+```
+
+`span(name, *, level=INFO, logger=None, new_trace=False, link=None, parent=...,
+**attributes)` opens a step under the current one, or a new trace when there is
+none. On exit it writes one record with `duration_ms` and
+`attributes.outcome` (`ok`, `error`, `cancelled`). An exception is recorded
+with its type, `code` and stack and re-raised. `step.set(**attributes)` adds
+metadata; `step.fail(code, error=None)` marks a failure that did not raise;
+`step.cancel()` marks cancellation. `new_trace=True` with `link=context` starts
+a linked trace for background work; `parent=context` continues a captured
+context, and `parent=None` starts a new trace. Keyword ids `request_id`,
+`context_id`, `agent_id` and `module` apply to the step and the steps inside it.
+
+`current()` returns the `TraceContext` (`trace_id`, `span_id`,
+`parent_span_id`, `link_trace_id`, `ids`) and `use(context)` runs a block in a
+captured one. `bind(**ids)` adds ids without a step. `traceparent()` and
+`parse_traceparent(header)` convert to and from the W3C header.
+
+Host functions: `JsonFormatter(component)` formats records; `ContextFilter()`
+captures trace context when a record is created and must be attached to a
+handler that hands records to another thread (for example `QueueHandler`).
+`record_fields(record, component)` returns the record as a dictionary and
+`redact(value)` applies the secret-redaction safety net.
+`set_slow_thresholds({'model.call': 30})` makes longer steps warnings.
+`enable_content(True)` lets `content(event, **payload)` write prompts, replies
+and tool data to the `miax.content` logger, which does not propagate; the host
+routes it to a separate file and sets its level to `DEBUG`.
+
+`create_task(coroutine, name=...)` and `guard_task(task)` record an exception
+that ends a background task as `task.failed`; cancellation is not a failure.
+
 ## Core
 
 Core owns the contract registry and constructs a `ModuleManager` as

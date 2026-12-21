@@ -325,7 +325,7 @@ direction: down
 }
 "miax.context.service"."TopicView": {
   shape: class
-  link: "../../../src/miax/context/service.py#L27"
+  link: "../../../src/miax/context/service.py#L29"
   "+topic": "Topic"
   "+memories": "tuple[Memory, ...]"
   "+entries": "tuple[Entry, ...]"
@@ -333,7 +333,7 @@ direction: down
 }
 "miax.context.service"."ContextService": {
   shape: class
-  link: "../../../src/miax/context/service.py#L34"
+  link: "../../../src/miax/context/service.py#L36"
   "+store": "ContextStore"
   "+device": "str | None"
   "+embedder": "Embedder | None"
@@ -366,6 +366,7 @@ direction: down
   "+async relate(source_id, relation, target_id)": "None"
   "+async note_entity(name, kind, aliases, refs)": "Entity"
   "+async recall(query, kinds, context_ids, limit, rerank)": "RecallResult"
+  "-async _recall(query, kinds, context_ids, limit, rerank)": "RecallResult"
   "-async _entity_candidates(query, kinds)": " "
   "-async _graph_candidates(seeds, kinds)": " "
   "-async _hits(fused)": "list[RecallHit]"
