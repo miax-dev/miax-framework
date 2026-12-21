@@ -4,6 +4,8 @@ Status: initial protocol contract for the optional MIAX supervisor. It defines
 the wire messages, not the supervisor's service installation or runtime policy.
 The Rust types are in `supervisor/protocol`; clients in other languages use the
 same JSON shapes.
+See the [v1.0 schema and shared fixture](contracts/supervisor-control-v1.md)
+for language-neutral conformance tests.
 
 ## Framing and negotiation
 

@@ -7,6 +7,10 @@ trusted signing keys, catalog URL, update channel, directories and catalog
 contents. New component releases only need new catalog entries; the
 supervisor code does not change.
 
+The machine-readable catalog-body contract is
+[package-catalog-v1](contracts/package-catalog-v1.md), including the schema
+and shared fixtures. The existing `schema_version: 1` is unchanged.
+
 ## Explicit local builds
 
 `[packages].local_bundle_directory` selects `bundle.json` in an

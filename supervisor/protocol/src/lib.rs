@@ -634,6 +634,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shared_v1_exchange_round_trips_through_the_wire_codec() {
+        let fixture = include_str!("../../../docs/contracts/fixtures/supervisor-control-v1.jsonl");
+        for frame in fixture.split_inclusive('\n') {
+            let expected: serde_json::Value = serde_json::from_str(frame).unwrap();
+            let encoded = match expected["type"].as_str().unwrap() {
+                "hello" | "request" | "get_operation" => {
+                    encode_frame(&decode_frame::<ClientMessage>(frame.as_bytes()).unwrap())
+                }
+                _ => encode_frame(&decode_frame::<ServerMessage>(frame.as_bytes()).unwrap()),
+            }
+            .unwrap();
+            assert_eq!(encoded.last(), Some(&b'\n'));
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&encoded).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn selects_only_a_supported_protocol_version() {
         let supported_versions = ProtocolVersionRange {
             major: 1,

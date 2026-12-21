@@ -6,7 +6,7 @@ root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1
 failed=0
 
-# shellcheck disable=SC2329 # invoked through step
+# shellcheck disable=SC2317,SC2329 # invoked through step (SC2317 before 0.10)
 component_checks() (
   # Git hook state must not leak into tests that create other repositories.
   vars=$(git rev-parse --local-env-vars) || exit 1

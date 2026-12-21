@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MIAX supervisor control frame v1.0",
+  "type": "object",
+  "required": ["type"],
+  "properties": {
+    "request_id": { "anyOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }] },
+    "operation_id": { "$ref": "#/$defs/id" }
+  },
+  "oneOf": [
+    { "properties": { "type": { "const": "hello" }, "supported_versions": { "$ref": "#/$defs/range" } }, "required": ["supported_versions"] },
+    { "properties": { "type": { "const": "hello_accepted" }, "selected_version": { "$ref": "#/$defs/version" } }, "required": ["selected_version"] },
+    { "properties": { "type": { "const": "request" }, "request_id": { "$ref": "#/$defs/id" }, "command": { "enum": ["status", "start", "stop", "restart", "enable", "disable", "repair", "list_packages", "check_updates", "install", "install_local_import", "update", "remove", "rollback", "cancel_operation"] } }, "required": ["request_id", "command"] },
+    { "properties": { "type": { "const": "get_operation" }, "request_id": { "$ref": "#/$defs/id" } }, "required": ["request_id", "operation_id"] },
+    { "properties": { "type": { "const": "request_accepted" }, "request_id": { "$ref": "#/$defs/id" } }, "required": ["request_id", "operation_id"] },
+    { "properties": { "type": { "const": "response" }, "request_id": { "$ref": "#/$defs/id" }, "response": { "$ref": "#/$defs/response" } }, "required": ["request_id", "response"] },
+    { "properties": { "type": { "const": "operation" }, "request_id": { "$ref": "#/$defs/id" }, "operation": { "$ref": "#/$defs/operation" } }, "required": ["request_id", "operation"] },
+    { "properties": { "type": { "const": "operation_progress" } }, "$ref": "#/$defs/progress" },
+    { "properties": { "type": { "const": "operation_finished" }, "result": { "$ref": "#/$defs/result" } }, "required": ["operation_id", "result"] },
+    { "properties": { "type": { "const": "error" }, "request_id": { "type": ["string", "null"] }, "error": { "$ref": "#/$defs/error" } }, "required": ["error"] }
+  ],
+  "$defs": {
+    "id": { "type": "string", "format": "uuid" },
+    "uint": { "type": "integer", "minimum": 0 },
+    "u16": { "$ref": "#/$defs/uint", "maximum": 65535 },
+    "version": {
+      "type": "object", "required": ["major", "minor"],
+      "properties": { "major": { "$ref": "#/$defs/u16" }, "minor": { "$ref": "#/$defs/u16" } }
+    },
+    "range": {
+      "type": "object", "required": ["major", "minimum_minor", "maximum_minor"],
+      "properties": { "major": { "$ref": "#/$defs/u16" }, "minimum_minor": { "$ref": "#/$defs/u16" }, "maximum_minor": { "$ref": "#/$defs/u16" } }
+    },
+    "runtime": {
+      "type": "object", "required": ["state"],
+      "properties": {
+        "state": { "enum": ["stopped", "starting", "running", "stopping", "failed"] },
+        "pid": { "type": ["integer", "null"], "minimum": 0 },
+        "since": { "type": ["string", "null"], "format": "date-time" },
+        "exit": {
+          "type": ["object", "null"], "required": ["requested", "at"],
+          "properties": { "code": { "type": ["integer", "null"] }, "signal": { "type": ["integer", "null"] }, "requested": { "type": "boolean" }, "at": { "type": "string", "format": "date-time" } }
+        }
+      }
+    },
+    "supervisor": {
+      "type": "object", "required": ["lifecycle", "version"],
+      "properties": {
+        "lifecycle": { "enum": ["running", "paused", "stopped", "disabled", "recovering", "needs_repair"] },
+        "version": { "type": "string" },
+        "launched_by_launcher": { "type": "boolean" },
+        "message": { "type": ["string", "null"] },
+        "recovery": {
+          "type": ["object", "null"], "required": ["attempt"],
+          "properties": { "attempt": { "$ref": "#/$defs/uint" }, "next_attempt_at": { "type": ["string", "null"], "format": "date-time" } }
+        }
+      }
+    },
+    "response": {
+      "type": "object", "required": ["kind"],
+      "oneOf": [
+        { "properties": { "kind": { "const": "status" }, "runtime": { "$ref": "#/$defs/runtime" }, "supervisor": { "$ref": "#/$defs/supervisor" }, "packages": { "type": ["object", "null"] } }, "required": ["runtime", "supervisor"] },
+        { "properties": { "kind": { "const": "packages" }, "packages": { "type": "array", "items": { "$ref": "#/$defs/package" } }, "catalog": { "type": ["object", "null"] } }, "required": ["packages"] },
+        { "properties": { "kind": { "const": "updates" }, "channel": { "type": "string" }, "catalog_sequence": { "$ref": "#/$defs/uint" }, "checked_at": { "type": "string", "format": "date-time" }, "updates": { "type": "array", "items": { "$ref": "#/$defs/update" } }, "download_bytes": { "$ref": "#/$defs/uint" } }, "required": ["channel", "catalog_sequence", "checked_at", "updates", "download_bytes"] },
+        { "properties": { "kind": { "const": "operation_cancel_requested" }, "operation_id": { "type": "string", "format": "uuid" } }, "required": ["operation_id"] }
+      ]
+    },
+    "package": {
+      "type": "object", "required": ["id", "state"],
+      "properties": { "id": { "type": "string" }, "state": { "enum": ["absent", "installed", "incompatible", "damaged"] } }
+    },
+    "update": {
+      "type": "object", "required": ["id", "name", "kind", "action", "version", "download_bytes"],
+      "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string" }, "action": { "enum": ["install", "update", "downgrade", "reinstall"] }, "from_version": { "type": ["string", "null"] }, "version": { "type": "string" }, "download_bytes": { "$ref": "#/$defs/uint" } }
+    },
+    "progress": {
+      "type": "object", "required": ["operation_id", "sequence", "state"],
+      "properties": {
+        "operation_id": { "type": "string", "format": "uuid" },
+        "sequence": { "$ref": "#/$defs/uint" },
+        "state": { "enum": ["accepted", "running", "succeeded", "failed"] },
+        "percentage": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+        "message": { "type": ["string", "null"] }
+      }
+    },
+    "operation": {
+      "$ref": "#/$defs/progress",
+      "properties": { "result": { "anyOf": [{ "$ref": "#/$defs/result" }, { "type": "null" }] } }
+    },
+    "result": {
+      "type": "object", "required": ["outcome"],
+      "oneOf": [
+        { "properties": { "outcome": { "const": "succeeded" }, "runtime": { "anyOf": [{ "$ref": "#/$defs/runtime" }, { "type": "null" }] }, "packages": { "type": ["array", "null"], "items": { "$ref": "#/$defs/package" } } } },
+        { "properties": { "outcome": { "const": "failed" }, "error": { "$ref": "#/$defs/error" } }, "required": ["error"] }
+      ]
+    },
+    "error": {
+      "type": "object", "required": ["code", "message"],
+      "properties": { "code": { "type": "string" }, "message": { "type": "string" } }
+    }
+  }
+}
