@@ -147,14 +147,23 @@ class RecordTests(unittest.TestCase):
     def test_secrets_are_redacted_but_metadata_is_kept(self):
         logger = logging.getLogger('miax.test.redact')
         with Capture('miax.test.redact') as capture:
-            logger.warning('key sk-abcdefghijklmnopqrstuvwx and password=hunter2 and Bearer abcdefghijk', extra={
+            logger.warning('key sk-abcdefghijklmnopqrstuvwx and password=hunter2 and Bearer abc123def456ghi', extra={
                 'attributes': {'api_key': 'x', 'tokens_in': 12, 'nested': {'access_token': 'y'}}})
         (record,) = capture.records
         self.assertNotIn('sk-abc', record['message'])
         self.assertNotIn('hunter2', record['message'])
-        self.assertNotIn('abcdefghijk', record['message'])
+        self.assertNotIn('abc123def456ghi', record['message'])
         self.assertEqual(record['attributes'], {'api_key': observe.REDACTED, 'tokens_in': 12,
                                                 'nested': {'access_token': observe.REDACTED}})
+
+    def test_redaction_is_linear_and_leaves_words_alone(self):
+        import time
+        started = time.perf_counter()
+        observe.redact('a-' * 20000 + ' ' + '-'.join(['word'] * 20000))
+        self.assertLess(time.perf_counter() - started, 1)
+        for text in ('Using Basic configuration defaults', 'a bearer responsibility'):
+            self.assertEqual(observe.redact(text), text)
+        self.assertNotIn('dXNlcjpwYXNz', observe.redact('Authorization: Basic dXNlcjpwYXNzd29yZA=='))
 
     def test_formatted_records_match_the_contract(self):
         schema = json.loads((CONTRACTS / 'observe-record-v1.schema.json').read_text(encoding='utf-8'))
@@ -237,7 +246,7 @@ class InstrumentationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('time_to_first_token_ms', calls[0]['attributes'])
 
     async def test_delegated_work_runs_in_a_linked_trace(self):
-        provider = Scripted({'worker': [['Working.']]})
+        provider = Scripted({'worker': [['Working.']], 'main': [['Noted.']]})
         engine = NeuralEngine({'test': ModelConnection('test', 'Test', 'controlled', provider)})
         runtime = AgentRuntime(engine, ContextService(InMemoryStore()),
                                ProfileRegistry([profile('main', 'main'), profile('worker', 'worker')]))
@@ -248,9 +257,12 @@ class InstrumentationTests(unittest.IsolatedAsyncioTestCase):
             with observe.span('request') as request:
                 child = await runtime.start('worker', id='child', parent_id=main.id, task='Do it.')
             await child.idle()
+            await main.idle()
         turn = next(record for record in capture.events('agent.turn') if record['agent_id'] == 'child')
         self.assertNotEqual(turn['trace_id'], request.context.trace_id)
         self.assertEqual(turn['link_trace_id'], request.context.trace_id)
+        report = next(record for record in capture.events('agent.turn') if record['agent_id'] == 'main')
+        self.assertEqual(report['link_trace_id'], turn['trace_id'])
 
     async def test_a_failing_module_start_is_recorded_with_its_module(self):
         from miax.core import ContractRegistry, ModuleManager

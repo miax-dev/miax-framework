@@ -28,9 +28,11 @@ _PATTERNS = (
     re.compile(r'\bAKIA[0-9A-Z]{16}\b'),
     re.compile(r'\bAIza[0-9A-Za-z_\-]{35}\b'),
     re.compile(r'\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}'),
-    re.compile(r'(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{8,}'),
+    # A credential, not a word: it has a digit or a symbol, as tokens and base64 do.
+    re.compile(r'(?i)\b(bearer|basic)\s+(?=[A-Za-z0-9._~+/=\-]*[0-9._~+/=\-])[A-Za-z0-9._~+/=\-]{12,}'),
 )
-_ASSIGNMENT = re.compile(r'(?i)\b([A-Za-z_\-]*(?:password|passwd|secret|token|api[_-]?key|apikey))(\s*[=:]\s*)'
+# The prefix is bounded so long hyphenated text cannot make matching quadratic.
+_ASSIGNMENT = re.compile(r'(?i)\b([A-Za-z_\-]{0,40}(?:password|passwd|secret|token|api[_-]?key|apikey))(\s*[=:]\s*)'
                          r'("[^"]*"|\'[^\']*\'|[^\s,;&]+)')
 
 

@@ -255,22 +255,23 @@ class Agent:
             # reported work runs in its own trace, linked to the one that caused it.
             delegated = self.parent_id is not None or first.role == 'event'
             tokens = self.tokens
-            try:
-                with span('agent.turn', parent=None if delegated else first.trace,
-                          link=first.trace if delegated else None, logger=log, agent_id=self.id,
-                          context_id=self.context_id, request_id=first.request_id, profile=self.profile.id,
-                          inputs=len(batch), sender=first.sender) as step:
-                    try:
-                        final = await self._turn(batch)
-                    finally:
-                        step.set(tokens=self.tokens - tokens)
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                self._emit('error', code=getattr(error, 'code', type(error).__name__), message=str(error))
-                self.runtime._turn_failed(self, error)
-            else:
-                self.runtime._turn_finished(self, final, batch)
+            # Reports to the supervisor are sent inside the step, so they carry this trace.
+            with span('agent.turn', parent=None if delegated else first.trace,
+                      link=first.trace if delegated else None, logger=log, agent_id=self.id,
+                      context_id=self.context_id, request_id=first.request_id, profile=self.profile.id,
+                      inputs=len(batch), sender=first.sender) as step:
+                try:
+                    final = await self._turn(batch)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    step.fail(getattr(error, 'code', None) or 'turn_failed', error)
+                    self._emit('error', code=getattr(error, 'code', type(error).__name__), message=str(error))
+                    self.runtime._turn_failed(self, error)
+                else:
+                    self.runtime._turn_finished(self, final, batch)
+                finally:
+                    step.set(tokens=self.tokens - tokens)
             self._set('idle')
             self._request_id = None
 

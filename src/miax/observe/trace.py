@@ -148,7 +148,7 @@ class Span:
         self.attributes['code'] = code
         if error is not None:
             from .records import error_fields
-            self._error = error_fields(error)
+            self._error = error_fields(error, stack=not isinstance(getattr(error, 'code', None), str))
 
     def cancel(self) -> None:
         """Mark a step that stopped because it was cancelled."""
@@ -182,6 +182,8 @@ class Span:
             level = max(level, logging.ERROR if 'stack' in error_info else logging.WARNING)
         if self.outcome == 'error':
             level = max(level, logging.ERROR if error_info and 'stack' in error_info else logging.WARNING)
+        if error_info and not self.attributes.get('code') and error_info.get('code'):
+            self.attributes['code'] = error_info['code']
         threshold = _slow.get(self.name)
         if threshold is not None and duration > threshold * 1000:
             self.attributes.update(slow=True, slow_threshold_ms=round(threshold * 1000))
