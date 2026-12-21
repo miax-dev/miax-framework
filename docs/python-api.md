@@ -219,7 +219,7 @@ by contributing `miax.tools.provider/1` (`TOOL_PROVIDER`), for example
 (agent tools). The Tool Engine subscribes to that contribution and removes the
 tools when the owner stops; the module manager only routes it. Each accepted tool gets a new
 `Identity`. A tool name is 1-64 characters of letters, digits, `_`, and `-`.
-A tool is keyed by provider id and name, so two providers may offer the same
+When a module is replaced, its successor's provider takes over the same id; a provider id that a different module owns still conflicts. A tool is keyed by provider id and name, so two providers may offer the same
 name. A tool identity is minted separately.
 
 `RegisteredTool` is immutable. `parameters`, `output`, and `definition` return

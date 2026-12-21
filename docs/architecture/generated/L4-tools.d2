@@ -277,6 +277,7 @@ direction: down
   "+provides": " "
   "+engine": "ToolEngine | None"
   "-_plugins": "list[ToolProvider]"
+  "-_contributed": "dict[str, tuple[ToolProvider, str]]"
   "-_running": " "
   "+__init__(engine, plugins)": " "
   "+plugins (property)": "tuple[ToolProvider, ...]"
@@ -285,6 +286,8 @@ direction: down
   "+async start(context)": "None"
   "+async prepare_stop()": "None"
   "+async stop()": "None"
+  "-_contributed_added(item)": "None"
+  "-_contributed_removed(item)": "None"
   "-_add(provider, source)": "None"
 }
 "miax.tools.process": "miax.tools.process" {class: boundary; link: "../../../src/miax/tools/process.py"}
@@ -374,7 +377,7 @@ direction: down
 "miax.tools.engine"."ToolEngine" <-> "miax.tools.engine"."ToolRefusal": "_refusals" {class: has}
 "miax.tools.engine"."ToolEngine" <-> "miax.tools.engine"."_LiveTool": "_tools" {class: has}
 "miax.tools.module"."ToolEngineModule" <-> "miax.tools.engine"."ToolEngine": "engine" {class: has}
-"miax.tools.module"."ToolEngineModule" <-> "miax.tools.engine"."ToolProvider": "_plugins" {class: has}
+"miax.tools.module"."ToolEngineModule" <-> "miax.tools.engine"."ToolProvider": "_contributed" {class: has}
 "miax.tools.engine"."ToolInvocationContext" <-> "miax.tools.engine"."ToolInput": "inputs" {class: has}
 "miax.tools.engine"."_LiveTool" <-> "miax.tools.engine"."RegisteredTool": "tool" {class: has}
 "miax.tools.engine"."_LiveTool" <-> "miax.tools.engine"."ToolProvider": "provider" {class: has}
