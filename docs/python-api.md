@@ -906,6 +906,8 @@ factory instead of a built runtime. At each start it calls
 Event Engine and Tool Engine if the runtime has none. The host decides everything else the factory
 builds: profiles, work board and external agent adapters. It opens the runtime, provides
 `AGENT_RUNTIME` and the runtime's tools, and closes the runtime on stop, so a restart builds a new one.
+While any agent is running the module is in use, so the module manager refuses to replace it
+(`module_busy`) instead of leaving the agents in the retired runtime.
 
 An optional `request_id` keeps that input separate from other inbox messages
 and is copied to its `AgentEvent.request_id`, including fast-responder events.

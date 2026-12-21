@@ -17,6 +17,7 @@ Let a host load the agent runtime as a module. `AgentRuntimeModule` takes a fact
 ## Progress
 
 - 2026-12-21: Changed `AgentRuntimeModule`, added a test that starts it with the Neural, Tool and context modules and restarts it, and documented it in `docs/python-api.md`. Framework tests pass (199).
+- 2026-12-21: The module reports itself in use while an agent runs, so replacing it is refused (`module_busy`) rather than stranding the agents and the interfaces that hold the runtime.
 
 ## Next
 

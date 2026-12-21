@@ -328,7 +328,7 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def test_module_builds_the_runtime_from_the_registry_at_each_start(self):
         from miax.agents import AGENT_RUNTIME, AgentRuntimeModule
         from miax.context import CONTEXT_SERVICE, ContextServiceModule
-        from miax.core import Core
+        from miax.core import Core, CoreError
         from miax.neural import NEURAL_ENGINE
         from miax.neural.module import NeuralEngineModule
         from miax.tools import TOOL_ENGINE, TOOL_PROVIDER, ToolEngineModule
@@ -352,8 +352,16 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(runtime.tools, core.registry.first(TOOL_ENGINE))
         self.assertIn(runtime.tool_provider, core.registry.providers(TOOL_PROVIDER))
         await core.modules.restart_module('miax.agents')
-        self.assertIsNot(core.registry.first(AGENT_RUNTIME), runtime)
+        runtime = core.registry.first(AGENT_RUNTIME)
         self.assertEqual(len(built), 2)
+
+        module = core.modules.module('miax.agents')
+        self.assertFalse(module.in_use())
+        await runtime.start(profile('main', 'main'), id='main')
+        self.assertTrue(module.in_use())
+        with self.assertRaises(CoreError) as error:
+            await core.modules.replace_module('miax.agents', AgentRuntimeModule(factory))
+        self.assertEqual(error.exception.code, 'module_busy')
 
 if __name__ == '__main__':
     unittest.main()

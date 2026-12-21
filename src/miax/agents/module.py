@@ -37,6 +37,10 @@ class AgentRuntimeModule(Module):
         context.provide(AGENT_RUNTIME, runtime)
         context.provide(TOOL_PROVIDER, runtime.tool_provider)
 
+    def in_use(self) -> bool:
+        """Running agents belong to this runtime and would be lost by a swap."""
+        return self.runtime is not None and bool(self.runtime.agents())
+
     async def stop(self) -> None:
         runtime, self.runtime = self.runtime, None
         if runtime is not None:
