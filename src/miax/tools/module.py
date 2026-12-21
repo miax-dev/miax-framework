@@ -76,7 +76,10 @@ class ToolEngineModule(Module):
         provider, owner = item.implementation, item.owner
         provider_id = getattr(provider, 'id', None)
         previous = self._contributed.get(provider_id)
-        if previous is not None and previous[0] is not provider and previous[1] == owner:
+        if previous is not None and previous[0] is not provider:
+            if previous[1] != owner:
+                self._add(provider, owner)  # Records the conflict; the id stays with its owner.
+                return
             # The owner is being replaced: its successor registers before the old instance retires.
             self.engine.remove_provider(previous[0])
         self._contributed[provider_id] = (provider, owner)

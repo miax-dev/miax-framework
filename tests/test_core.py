@@ -351,6 +351,8 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
         await core.modules.start_module('intruder')
         self.assertEqual((await engine.invoke('where', {})).content, '2')
         self.assertEqual((await engine.invoke('other', {})).code, 'unknown_tool')
+        await core.modules.replace_module('state', versioned('3'))
+        self.assertEqual((await engine.invoke('where', {})).content, '3')
         await core.modules.stop()
         self.assertEqual(engine.specs(), ())
 
