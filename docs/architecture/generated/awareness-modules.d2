@@ -125,8 +125,10 @@ direction: right
 "miax.agents"."miax.agents.external" -> "miax.context" {class: knows}
 "miax.agents"."miax.agents.external" -> "miax.context"."miax.context.records" {class: knows}
 "miax.agents"."miax.agents.module" -> "miax.agents"."miax.agents.runtime" {class: knows}
+"miax.agents"."miax.agents.module" -> "miax.context" {class: knows}
 "miax.agents"."miax.agents.module" -> "miax.core"."miax.core.module" {class: knows}
 "miax.agents"."miax.agents.module" -> "miax.event" {class: knows}
+"miax.agents"."miax.agents.module" -> "miax.neural" {class: knows}
 "miax.agents"."miax.agents.module" -> "miax.tools" {class: knows}
 "miax.agents"."miax.agents.profiles" -> "miax.context" {class: knows}
 "miax.agents"."miax.agents.profiles" -> "miax.context"."miax.context.records" {class: knows}

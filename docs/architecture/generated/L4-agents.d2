@@ -230,13 +230,15 @@ direction: down
 "miax.agents.module": "miax.agents.module" {class: boundary; link: "../../../src/miax/agents/module.py"}
 "miax.agents.module"."AgentRuntimeModule": {
   shape: class
-  link: "../../../src/miax/agents/module.py#L10"
+  link: "../../../src/miax/agents/module.py#L16"
   "+id": " "
   "+version": " "
   "+provides": " "
+  "+requires": " "
   "+uses": " "
-  "+runtime": "AgentRuntime"
-  "+__init__(runtime)": " "
+  "+factory": "RuntimeFactory"
+  "+runtime": "AgentRuntime | None"
+  "+__init__(factory)": " "
   "+async start(context)": "None"
   "+async stop()": "None"
 }

@@ -899,6 +899,14 @@ service's owner. A host without modules adds them with
 `tool_engine.add_provider(...)`. If no Tool Engine is supplied, agents offer no tools, but automatic
 context assembly and text inference still work.
 
+`AgentRuntimeModule(factory)` (`miax.agents/1`) lets a host load the runtime as a module. It requires
+`miax.neural/1` and `miax.context/1`, which exist only once their modules run, so it takes a
+factory instead of a built runtime. At each start it calls
+`factory(neural_engine, context_service)` with the active providers and fills in the
+Event Engine and Tool Engine if the runtime has none. The host decides everything else the factory
+builds: profiles, work board and external agent adapters. It opens the runtime, provides
+`AGENT_RUNTIME` and the runtime's tools, and closes the runtime on stop, so a restart builds a new one.
+
 An optional `request_id` keeps that input separate from other inbox messages
 and is copied to its `AgentEvent.request_id`, including fast-responder events.
 This identifies events; it does not make one agent's turns concurrent. An

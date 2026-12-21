@@ -325,6 +325,35 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
                   if event.agent_id == external.id and event.kind == 'message' and event.data.get('final')]
         self.assertEqual([event.request_id for event in finals], [None, 'request-1', 'request-2'])
 
+    async def test_module_builds_the_runtime_from_the_registry_at_each_start(self):
+        from miax.agents import AGENT_RUNTIME, AgentRuntimeModule
+        from miax.context import CONTEXT_SERVICE, ContextServiceModule
+        from miax.core import Core
+        from miax.neural import NEURAL_ENGINE
+        from miax.neural.module import NeuralEngineModule
+        from miax.tools import TOOL_ENGINE, TOOL_PROVIDER, ToolEngineModule
+
+        engine = NeuralEngine({'test': ModelConnection('test', 'Test', 'controlled', Scripted({}))})
+        built = []
+
+        def factory(neural, contexts):
+            built.append((neural, contexts))
+            return AgentRuntime(neural, contexts)
+
+        core = Core()
+        core.modules.add(NeuralEngineModule(engine))
+        core.modules.add(ToolEngineModule())
+        core.modules.add(ContextServiceModule(ContextService(InMemoryStore(), device='test')))
+        core.modules.add(AgentRuntimeModule(factory))
+        await core.modules.start()
+        self.addAsyncCleanup(core.modules.stop)
+        runtime = core.registry.first(AGENT_RUNTIME)
+        self.assertEqual(built, [(engine, core.registry.first(CONTEXT_SERVICE))])
+        self.assertIs(runtime.tools, core.registry.first(TOOL_ENGINE))
+        self.assertIn(runtime.tool_provider, core.registry.providers(TOOL_PROVIDER))
+        await core.modules.restart_module('miax.agents')
+        self.assertIsNot(core.registry.first(AGENT_RUNTIME), runtime)
+        self.assertEqual(len(built), 2)
 
 if __name__ == '__main__':
     unittest.main()
