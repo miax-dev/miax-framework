@@ -62,7 +62,9 @@ class Responder:
         try:
             reply = await self._fast(agent.context_id, content, request_id)
         except Exception as error:
-            log.warning('Fast responder failed: %s', error)
+            log.warning('Fast responder failed: %s', type(error).__name__,
+                        extra={'event': 'agent.fast_responder_failed', 'attributes': {
+                            'code': getattr(error, 'code', type(error).__name__)}})
             self.runtime._emit(AgentEvent(agent.id, 'error', {'responder': 'fast', 'message': str(error)},
                                           request_id=request_id))
         if reply:

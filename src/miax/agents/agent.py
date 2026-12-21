@@ -12,6 +12,7 @@ from miax.context import NewEntry, Window, assemble
 from miax.context.records import estimate_tokens, now
 from miax.neural import InferenceDelta, ObserverLagged, TextGeneration
 from miax.neural.text.messages import Message, ToolCall
+from miax.observe import TraceContext, current, guard_task, span, use
 
 from .profiles import AdvisoryLimits, AgentProfile
 
@@ -36,6 +37,8 @@ class Inbound:
     recorded: bool = False
     guidance: str | None = None
     request_id: str | None = None
+    # The sender's trace, captured when the message is created.
+    trace: TraceContext | None = field(default_factory=current, compare=False)
 
 
 @dataclass(frozen=True)
@@ -187,7 +190,8 @@ class Agent:
 
     def start(self, *, hold: tuple[str, Mapping[str, Any]] | None = None) -> None:
         self._hold = hold
-        self._task = asyncio.create_task(self._run(), name=f'miax-agent:{self.id}')
+        with use(None):
+            self._task = guard_task(asyncio.create_task(self._run(), name=f'miax-agent:{self.id}'), logger=log)
 
     def send(self, inbound: Inbound) -> None:
         self._inbox.put_nowait(inbound)
@@ -247,12 +251,22 @@ class Agent:
                     break
                 batch.append(item)
             self._request_id = first.request_id
+            # A user's message continues the caller's trace. Delegated, scheduled and
+            # reported work runs in its own trace, linked to the one that caused it.
+            delegated = self.parent_id is not None or first.role == 'event'
+            tokens = self.tokens
             try:
-                final = await self._turn(batch)
+                with span('agent.turn', parent=None if delegated else first.trace,
+                          link=first.trace if delegated else None, logger=log, agent_id=self.id,
+                          context_id=self.context_id, request_id=first.request_id, profile=self.profile.id,
+                          inputs=len(batch), sender=first.sender) as step:
+                    try:
+                        final = await self._turn(batch)
+                    finally:
+                        step.set(tokens=self.tokens - tokens)
             except asyncio.CancelledError:
                 raise
             except Exception as error:
-                log.exception('Agent %s turn failed', self.id)
                 self._emit('error', code=getattr(error, 'code', type(error).__name__), message=str(error))
                 self.runtime._turn_failed(self, error)
             else:

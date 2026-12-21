@@ -15,6 +15,7 @@ from contextlib import contextmanager
 import logging
 
 from miax.identity import Identity
+from miax.observe import span
 
 from .module import ModuleContext, call
 from .registry import ContractRegistry, CoreError, Registration, Subscription, validate_contract
@@ -123,7 +124,7 @@ class ModuleManager:
                 try:
                     await self._stop_all()
                 except Exception:  # noqa: BLE001 - the start failure is the primary error
-                    log.exception('Cleanup after failed start also failed')
+                    log.exception('Cleanup after failed start also failed', extra={'event': 'core.cleanup_failed'})
                 raise
             self.state = 'ready'
 
@@ -192,16 +193,18 @@ class ModuleManager:
             # Remember the current instance so a failed start cannot withdraw it.
             prior_registrations, prior_subscriptions = self._registry.owned(identifier)
             kept_registrations, kept_subscriptions = set(prior_registrations), set(prior_subscriptions)
-            try:
-                await self._start_instance(identifier, replacement, kept_registrations)
-            except BaseException:
-                self._release_added(identifier, kept_registrations, kept_subscriptions)
-                raise
-            entry.module = replacement
-            entry.error = None
-            self._retire(prior_registrations, prior_subscriptions)
-            await call(getattr(current, 'prepare_stop', None))
-            await current.stop()
+            with span('module.replace', logger=log, module=identifier, version=replacement.version,
+                      previous_version=current.version):
+                try:
+                    await self._start_instance(identifier, replacement, kept_registrations)
+                except BaseException:
+                    self._release_added(identifier, kept_registrations, kept_subscriptions)
+                    raise
+                entry.module = replacement
+                entry.error = None
+                self._retire(prior_registrations, prior_subscriptions)
+                await call(getattr(current, 'prepare_stop', None))
+                await current.stop()
 
     async def _start_instance(self, identifier: str, module, prior_registrations: set[Registration]) -> None:
         for contract in module.requires:
@@ -244,14 +247,15 @@ class ModuleManager:
         entry.error = None
         self._set(identifier, 'starting')
         try:
-            for contract in module.requires:
-                if not self._registry.registrations(contract):
-                    raise CoreError('missing_dependency', f'No active provider for {contract}.')
-            await module.start(ModuleContext(self._registry, identifier))
-            registered = {item.contract for item in self._registry.owned(identifier)[0]}
-            missing = [contract for contract in module.provides if contract not in registered]
-            if missing:
-                raise CoreError('contract_not_provided', f'{identifier} did not provide {", ".join(missing)}.')
+            with span('module.start', logger=log, module=identifier, version=module.version):
+                for contract in module.requires:
+                    if not self._registry.registrations(contract):
+                        raise CoreError('missing_dependency', f'No active provider for {contract}.')
+                await module.start(ModuleContext(self._registry, identifier))
+                registered = {item.contract for item in self._registry.owned(identifier)[0]}
+                missing = [contract for contract in module.provides if contract not in registered]
+                if missing:
+                    raise CoreError('contract_not_provided', f'{identifier} did not provide {", ".join(missing)}.')
         except BaseException as error:
             self._set(identifier, 'failed', str(error) or type(error).__name__)
             self._release(identifier)
@@ -271,7 +275,7 @@ class ModuleManager:
             try:
                 await self._stop_entry(identifier)
             except Exception as error:  # noqa: BLE001 - re-raised after the remaining modules stop
-                log.exception('Module %s failed to stop', identifier)
+                # The module.stop record already holds the error.
                 failure = failure or error
         if not self._started:
             self.state = 'stopped'
@@ -283,7 +287,8 @@ class ModuleManager:
         self._set(identifier, 'stopping')
         self._release(identifier)
         try:
-            await entry.module.stop()
+            with span('module.stop', logger=log, module=identifier):
+                await entry.module.stop()
         except BaseException as error:
             self._set(identifier, 'failed', str(error) or type(error).__name__)
             raise
@@ -325,7 +330,8 @@ class ModuleManager:
             try:
                 engine.publish(event)
             except Exception:  # noqa: BLE001 - events report the lifecycle; they never change it
-                log.exception('Could not publish the state of module %s', identifier)
+                log.exception('Could not publish the state of module %s', identifier,
+                              extra={'event': 'module.state_event_failed'})
 
     def _event_engine_added(self, registration: Registration) -> None:
         registration.implementation.register_type(MODULE_STATE, registrar=Identity(MANAGER))

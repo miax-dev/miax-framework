@@ -3,9 +3,12 @@
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 import inspect
 import json
+import logging
 from typing import Any
 
 from .engine import ToolDefinition, ToolHints, ToolInvocationContext, ToolResult
+
+log = logging.getLogger(__name__)
 
 type Scope = Mapping[str, Any]
 type ScopedHandler = Callable[..., Any | Awaitable[Any]]
@@ -60,6 +63,10 @@ class ScopedTools:
         except TypeError as error:
             return ToolResult(f'Invalid arguments for {name}: {error}', True, 'invalid_arguments')
         except Exception as error:
+            if not isinstance(getattr(error, 'code', None), str):
+                # Typed errors are expected outcomes; only an unexpected one needs its stack.
+                log.warning('Tool %s raised %s', name, type(error).__name__, exc_info=error,
+                            extra={'event': 'tool.raised', 'attributes': {'tool': name}})
             return ToolResult(f'{name} failed: {getattr(error, "code", type(error).__name__)}: {error}', True)
         if isinstance(result, ToolResult):
             return result

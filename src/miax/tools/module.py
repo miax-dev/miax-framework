@@ -70,7 +70,8 @@ class ToolEngineModule(Module):
             try:
                 await _close(plugin)
             except Exception:
-                log.exception('Tool plugin %s did not close cleanly', getattr(plugin, 'id', plugin))
+                log.exception('Tool plugin %s did not close cleanly', getattr(plugin, 'id', plugin),
+                              extra={'event': 'tool.plugin_close_failed'})
 
     def _contributed_added(self, item) -> None:
         provider, owner = item.implementation, item.owner
@@ -96,7 +97,8 @@ class ToolEngineModule(Module):
         try:
             self.engine.add_provider(provider)
         except ToolError as error:
-            log.error('Tool provider registration failed (%s): %s', source, error)
+            log.error('Tool provider registration failed (%s): %s', source, error,
+                      extra={'event': 'tool.registration_failed', 'attributes': {'source': source, 'code': error.code}})
 
 
 async def _close(plugin: object) -> None:
