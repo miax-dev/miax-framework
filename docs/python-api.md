@@ -54,7 +54,8 @@ async with observe.span('index.build', module='docs', files=12) as step:
 **attributes)` opens a step under the current one, or a new trace when there is
 none. On exit it writes one record with `duration_ms` and
 `attributes.outcome` (`ok`, `error`, `cancelled`). An exception is recorded
-with its type, `code` and stack and re-raised. `step.set(**attributes)` adds
+and re-raised: one with a string `code` is an expected failure, recorded as a
+warning without its stack; any other is an error with its stack. `step.set(**attributes)` adds
 metadata; `step.fail(code, error=None)` marks a failure that did not raise;
 `step.cancel()` marks cancellation. `new_trace=True` with `link=context` starts
 a linked trace for background work; `parent=context` continues a captured

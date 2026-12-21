@@ -65,7 +65,15 @@ class SpanTests(unittest.TestCase):
         self.assertIn('duration_ms', finished)
         self.assertIsNone(observe.current())
 
-    def test_an_exception_is_recorded_once_and_re_raised(self):
+    def test_an_unexpected_exception_is_recorded_once_with_its_stack_and_re_raised(self):
+        with Capture() as capture, self.assertRaises(KeyError):
+            with observe.span('step'):
+                raise KeyError('missing')
+        (record,) = capture.records
+        self.assertEqual((record['level'], record['error']['type']), ('error', 'KeyError'))
+        self.assertIn('Traceback', record['error']['stack'])
+
+    def test_a_typed_failure_is_a_warning_without_a_stack(self):
         class Refused(Exception):
             code = 'refused'
 
@@ -73,9 +81,9 @@ class SpanTests(unittest.TestCase):
             with observe.span('step'):
                 raise Refused('no')
         (record,) = capture.records
-        self.assertEqual(record['level'], 'error')
+        self.assertEqual(record['level'], 'warning')
         self.assertEqual((record['error']['type'], record['error']['code']), ('Refused', 'refused'))
-        self.assertIn('Traceback', record['error']['stack'])
+        self.assertNotIn('stack', record['error'])
 
     def test_a_linked_trace_is_new_and_names_its_origin(self):
         with Capture() as capture:

@@ -175,8 +175,10 @@ class Span:
         elif error is not None:
             from .records import error_fields
             self.outcome = 'error'
-            error_info = error_fields(error)
-            level = max(level, logging.ERROR)
+            # A typed error with a stable code is an expected outcome: no stack, a warning.
+            expected = isinstance(getattr(error, 'code', None), str)
+            error_info = error_fields(error, stack=not expected)
+            level = max(level, logging.WARNING if expected else logging.ERROR)
         if self.outcome == 'error':
             level = max(level, logging.ERROR if error_info and 'stack' in error_info else logging.WARNING)
         threshold = _slow.get(self.name)
@@ -206,7 +208,7 @@ def span(name: str, *, level: int = logging.INFO, logger: logging.Logger | None 
 
     ``name`` is the stable event name, for example ``model.call``. One record is
     written when the step ends, with its duration and outcome; an exception is
-    recorded and re-raised. ``new_trace`` starts a separate trace and ``link``
+    recorded and re-raised (with its stack unless it has a string ``code``). ``new_trace`` starts a separate trace and ``link``
     names the trace that caused it; a new trace starts without the ids of its
     parent. ``parent`` replaces the current context, for
     example with one carried by a message; ``None`` starts a new trace. Id
