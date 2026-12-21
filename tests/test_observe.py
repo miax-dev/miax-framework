@@ -85,6 +85,21 @@ class SpanTests(unittest.TestCase):
         self.assertEqual((record['error']['type'], record['error']['code']), ('Refused', 'refused'))
         self.assertNotIn('stack', record['error'])
 
+    def test_a_failure_recorded_with_fail_is_kept_when_a_wrapping_error_is_raised(self):
+        class Wrapped(Exception):
+            code = 'load_failed'
+
+        with Capture() as capture, self.assertRaises(Wrapped):
+            with observe.span('step') as step:
+                try:
+                    raise ImportError('module code')
+                except ImportError as cause:
+                    step.fail('load_failed', cause)
+                    raise Wrapped('could not load') from cause
+        (record,) = capture.records
+        self.assertEqual((record['level'], record['error']['type']), ('error', 'ImportError'))
+        self.assertIn('stack', record['error'])
+
     def test_a_linked_trace_is_new_and_names_its_origin(self):
         with Capture() as capture:
             with observe.span('request', request_id='r1') as origin:

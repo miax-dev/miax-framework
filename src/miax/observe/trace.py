@@ -177,8 +177,9 @@ class Span:
             self.outcome = 'error'
             # A typed error with a stable code is an expected outcome: no stack, a warning.
             expected = isinstance(getattr(error, 'code', None), str)
-            error_info = error_fields(error, stack=not expected)
-            level = max(level, logging.WARNING if expected else logging.ERROR)
+            # An error recorded with fail() is the cause; keep it over the exception that wraps it.
+            error_info = error_info or error_fields(error, stack=not expected)
+            level = max(level, logging.ERROR if 'stack' in error_info else logging.WARNING)
         if self.outcome == 'error':
             level = max(level, logging.ERROR if error_info and 'stack' in error_info else logging.WARNING)
         threshold = _slow.get(self.name)
