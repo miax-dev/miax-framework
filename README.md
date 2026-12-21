@@ -73,6 +73,7 @@ prerequisite for developing the framework.
 | [Framework architecture](docs/framework-architecture.md) | Layers, extension direction and deferred design questions |
 | [Architecture diagrams](docs/architecture/README.md) | Implemented components, flows, states and known gaps |
 | [Python API reference](docs/python-api.md) | Inference, tools, speech, model catalog, recovery and spending |
+| [Observability](docs/observability.md) | Traces, steps, errors and the record format |
 | [Speech and audio](docs/speech-and-audio.md) | Accepted capability boundaries and terminology |
 | [Supervisor](docs/supervisor.md) | Rust service composition and configuration |
 | [Control protocol](docs/supervisor-protocol.md) | Versioned local control messages |

@@ -116,6 +116,8 @@ are not instructions to implement them.
 
 - [README.md](README.md): repository layout, setup and validation entry points.
 - [Python API reference](docs/python-api.md): detailed contracts and examples.
+- [Observability](docs/observability.md): trace, step, error and content conventions every
+  component follows.
 - [Framework architecture](docs/framework-architecture.md) and
   [diagrams](docs/architecture/README.md): design and implemented structure.
 - [Supervisor](docs/supervisor.md), [control protocol](docs/supervisor-protocol.md)

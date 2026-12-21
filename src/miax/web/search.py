@@ -70,7 +70,8 @@ class FallbackSearch:
                 skipped.append(f'{backend.id}: {error}')
                 continue
             except Exception as error:  # noqa: BLE001 - a broken backend must not stop the chain
-                log.exception('Search backend %s raised', backend.id)
+                log.exception('Search backend %s raised', backend.id,
+                              extra={'event': 'web.search_backend_failed', 'attributes': {'backend': backend.id}})
                 skipped.append(f'{backend.id}: {type(error).__name__}')
                 continue
             if results.hits or results.answer:

@@ -573,7 +573,7 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
         core.modules.add(owner(provider))
         core.modules.add(ToolEngineModule(engine))
         await core.modules.start()
-        with self.assertLogs('miax.tools', level='ERROR'):
+        with self.assertLogs('miax.tools', level='WARNING'):
             result = await asyncio.wait_for(engine.invoke('stop', {}), 1)
         self.assertEqual(result.code, 'failed')
         self.assertIn('cannot wait for itself', result.content)

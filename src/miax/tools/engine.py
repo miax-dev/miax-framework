@@ -17,6 +17,7 @@ from types import MappingProxyType
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from miax.identity import Identity
+from miax.observe import Span, content, content_enabled, span
 
 log = logging.getLogger(__name__)
 
@@ -509,7 +510,8 @@ class ToolEngine:
         try:
             listed = tuple(provider.tools())
         except Exception as error:
-            log.exception('Tool provider %s could not list tools', provider_id)
+            log.exception('Tool provider %s could not list tools', provider_id,
+                          extra={'event': 'tool.provider_failed', 'attributes': {'provider': provider_id}})
             self._tools = {key: live for key, live in self._tools.items() if key[0] != provider_id}
             self._refusals.pop(provider_id, None)
             failure = ToolError('failed', f'Tool provider {provider_id} could not list tools: {error}')
@@ -525,7 +527,9 @@ class ToolEngine:
             accepted.pop(prepared[0].name, None)
             accepted[prepared[0].name] = prepared
         for refusal in refusals:
-            log.error('Refused tool %r from %s (%s): %s', refusal.name, refusal.provider_id, refusal.code, refusal.message)
+            log.error('Refused tool %r from %s (%s): %s', refusal.name, refusal.provider_id, refusal.code, refusal.message,
+                      extra={'event': 'tool.refused', 'attributes': {'provider': refusal.provider_id,
+                                                                     'tool': refusal.name, 'code': refusal.code}})
         updated: dict[_Key, _LiveTool] = {}
         for name, (definition, parameters, output, signature) in accepted.items():
             key = (provider_id, name)
@@ -627,6 +631,21 @@ class ToolEngine:
 
     async def _invoke(self, name: str, snapshot: object, *, provider: str | None,
                       context: ToolInvocationContext | None) -> ToolResult:
+        ids = {} if context is None else {'agent_id': context.agent_id, 'context_id': context.context_id,
+                                          'request_id': context.request_id}
+        with span('tool.call', logger=log, tool=name, provider=provider, **ids) as step:
+            if content_enabled():
+                content('tool.arguments', tool=name, arguments=None if snapshot is _INVALID else snapshot)
+            result = await self._run_tool(name, snapshot, provider=provider, context=context, step=step)
+            step.set(provider=step.attributes.get('provider') or provider, result_chars=len(result.content))
+            if result.code != 'ok' and step.outcome == 'ok':
+                step.fail(result.code)
+            if content_enabled():
+                content('tool.result', tool=name, code=result.code, content=result.content)
+            return result
+
+    async def _run_tool(self, name: str, snapshot: object, *, provider: str | None,
+                        context: ToolInvocationContext | None, step: Span) -> ToolResult:
         matches = [live for (owner, tool_name), live in self._tools.items()
                    if tool_name == name and (provider is None or owner == provider)]
         if not matches:
@@ -635,6 +654,7 @@ class ToolEngine:
             owners = ', '.join(live.tool.provider_id for live in matches)
             return ToolResult(f'The tool {name} is offered by {owners}; choose a provider.', code='ambiguous_tool')
         live = matches[0]
+        step.set(provider=live.tool.provider_id)
         key = (live.tool.provider_id, live.tool.name)
         call = Identity.new()
         tool = live.tool.identity
@@ -662,7 +682,7 @@ class ToolEngine:
                 if self._tools.get(key) is not live:
                     return self._result(f'The tool {name} changed before it ran.', 'changed', call, tool)
         except Exception as error:  # noqa: BLE001 - the attempt still finishes as a result
-            log.exception('Tool gate failed for %s', name)
+            step.fail('failed', error)
             return self._result(f'The tool {name} failed: {error}', 'failed', call, tool)
         try:
             async with asyncio.timeout(self.timeout):
@@ -673,7 +693,7 @@ class ToolEngine:
         except TimeoutError:
             return self._result(f'The tool {name} did not finish in time.', 'timed_out', call, tool)
         except Exception as error:  # noqa: BLE001 - reported to the caller, not raised
-            log.exception('Tool %s failed', name)
+            step.fail('failed', error)
             return self._result(f'The tool {name} failed: {error}', 'failed', call, tool)
         code: ResultCode = value.code if isinstance(value, ToolResult) else 'ok'
         return self._result(_text(value), code, call, tool)

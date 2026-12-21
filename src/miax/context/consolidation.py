@@ -110,7 +110,7 @@ class Consolidator:
             except asyncio.CancelledError:
                 raise
             except Exception:
-                log.exception('Context consolidation failed')
+                log.exception('Context consolidation failed', extra={'event': 'context.consolidation_failed'})
 
     async def run_once(self, *, force: bool = False) -> None:
         try:
@@ -118,7 +118,9 @@ class Consolidator:
                 pass
         except Exception as error:
             # Recall degrades to keyword/entity/graph until embeddings are available again.
-            log.warning('Embedding backfill unavailable: %s', error)
+            log.warning('Embedding backfill unavailable: %s', type(error).__name__,
+                        extra={'event': 'context.embedding_unavailable',
+                               'attributes': {'code': getattr(error, 'code', type(error).__name__)}})
         if not self.completer:
             return
         for context in await self.service.contexts():

@@ -14,7 +14,7 @@ direction: down
 }
 "miax.agents.agent"."Inbound": {
   shape: class
-  link: "../../../src/miax/agents/agent.py#L29"
+  link: "../../../src/miax/agents/agent.py#L30"
   "+content": "str"
   "+sender": "str"
   "+role": "Literal['user', 'event']"
@@ -22,10 +22,11 @@ direction: down
   "+recorded": "bool"
   "+guidance": "str | None"
   "+request_id": "str | None"
+  "+trace": "TraceContext | None"
 }
 "miax.agents.agent"."AgentEvent": {
   shape: class
-  link: "../../../src/miax/agents/agent.py#L42"
+  link: "../../../src/miax/agents/agent.py#L45"
   "+agent_id": "str"
   "+kind": "str"
   "+data": "Mapping[str, Any]"
@@ -34,7 +35,7 @@ direction: down
 }
 "miax.agents.agent"."AgentInfo": {
   shape: class
-  link: "../../../src/miax/agents/agent.py#L53"
+  link: "../../../src/miax/agents/agent.py#L56"
   "+id": "str"
   "+profile_id": "str"
   "+name": "str"
@@ -49,7 +50,7 @@ direction: down
 }
 "miax.agents.agent"."Agent": {
   shape: class
-  link: "../../../src/miax/agents/agent.py#L158"
+  link: "../../../src/miax/agents/agent.py#L161"
   "+runtime": "'AgentRuntime'"
   "+id": "str"
   "+profile": "AgentProfile"
@@ -162,14 +163,14 @@ direction: down
 }
 "miax.agents.external"."ExternalEvent": {
   shape: class
-  link: "../../../src/miax/agents/external.py#L32"
+  link: "../../../src/miax/agents/external.py#L33"
   "+kind": "Literal['session', 'text', 'tool', 'result', ..."
   "+text": "str"
   "+data": "Mapping[str, Any]"
 }
 "miax.agents.external"."ExternalAgentAdapter": {
   shape: class
-  link: "../../../src/miax/agents/external.py#L38"
+  link: "../../../src/miax/agents/external.py#L39"
   "+id": "str"
   "+name": "str"
   "+description": "str"
@@ -177,7 +178,7 @@ direction: down
 }
 "miax.agents.external"."CommandAgent": {
   shape: class
-  link: "../../../src/miax/agents/external.py#L51"
+  link: "../../../src/miax/agents/external.py#L52"
   "+id": "str"
   "+name": "str"
   "+description": "str"
@@ -191,7 +192,7 @@ direction: down
 }
 "miax.agents.external"."ExternalAgent": {
   shape: class
-  link: "../../../src/miax/agents/external.py#L195"
+  link: "../../../src/miax/agents/external.py#L196"
   "+runtime": "'AgentRuntime'"
   "+id": "str"
   "+adapter": "ExternalAgentAdapter"
@@ -225,6 +226,7 @@ direction: down
   "-_emit(kind, **data)": "None"
   "-async _append(role, content, **data)": "None"
   "-async _run()": "None"
+  "-async _turn(batch, step)": "None"
   "-async _work(**changes)": "None"
 }
 "miax.agents.module": "miax.agents.module" {class: boundary; link: "../../../src/miax/agents/module.py"}
@@ -334,13 +336,13 @@ direction: down
 }
 "miax.agents.runtime"."AgentNode": {
   shape: class
-  link: "../../../src/miax/agents/runtime.py#L36"
+  link: "../../../src/miax/agents/runtime.py#L37"
   "+info": "AgentInfo"
   "+children": "tuple['AgentNode', ...]"
 }
 "miax.agents.runtime"."Schedule": {
   shape: class
-  link: "../../../src/miax/agents/runtime.py#L42"
+  link: "../../../src/miax/agents/runtime.py#L43"
   "+id": "str"
   "+agent_id": "str"
   "+content": "str"
@@ -349,7 +351,7 @@ direction: down
 }
 "miax.agents.runtime"."AgentRuntime": {
   shape: class
-  link: "../../../src/miax/agents/runtime.py#L54"
+  link: "../../../src/miax/agents/runtime.py#L55"
   "+neural": "NeuralEngine"
   "+contexts": "ContextService"
   "+profiles": "ProfileRegistry | None"

@@ -9,6 +9,8 @@ from dataclasses import dataclass, replace
 import logging
 from typing import Any
 
+from miax.observe import span
+
 from .recall import Embedder, Reranker, fuse
 from .records import (
     Attachment, AttachmentMode, Context, ContextError, Entity, Entry, Memory, NewEntry, RecallHit, RecallResult,
@@ -108,17 +110,18 @@ class ContextService:
 
     async def append(self, context_id: str, entries: Sequence[NewEntry], *, agent_id: str | None = None
                      ) -> tuple[Entry, ...]:
-        context = await self.context(context_id)
-        if agent_id is not None and (writer := await self.writer(context_id)) not in (None, agent_id):
-            raise ContextError('not_writer', f'{agent_id} is not the writer of context {context_id}.')
-        if context.status != 'active':
-            raise ContextError('context_archived', f'Context {context_id} is archived.')
-        created = await self.store.append(context_id, entries, device=self.device)
+        with span('context.append', level=logging.DEBUG, logger=log, context_id=context_id, entries=len(entries)):
+            context = await self.context(context_id)
+            if agent_id is not None and (writer := await self.writer(context_id)) not in (None, agent_id):
+                raise ContextError('not_writer', f'{agent_id} is not the writer of context {context_id}.')
+            if context.status != 'active':
+                raise ContextError('context_archived', f'Context {context_id} is archived.')
+            created = await self.store.append(context_id, entries, device=self.device)
         for listener in tuple(self._listeners):
             try:
                 listener(context, created)
             except Exception:
-                log.exception('Context append listener failed')
+                log.exception('Context append listener failed', extra={'event': 'context.listener_failed'})
         return created
 
     async def history(self, context_id: str, *, after: int = 0, before: int | None = None,
@@ -210,6 +213,13 @@ class ContextService:
     async def recall(self, query: str, *, kinds: Sequence[RecordKind] = ('memory', 'entry', 'topic'),
                      context_ids: Sequence[str] | None = None, limit: int = 10, rerank: bool = True) -> RecallResult:
         """Hybrid recall. A failing strategy is reported and skipped, never fatal."""
+        with span('context.recall', level=logging.DEBUG, logger=log, limit=limit) as step:
+            result = await self._recall(query, kinds, context_ids, limit, rerank)
+            step.set(hits=len(result.hits), strategies=dict(result.strategies))
+            return result
+
+    async def _recall(self, query: str, kinds: Sequence[RecordKind], context_ids: Sequence[str] | None,
+                      limit: int, rerank: bool) -> RecallResult:
         depth = max(limit * 3, 20)
         rankings, report = {}, {}
 
@@ -218,7 +228,8 @@ class ContextService:
                 rankings[name] = await call()
                 report[name] = len(rankings[name])
             except Exception as error:
-                log.warning('Recall strategy %s failed: %s', name, error)
+                log.warning('Recall strategy %s failed: %s', name, type(error).__name__, exc_info=error,
+                            extra={'event': 'context.recall_degraded', 'attributes': {'strategy': name}})
                 report[name] = getattr(error, 'code', type(error).__name__)
 
         await run('keyword', lambda: self.store.keyword_search(query, kinds, limit=depth, context_ids=context_ids))
@@ -244,7 +255,8 @@ class ContextService:
                         for index, score in ranked]
                 report['rerank'] = len(hits)
             except Exception as error:
-                log.warning('Recall reranking failed: %s', error)
+                log.warning('Recall reranking failed: %s', type(error).__name__, exc_info=error,
+                            extra={'event': 'context.recall_degraded', 'attributes': {'strategy': 'rerank'}})
                 report['rerank'] = getattr(error, 'code', type(error).__name__)
         return RecallResult(tuple(hits[:limit]), report)
 

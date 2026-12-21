@@ -81,6 +81,11 @@ capabilities: "Capabilities" {
     link: ./L3-event.svg
   }
   daemons: "Daemons" {class: planned; tooltip: "Planned. Not part of the Event Engine."}
+  observe: "Observability\nmiax.observe" {
+    class: component
+    tooltip: "Implemented. Trace context in context variables, timed steps (spans), the shared JSON-lines record format, secret redaction, background-task guards and opt-in content records. Produces records through standard logging; the host configures where they go."
+    link: ../contracts/observe-record-v1.md
+  }
   context: "Context and memory\nContextService" {
     class: component
     tooltip: "Implemented. Append-only contexts owned by the service with one writer at a time and handover, memories, topics, entities and hybrid recall. In-memory or PostgreSQL with pgvector."
@@ -115,3 +120,8 @@ capabilities.agents -> capabilities.neural: "TextGeneration per step" {class: ca
 capabilities.agents -> capabilities.tools: "invoke allowed tools" {class: calls}
 capabilities.agents -> capabilities.context: "attach, append, assemble window" {class: calls}
 capabilities.agents -> capabilities.events: "publish agent events" {class: calls}
+host -> capabilities.observe: "configure handlers, formatter, thresholds" {class: calls}
+registration.manager -> capabilities.observe: "module steps" {class: calls}
+capabilities.agents -> capabilities.observe: "agent turns; trace on messages" {class: calls}
+capabilities.neural -> capabilities.observe: "model calls" {class: calls}
+capabilities.tools -> capabilities.observe: "tool calls" {class: calls}

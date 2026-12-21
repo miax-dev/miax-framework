@@ -15,6 +15,7 @@ from miax.event import Event
 from miax.identity import Identity
 from miax.neural import NeuralEngine
 from miax.neural.text.messages import ToolCall, ToolSpec
+from miax.observe import create_task, use
 from miax.tools import ScopedTools, ToolInput, ToolInvocationContext
 from miax.tools.engine import ToolEngine, ToolResult
 
@@ -99,7 +100,7 @@ class AgentRuntime:
             try:
                 listener(event)
             except Exception:
-                log.exception('Agent listener failed')
+                log.exception('Agent listener failed', extra={'event': 'agent.listener_failed'})
         if self.events is not None and event.kind != 'delta':
             try:
                 self.events.publish(Event(AGENT_EVENT, {'agent_id': event.agent_id, 'kind': event.kind,
@@ -107,7 +108,7 @@ class AgentRuntime:
                                                         **({'request_id': event.request_id}
                                                            if event.request_id is not None else {})}, self._origin))
             except Exception:
-                log.exception('Publishing agent event failed')
+                log.exception('Publishing agent event failed', extra={'event': 'agent.event_failed'})
 
     def agent(self, agent_id: str) -> Agent:
         if agent_id not in self._agents:
@@ -366,7 +367,8 @@ class AgentRuntime:
                 agent = self._agents.get(agent_id)
                 if not agent or not agent.alive:
                     break
-                agent.send(Inbound(content, sender='scheduler', role='event', data={'schedule_id': item.id}))
+                with use(None):
+                    agent.send(Inbound(content, sender='scheduler', role='event', data={'schedule_id': item.id}))
                 if every is None:
                     break
                 wait = every
@@ -374,7 +376,7 @@ class AgentRuntime:
                                             self._schedules[item.id][1])
             self._schedules.pop(item.id, None)
 
-        self._schedules[item.id] = (item, asyncio.create_task(run(), name=f'miax-schedule:{item.id}'))
+        self._schedules[item.id] = (item, create_task(run(), name=f'miax-schedule:{item.id}', logger=log))
         return item
 
     def cancel_schedule(self, schedule_id: str) -> bool:

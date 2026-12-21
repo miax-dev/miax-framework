@@ -6,13 +6,16 @@ import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from dataclasses import dataclass, replace
+from dataclasses import asdict, is_dataclass
 from datetime import UTC, datetime
 import logging
-from typing import Literal, Protocol
+import time
+from typing import Any, Literal, Protocol
 
 from miax.identity import Identity
 from miax.neural.errors import ProviderError
 from miax.neural.providers.capabilities import InferenceReceipt
+from miax.observe import Span, content, content_enabled, span
 
 log = logging.getLogger(__name__)
 
@@ -178,10 +181,37 @@ class RequestHandle[Output, Delta]:
             error = InferenceCancelled()
             self._finish('cancelled', InferenceFailure(error.code, str(error)))
         elif not task.cancelled() and task.exception() is not None and not self._snapshot.terminal:
-            log.error('Inference request %s terminated unexpectedly.', str(self.id))
+            log.error('Inference request %s terminated unexpectedly.', str(self.id),
+                      extra={'event': 'model.call_terminated', 'error_info': None}, exc_info=task.exception())
             self._finish('failed', InferenceFailure('inference_failed', 'The inference operation failed.'))
 
     async def _run(self, operation: InferenceOperation[Output, Delta]) -> None:
+        connection = getattr(operation, 'connection', None)
+        with span('model.call', logger=log, operation=type(operation).__name__,
+                  connection=getattr(connection, 'id', None), provider=getattr(connection, 'kind', None),
+                  model=getattr(operation, 'model', None), inference_id=str(self.id)) as step:
+            if content_enabled():
+                content('model.prompt', messages=_plain(getattr(operation, 'messages', ())),
+                        tools=[getattr(tool, 'name', str(tool)) for tool in getattr(operation, 'tools', ())])
+            started = time.perf_counter()
+            first: list[float] = []
+            await self._execute(operation, step, first)
+            finished = time.perf_counter()
+            if first:
+                step.set(time_to_first_token_ms=round((first[0] - started) * 1000, 3))
+            receipt = self._snapshot.receipt.inference
+            usage = receipt.provider.usage if receipt is not None else None
+            if usage is not None:
+                step.set(tokens_in=usage.input_tokens, tokens_out=usage.output_tokens)
+                generating = finished - (first[0] if first else started)
+                if usage.output_tokens and generating > 0:
+                    step.set(tokens_per_second=round(usage.output_tokens / generating, 2))
+                if receipt.provider.finish_reason:
+                    step.set(finish_reason=receipt.provider.finish_reason)
+            if self._snapshot.status == 'succeeded' and content_enabled():
+                content('model.reply', output=_plain(self._snapshot.output))
+
+    async def _execute(self, operation: InferenceOperation[Output, Delta], step: Span, first: list[float]) -> None:
         self._snapshot = replace(self._snapshot, revision=1, status='running',
                                  receipt=replace(self._snapshot.receipt, started_at=datetime.now(UTC)))
         self._publish(self._snapshot)
@@ -196,6 +226,8 @@ class RequestHandle[Output, Delta]:
                             receipt=replace(self._snapshot.receipt, inference=delta.receipt))
                         self._publish(self._snapshot)
                     else:
+                        if not first:
+                            first.append(time.perf_counter())
                         self._snapshot = replace(self._snapshot, revision=self._snapshot.revision + 1,
                                                  output=operation.accumulate(self._snapshot.output, delta))
                         self._publish(InferenceDelta(self.id, self._snapshot.revision, delta))
@@ -204,15 +236,26 @@ class RequestHandle[Output, Delta]:
         except asyncio.CancelledError:
             self._cancel_requested = True
         except ProviderError as error:
+            step.fail(error.code)
             self._finish('failed', InferenceFailure(error.code, str(error)))
             return
         except Exception as error:
-            # Arbitrary adapter errors are not safe public error messages.
-            log.error('Inference request %s failed with %s.', str(self.id), type(error).__name__)
+            # Arbitrary adapter errors are not safe public error messages; the record keeps the detail.
+            step.fail('inference_failed', error)
             self._finish('failed', InferenceFailure('inference_failed', 'The inference operation failed.'))
             return
         if self._cancel_requested:
+            step.cancel()
             error = InferenceCancelled()
             self._finish('cancelled', InferenceFailure(error.code, str(error)))
         else:
             self._finish('succeeded')
+
+
+def _plain(value: Any) -> Any:
+    """A JSON-friendly copy of messages and outputs for content records."""
+    if is_dataclass(value) and not isinstance(value, type):
+        return asdict(value)
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    return value

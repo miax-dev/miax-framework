@@ -160,6 +160,13 @@ infrastructure merely to reorganize consumer code.
   subsequent module state changes as `miax.core.module.state/1`; attachment
   before startup permits observing early transitions without replay. Publication
   failures are logged and never change the lifecycle.
+- **Observability** (`miax.observe`) carries trace context in context
+  variables and records timed steps in the shared JSON-lines
+  [record format](contracts/observe-record-v1.md), with secret redaction,
+  background-task guards and opt-in content records. The module manager, agent
+  runtime, Neural Engine, Tool Engine and context service record their steps.
+  It produces records through standard `logging` and never configures it; the
+  host decides where records go. See [observability](observability.md).
 - **Identity** (`miax.identity`) is a value, not a service. `Identity` wraps a
   UUID (`Identity.new()`) or a caller-chosen name of 1-256 characters. It is
   immutable, hashable and needs no registry, so a component labels its

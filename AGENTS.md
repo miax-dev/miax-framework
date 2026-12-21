@@ -39,6 +39,14 @@ repository.
   test and document and delete the old one. Do not leave compatibility
   forwarders, aliases, deprecated paths or unused code behind.
 
+## Observability
+
+- Follow [docs/observability.md](docs/observability.md): record steps with
+  `miax.observe.span`, give expected failures a stable code, catch unexpected
+  exceptions only at boundaries, guard background tasks, and never put
+  prompts, replies, tool data or secrets in records. Framework code never
+  configures logging.
+
 <!-- BEGIN GENERATED: shared-agent-rules -->
 ## Shared development workflow
 
