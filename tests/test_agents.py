@@ -68,6 +68,24 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(messages[2].tool_calls[0].id, messages[3].tool_call_id)
         self.assertEqual(self.kinds('main', 'message')[-1], {'text': 'Done, I will remember.', 'final': True})
 
+    async def test_only_offered_providers_supply_tool_guidance(self):
+        allowed = NativeTools('allowed', guidance='Use only recorded ownership.')
+        allowed.tool('inspect', 'Inspect state.')(lambda: {})
+        hidden = NativeTools('hidden', guidance='Hidden provider instruction.')
+        hidden.tool('hidden', 'Hidden.')(lambda: {})
+        runtime = await self.runtime({'main': [['First.'], ['Second.']]},
+                                     profile('main', 'main', tools=('allowed:*',)), scoped=(allowed, hidden))
+        agent = await runtime.start('main', id='main')
+        runtime.send('main', 'Inspect.')
+        await agent.idle()
+        instructions = self.provider.seen[-1][1][0].content
+        self.assertIn('Use only recorded ownership.', instructions)
+        self.assertNotIn('Hidden provider instruction.', instructions)
+        runtime.tools.remove_provider(allowed)
+        runtime.send('main', 'Again.')
+        await agent.idle()
+        self.assertNotIn('Use only recorded ownership.', self.provider.seen[-1][1][0].content)
+
     async def test_all_internal_tools_use_the_engine_with_caller_context(self):
         host_tools = ScopedTools('host.tools')
 
@@ -284,6 +302,7 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
         history = await self.contexts.history(agent.context_id)
         self.assertEqual([(entry.role, entry.author) for entry in history],
                          [('user', 'user'), ('assistant', 'fast-responder')])
+        self.assertEqual(history[0].data['request_id'], 'request-1')
         self.assertTrue(self.kinds('main', 'message')[-1]['silent'])
         self.assertEqual([event.request_id for event in self.events if event.kind == 'message'],
                          ['request-1', 'request-1'])

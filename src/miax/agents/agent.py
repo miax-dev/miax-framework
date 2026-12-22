@@ -310,9 +310,11 @@ class Agent:
             window = await assemble(contexts, self.context_id, budget=policy.budget,
                                     query=query if policy.recall else None,
                                     topic_index=policy.topic_index, memories=policy.memories)
+            instructions = '\n\n'.join(filter(None, (
+                self.profile.instructions, self.runtime.tool_guidance(self))))
             handle = self.runtime.neural.infer(TextGeneration(
                 self.runtime.connection(model.connection), model.model,
-                render_window(self.profile.instructions, window, guidance),
+                render_window(instructions, window, guidance),
                 self.runtime.tool_specs(self), settings=model.settings))
             try:
                 async for event in handle.events():

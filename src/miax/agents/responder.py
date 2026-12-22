@@ -56,7 +56,8 @@ class Responder:
             return None
         agent = self.runtime.agent(self.agent_id)
         contexts = self.runtime.contexts
-        await contexts.append(agent.context_id, [NewEntry('user', content, author=sender, data=dict(data or {}))],
+        recorded_data = {**dict(data or {}), **({'request_id': request_id} if request_id else {})}
+        await contexts.append(agent.context_id, [NewEntry('user', content, author=sender, data=recorded_data)],
                               agent_id=agent.id)
         reply = None
         try:

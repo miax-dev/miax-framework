@@ -1,8 +1,8 @@
 """Folder trust and action checks for agent tools.
 
-Every folder starts untrusted except the agent's own: its home workspace and
-worktree containers (``<repo>.agent-worktrees`` style folders beside a
-repository). The user grants ``read`` or ``full`` access, or blocks a folder.
+Every folder starts untrusted except the host-selected home workspace and
+explicitly recorded managed worktrees. Names do not establish ownership.
+The user grants ``read`` or ``full`` access, or blocks a folder.
 Rules are inherited by subfolders and the most specific rule wins, so a
 subfolder of a trusted folder can still be blocked.
 
@@ -24,6 +24,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+from .ownership import Ownership, OwnershipError, git
 
 
 class Access(StrEnum):
@@ -74,7 +75,7 @@ class FolderTrust:
     """Persistent folder access rules plus checks for consequential actions."""
 
     def __init__(self, home: str | Path, *, store: str | Path | None = None,
-                 worktree_suffix: str = '.agent-worktrees', branch_prefix: str = 'agent/',
+                 ownership_store: str | Path | None = None,
                  protected: Mapping[str | Path, str] | None = None,
                  command_guard: Callable[[Sequence[str], Path], str | None] | None = None):
         """``protected`` maps paths to why changing them needs confirmation, even
@@ -82,13 +83,16 @@ class FolderTrust:
         segment's words and directory and returns such a reason, or None."""
         self.home = Path(home).expanduser().resolve()
         self.store = Path(store).expanduser() if store else None
-        self.worktree_suffix = worktree_suffix
-        self.branch_prefix = branch_prefix
+        ownership_path = (Path(ownership_store).expanduser().resolve() if ownership_store else
+                          self.store.with_name(self.store.stem + '-ownership.json').resolve() if self.store else None)
+        self.ownership = Ownership(ownership_path)
         self.command_guard = command_guard
         self._code = {Path(path).expanduser().resolve(): reason for path, reason in (protected or {}).items()}
         self._protected = dict(self._code)
         if self.store:
             self._protected[self.store.resolve()] = 'it changes the folder trust rules'
+        if ownership_path:
+            self._protected[ownership_path] = 'it changes the managed ownership records'
         self._rules: dict[Path, Access] = {}
         if self.store and self.store.is_file():
             for path, access in json.loads(self.store.read_text(encoding='utf-8')).get('rules', {}).items():
@@ -105,9 +109,9 @@ class FolderTrust:
         return candidate.resolve()
 
     def owned(self, path: Path) -> bool:
-        """Whether the agent owns ``path``: its home or a worktree container."""
+        """Whether the host allocated this path or managed creation still owns it."""
         return (path == self.home or path.is_relative_to(self.home)
-                or any(part.endswith(self.worktree_suffix) for part in path.parts))
+                or self.ownership.owns(path))
 
     def access(self, path: Path) -> Access | None:
         """The effective access for ``path``; None when nobody decided yet."""
@@ -163,11 +167,16 @@ class FolderTrust:
         return self._require(path, Access.READ)
 
     def check_change(self, path: Path) -> Check | None:
+        if self.ownership.store == path:
+            return Check('blocked', 'Ownership records are writable only by managed operations.')
         if check := self._require(path, Access.FULL):
             return check
         return _confirm(reason) if (reason := self.protection(path)) else None
 
     def check_delete(self, path: Path) -> Check | None:
+        if self.ownership.store is not None and (
+                self.ownership.store == path or self.ownership.store.is_relative_to(path)):
+            return Check('blocked', 'This deletion would remove managed ownership records.')
         if check := self._require(path, Access.FULL):
             return check
         if reason := self.protection(path):
@@ -195,11 +204,16 @@ class FolderTrust:
             return _confirm(reason)
         for word in words:
             value = word.split('=', 1)[-1] if word.startswith('-') else word
+            if self.ownership.store is not None and self.resolve(value, cwd) == self.ownership.store:
+                return Check('blocked', 'Ownership records cannot be modified through ordinary shell commands.')
             if ('/' in value or value.startswith(('~', '.'))) and (reason := self.protection(self.resolve(value, cwd))):
                 return _confirm(reason, shell=True)
         program = Path(words[0]).name
         if program in _REMOVERS:
             for target in (self.resolve(word, cwd) for word in words[1:] if not word.startswith('-')):
+                if self.ownership.store is not None and (
+                        self.ownership.store == target or self.ownership.store.is_relative_to(target)):
+                    return Check('blocked', 'This command would remove managed ownership records.')
                 if check := self._require(target, Access.FULL):
                     return check
                 if not self.owned(target):
@@ -211,33 +225,75 @@ class FolderTrust:
             directory = cwd
             while arguments and arguments[0].startswith('-'):
                 if arguments[0] == '-C' and len(arguments) > 1:
-                    directory = self.resolve(arguments[1], cwd)
-                arguments = arguments[2:] if arguments[0] in {'-C', '-c'} else arguments[1:]
+                    directory = self.resolve(arguments[1], directory)
+                    arguments = arguments[2:]
+                elif arguments[0] in {'--no-pager', '--literal-pathspecs'}:
+                    arguments = arguments[1:]
+                else:
+                    return _confirm('the Git options change or obscure the target repository or configuration')
+            if check := self._require(directory, Access.FULL):
+                return check
+            if not self.owned(directory) and _GIT_DESTRUCTIVE.search('git ' + shlex.join(arguments)):
+                return _confirm('the command discards Git work or history that the agent does not own')
             if arguments and arguments[0] == 'push':
-                return self._check_push(arguments[1:], cwd)
+                return self._check_push(arguments[1:], directory)
+            if arguments and arguments[0] in {'update-ref', 'symbolic-ref'}:
+                return _confirm('direct ref changes bypass managed branch creation and need a user decision')
             if arguments and arguments[0] in _GIT_WORKTREE_WRITERS and (reason := self._protected_in_repository(directory)):
                 return _confirm(f'the Git command can update {reason}')
-            if arguments[:2] == ['branch', '-D'] or arguments[:2] == ['branch', '--delete']:
-                foreign = [name for name in arguments[2:] if not name.startswith('-')
-                           and not name.startswith(self.branch_prefix)]
+            if arguments and arguments[0] == 'branch' and any(
+                    flag in arguments for flag in ('-d', '-D', '--delete')):
+                foreign = [name for name in arguments[1:] if not name.startswith('-')
+                           and self.ownership.branch(directory, name) is None]
                 if foreign:
                     return _confirm(f'the command deletes branches the agent does not own: {", ".join(foreign)}')
+            if arguments and arguments[0] == 'branch' and any(
+                    flag in arguments for flag in ('-m', '-M', '--move', '-c', '-C', '--copy', '-f', '--force')):
+                return _confirm('branch renaming, copying or forced replacement needs an explicit decision')
+            if arguments and arguments[0] == 'branch' and any(
+                    flag.startswith('-') and flag not in {
+                        '-d', '-D', '--delete', '--list', '-l', '--show-current', '-v', '-vv',
+                        '-a', '-r', '--all', '--remotes', '--no-color', '--',
+                    } for flag in arguments[1:]):
+                return _confirm('the branch options may change refs outside managed ownership')
         return None
 
     def _check_push(self, arguments: list[str], cwd: Path) -> Check | None:
-        if any(flag in arguments for flag in ('--all', '--mirror', '--tags')):
-            return _confirm('the command pushes refs the agent does not own')
-        positional = [word for word in arguments if not word.startswith('-')]
+        positional = []
+        options = True
+        for word in arguments:
+            if word == '--' and options:
+                options = False
+            elif options and word.startswith('-'):
+                if word not in {'-u', '--set-upstream', '--porcelain', '--dry-run', '-n', '--verbose', '-v',
+                                 '--quiet', '-q', '--atomic', '--delete', '-d', '--force', '-f',
+                                 '--force-with-lease'} and not word.startswith('--force-with-lease='):
+                    return _confirm('the push options make its destination ambiguous')
+            else:
+                positional.append(word)
+        if len(positional) < 2:
+            return _confirm('name the remote and exact destination ref; implicit push configuration is not ownership')
+        try:
+            urls = git(cwd, 'remote', 'get-url', '--push', '--all', positional[0]).splitlines()
+        except (OSError, OwnershipError):
+            return _confirm('the push destination is not one recorded configured remote')
+        if len(urls) != 1:
+            return _confirm('the push has multiple destinations')
         refspecs = positional[1:]
-        if not refspecs:
-            branch = _current_branch(cwd)
-            refspecs = [branch] if branch else []
-        targets = [spec.lstrip('+').split(':')[-1].removeprefix('refs/heads/') for spec in refspecs]
-        targets = [(_current_branch(cwd) or '') if target == 'HEAD' else target for target in targets]
-        foreign = [target for target in targets if target and not target.startswith(self.branch_prefix)]
-        if not targets or foreign:
-            names = ', '.join(foreign) or 'an unknown branch'
-            return _confirm(f'the command pushes to {names}, which the agent does not own')
+        for spec in refspecs:
+            source, separator, target = spec.lstrip('+').partition(':')
+            target = target if separator else source
+            if target == 'HEAD':
+                target = _current_branch(cwd) or ''
+            if not target or '*' in target or (target.startswith('refs/') and not target.startswith('refs/heads/')):
+                return _confirm('the push destination is not an exact owned branch')
+            record = self.ownership.branch(cwd, target)
+            if record is None or record['remote'] != urls[0] or record['remote_oid'] is None:
+                return _confirm('the destination branch is not recorded as owned; use push_owned_branch for '
+                                'the first publication of a managed branch')
+            source = (_current_branch(cwd) or '') if source == 'HEAD' else source.removeprefix('refs/heads/')
+            if source and source != record['ref'].removeprefix('refs/heads/'):
+                return _confirm('an owned source does not authorize publishing different contents to this ref')
         return None
 
 

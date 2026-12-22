@@ -15,8 +15,11 @@ type ScopedHandler = Callable[..., Any | Awaitable[Any]]
 
 
 class ScopedTools:
-    def __init__(self, id: str):
+    def __init__(self, id: str, *, guidance: str = ''):
+        if not isinstance(guidance, str):
+            raise TypeError('Tool guidance must be text.')
         self.id = id
+        self.guidance = guidance
         self._tools: dict[str, tuple[ToolDefinition, ScopedHandler]] = {}
 
     def tool(self, name: str, description: str, parameters: Mapping[str, Any] | None = None, *,
@@ -30,7 +33,8 @@ class ScopedTools:
         return register
 
     def merge(self, *others: 'ScopedTools') -> 'ScopedTools':
-        merged = ScopedTools(self.id)
+        merged = ScopedTools(self.id, guidance='\n\n'.join(
+            dict.fromkeys(source.guidance for source in (self, *others) if source.guidance)))
         for source in (self, *others):
             merged._tools.update(source._tools)
         return merged

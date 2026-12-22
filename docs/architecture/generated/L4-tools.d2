@@ -3,6 +3,35 @@
 ...@../diagrams/_legend-code
 direction: down
 
+"miax.tools.approval": "miax.tools.approval" {class: boundary; link: "../../../src/miax/tools/approval.py"}
+"miax.tools.approval"."ApprovalError": {
+  shape: class
+  link: "../../../src/miax/tools/approval.py#L16"
+  "+code": "str"
+  "+__init__(code, message)": " "
+}
+"miax.tools.approval"."ApprovalRequest": {
+  shape: class
+  link: "../../../src/miax/tools/approval.py#L23"
+  "+id": "str"
+  "+action_json": "str"
+  "+expires_at": "float"
+  "+state": "str"
+  "+action (property)": "dict"
+}
+"miax.tools.approval"."ApprovalLedger": {
+  shape: class
+  link: "../../../src/miax/tools/approval.py#L34"
+  "-_clock": " "
+  "-_capacity": " "
+  "-_requests": "dict[str, ApprovalRequest]"
+  "+__init__(clock, capacity)": " "
+  "-_encode(action)": "str"
+  "+propose(action, ttl)": "ApprovalRequest"
+  "+get(identifier)": "ApprovalRequest"
+  "+decide(identifier, action, approve)": "ApprovalRequest"
+  "+consume(identifier, action)": "None"
+}
 "miax.tools.boundary": "miax.tools.boundary" {class: boundary; link: "../../../src/miax/tools/boundary.py"}
 "miax.tools.boundary"."(module)": {
   shape: class
@@ -21,29 +50,28 @@ direction: down
 }
 "miax.tools.boundary"."Access": {
   shape: class
-  link: "../../../src/miax/tools/boundary.py#L29"
+  link: "../../../src/miax/tools/boundary.py#L30"
   "+BLOCKED": " "
   "+READ": " "
   "+FULL": " "
 }
 "miax.tools.boundary"."Check": {
   shape: class
-  link: "../../../src/miax/tools/boundary.py#L36"
+  link: "../../../src/miax/tools/boundary.py#L37"
   "+code": "str"
   "+message": "str"
 }
 "miax.tools.boundary"."FolderTrust": {
   shape: class
-  link: "../../../src/miax/tools/boundary.py#L73"
+  link: "../../../src/miax/tools/boundary.py#L74"
   "+home": "str | Path"
   "+store": "str | Path | None"
-  "+worktree_suffix": "str"
-  "+branch_prefix": "str"
+  "+ownership": " "
   "+command_guard": "Callable[[Sequence[str], Path], str | None] |..."
   "-_code": " "
   "-_protected": " "
   "-_rules": "dict[Path, Access]"
-  "+__init__(home, store, worktree_suffix, branch_prefix, protected, command_guard)": " "
+  "+__init__(home, store, ownership_store, protected, command_guard)": " "
   "+default (property)": "Path"
   "+resolve(path, cwd)": "Path"
   "+owned(path)": "bool"
@@ -193,8 +221,9 @@ direction: down
   shape: class
   link: "../../../src/miax/tools/engine.py#L261"
   "+id": "str"
+  "+guidance": "str"
   "-_tools": "dict[str, tuple[ToolDefinition, Callable[...,..."
-  "+__init__(id)": " "
+  "+__init__(id, guidance)": " "
   "+add(definition, function)": " "
   "+tool(name, description, parameters, output, hints)": " "
   "+tools()": "Sequence[ToolDefinition]"
@@ -202,7 +231,7 @@ direction: down
 }
 "miax.tools.engine"."BasicSchemaValidator": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L330"
+  link: "../../../src/miax/tools/engine.py#L333"
   "+check_schema(schema)": "str | None"
   "+errors(schema, value)": "list[str]"
   "-_check(schema, root)": "str | None"
@@ -210,7 +239,7 @@ direction: down
 }
 "miax.tools.engine"."_LiveTool": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L444"
+  link: "../../../src/miax/tools/engine.py#L447"
   "+tool": "RegisteredTool"
   "+provider": "ToolProvider"
   "+parameters": "dict[str, Any]"
@@ -218,7 +247,7 @@ direction: down
 }
 "miax.tools.engine"."ToolEngine": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L454"
+  link: "../../../src/miax/tools/engine.py#L457"
   "+timeout": "float"
   "+max_result": "int"
   "+shutdown_timeout": "float"
@@ -242,6 +271,7 @@ direction: down
   "-_record_provider_failure(provider, error)": "None"
   "-_clear_provider_failure(provider)": "None"
   "+specs()": "tuple[RegisteredTool, ...]"
+  "+guidance(providers)": "str"
   "+async invoke(name, arguments, provider, context)": "ToolResult"
   "+async aclose()": "None"
   "+open()": "None"
@@ -291,6 +321,34 @@ direction: down
   "-_contributed_removed(item)": "None"
   "-_add(provider, source)": "None"
 }
+"miax.tools.ownership": "miax.tools.ownership" {class: boundary; link: "../../../src/miax/tools/ownership.py"}
+"miax.tools.ownership"."(module)": {
+  shape: class
+  class: module-members
+  label: "ownership (module level)"
+  "+git(directory, *arguments)": "str"
+  "-_inode(path)": "list[int]"
+}
+"miax.tools.ownership"."OwnershipError": {
+  shape: class
+  link: "../../../src/miax/tools/ownership.py#L16"
+}
+"miax.tools.ownership"."Ownership": {
+  shape: class
+  link: "../../../src/miax/tools/ownership.py#L34"
+  "+store": "Path | None"
+  "+records": "list[dict]"
+  "-_baseline": "bytes | None"
+  "+__init__(store)": " "
+  "-_reload()": "None"
+  "-_save()": "None"
+  "-_repository(directory)": "Path"
+  "-_valid(record)": "bool"
+  "+branch(directory, ref)": "dict | None"
+  "+owns(path)": "bool"
+  "+create_worktree(repository, path, branch, start)": "dict"
+  "+push(directory, branch, remote)": "dict"
+}
 "miax.tools.process": "miax.tools.process" {class: boundary; link: "../../../src/miax/tools/process.py"}
 "miax.tools.process"."(module)": {
   shape: class
@@ -317,6 +375,7 @@ direction: down
 "miax.tools.process"."ProcessTools": {
   shape: class
   link: "../../../src/miax/tools/process.py#L47"
+  "+guidance": " "
   "+id": "str"
   "+boundary": "FolderTrust"
   "+max_wait": "float"
@@ -343,8 +402,9 @@ direction: down
   shape: class
   link: "../../../src/miax/tools/scoped.py#L17"
   "+id": "str"
+  "+guidance": "str"
   "-_tools": "dict[str, tuple[ToolDefinition, ScopedHandler]]"
-  "+__init__(id)": " "
+  "+__init__(id, guidance)": " "
   "+tool(name, description, parameters, hints)": " "
   "+merge(*others)": "'ScopedTools'"
   "+tools()": "Sequence[ToolDefinition]"
@@ -361,11 +421,14 @@ direction: down
 }
 
 "miax.tools.boundary"."Access" -> external."StrEnum" {class: inherits}
+"miax.tools.approval"."ApprovalError" -> external."Exception" {class: inherits}
 "miax.tools.engine"."ContextualToolProvider" -> external."Protocol" {class: inherits}
+"miax.tools.ownership"."OwnershipError" -> external."Exception" {class: inherits}
 "miax.tools.engine"."SchemaValidator" -> external."Protocol" {class: inherits}
 "miax.tools.module"."ToolEngineModule" -> external."Module" {class: inherits}
 "miax.tools.engine"."ToolError" -> external."Exception" {class: inherits}
 "miax.tools.engine"."ToolProvider" -> external."Protocol" {class: inherits}
+"miax.tools.approval"."ApprovalLedger" <-> "miax.tools.approval"."ApprovalRequest": "_requests" {class: has}
 "miax.tools.boundary"."FolderTrust" <-> "miax.tools.boundary"."Access": "_rules" {class: has}
 "miax.tools.engine"."NativeTools" <-> "miax.tools.engine"."ToolDefinition": "_tools" {class: has}
 "miax.tools.process"."ProcessTools" <-> "miax.tools.boundary"."FolderTrust": "boundary" {class: has}
