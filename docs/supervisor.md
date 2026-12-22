@@ -67,6 +67,11 @@ url = "http://127.0.0.1:8000/health/ready"   # HTTP 200 = ready; http:// only
 timeout_secs = 60
 interval_ms = 250
 
+[runtime.health]               # used when runtime.readiness is configured
+interval_secs = 15             # check readiness while running
+timeout_secs = 5               # total time allowed for one probe
+failure_threshold = 3          # consecutive failures before a recovery restart
+
 [recovery]                     # optional; defaults shown
 initial_delay_ms = 1000        # first retry delay, doubling per consecutive failure
 max_delay_secs = 60
@@ -123,8 +128,17 @@ records available updates in `status.packages`; it never installs.
 
 The runtime runs in its own process group with stdin closed; stdout and stderr
 are captured into `runtime.log`. A stop sends SIGTERM to the group and SIGKILL
-after `stop_timeout_secs`. Lifecycle states, commands and recovery are described
-in the [control protocol](supervisor-protocol.md#runtime-and-supervisor-lifecycle).
+after `stop_timeout_secs`. When `[runtime.readiness]` is configured, the
+supervisor continues polling that endpoint every `runtime.health.interval_secs`
+(default 15 seconds), with a total timeout of `runtime.health.timeout_secs`
+(default 5 seconds). Only HTTP 200 is healthy. Three consecutive failures by
+default stop the runtime and enter the existing recovery backoff; the resulting
+restart increments the same persisted failure count and is bounded by
+`[recovery].max_attempts`. A successful probe resets the consecutive health
+failure count. Polls run separately from the control worker, so a slow request
+does not block control commands. Lifecycle states, commands and recovery are
+described in the
+[control protocol](supervisor-protocol.md#runtime-and-supervisor-lifecycle).
 
 ## Services
 
@@ -142,9 +156,12 @@ the runtime. Services are not exposed through the control protocol.
 `supervisor.log`, `runtime.log` and (when launched by `miax-launcher`)
 `launcher.log` in the logs directory rotate by size
 (`name.log.1` is the most recent rotated file). The supervisor log records
-lifecycle events only; it never records environment values, command arguments,
-secrets, or conversation content. The runtime is responsible for keeping such
-content out of its own output.
+lifecycle events as JSON lines using the shared observability record fields
+(`time`, `level`, `component`, `logger`, `event`, `message`, and `attributes`).
+Health failures and health-triggered restarts have the events
+`health.check.failed` and `runtime.health.restart`. It never records
+environment values, command arguments, secrets, or conversation content. The
+runtime is responsible for keeping such content out of its own output.
 
 The launcher reads the same `[logs]` directory and size/count limits (defaults:
 10 MiB per file, five files including the active file). Its own messages and

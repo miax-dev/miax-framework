@@ -6,7 +6,7 @@
 //! order; status reads and operation lookups use shared snapshots.
 
 use crate::config::{Config, RecoveryConfig, RuntimeConfig};
-use crate::logging::Logger;
+use crate::logging::{Level, Logger};
 use crate::readiness::HttpTarget;
 use crate::state::StateStore;
 use crate::time;
@@ -87,6 +87,10 @@ enum Message {
         trial: bool,
         reply: mpsc::Sender<Result<(), ControlError>>,
     },
+    HealthResult {
+        generation: u64,
+        result: Result<(), String>,
+    },
     Shutdown,
 }
 
@@ -165,6 +169,7 @@ impl RuntimeManager {
             runtime: RuntimeSettings::from_config(&config.runtime),
             readiness,
             recovery: RecoverySettings::from(&config.recovery),
+            sender: sender.clone(),
             receiver,
             pending: VecDeque::new(),
             log: supervisor_log,
@@ -180,6 +185,10 @@ impl RuntimeManager {
             pid: None,
             since: None,
             last_exit: None,
+            next_health_check: None,
+            health_check_in_flight: None,
+            health_failures: 0,
+            health_generation: 0,
         };
         let handle = thread::Builder::new()
             .name("runtime-manager".to_owned())
@@ -351,6 +360,9 @@ struct RuntimeSettings {
     stop_timeout: Duration,
     readiness_timeout: Duration,
     readiness_interval: Duration,
+    health_interval: Duration,
+    health_timeout: Duration,
+    health_failure_threshold: u32,
 }
 
 impl RuntimeSettings {
@@ -377,6 +389,9 @@ impl RuntimeSettings {
             stop_timeout: Duration::from_secs(config.stop_timeout_secs),
             readiness_timeout,
             readiness_interval,
+            health_interval: Duration::from_secs(config.health.interval_secs),
+            health_timeout: Duration::from_secs(config.health.timeout_secs),
+            health_failure_threshold: config.health.failure_threshold,
         }
     }
 }
@@ -418,6 +433,7 @@ struct Worker {
     runtime: RuntimeSettings,
     readiness: Option<HttpTarget>,
     recovery: RecoverySettings,
+    sender: mpsc::Sender<Message>,
     receiver: mpsc::Receiver<Message>,
     pending: VecDeque<Message>,
     log: Logger,
@@ -437,6 +453,10 @@ struct Worker {
     pid: Option<u32>,
     since: Option<String>,
     last_exit: Option<RuntimeExit>,
+    next_health_check: Option<Instant>,
+    health_check_in_flight: Option<u64>,
+    health_failures: u32,
+    health_generation: u64,
 }
 
 impl Worker {
@@ -466,6 +486,9 @@ impl Worker {
                 }
                 Some(Message::Resume { trial, reply }) => {
                     let _ = reply.send(self.resume(trial));
+                }
+                Some(Message::HealthResult { generation, result }) => {
+                    self.health_result(generation, result);
                 }
                 None => {}
             }
@@ -506,6 +529,7 @@ impl Worker {
             match running.child.try_wait() {
                 Ok(Some(status)) => {
                     let pid = running.pid;
+                    self.invalidate_health_check();
                     self.child = None;
                     signal_group(pid, libc::SIGKILL);
                     self.record_exit(status, false);
@@ -530,6 +554,15 @@ impl Worker {
                     .log
                     .error(&format!("cannot check runtime process: {wait_error}")),
             }
+        }
+
+        if self.child.is_some()
+            && self.health_check_in_flight.is_none()
+            && self
+                .next_health_check
+                .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            self.start_health_check();
         }
 
         if self.lifecycle == SupervisorLifecycle::Recovering
@@ -829,6 +862,10 @@ impl Worker {
             pid,
             started: Instant::now(),
         });
+        self.health_generation = self.health_generation.wrapping_add(1);
+        self.health_failures = 0;
+        self.health_check_in_flight = None;
+        self.next_health_check = None;
         self.runtime_state = RuntimeState::Starting;
         self.pid = Some(pid);
         self.since = Some(time::now_rfc3339());
@@ -847,6 +884,11 @@ impl Worker {
                 self.since = Some(time::now_rfc3339());
                 self.lifecycle = SupervisorLifecycle::Running;
                 self.message = None;
+                self.health_failures = 0;
+                self.next_health_check = self
+                    .readiness
+                    .as_ref()
+                    .map(|_| Instant::now() + self.runtime.health_interval);
                 self.log.info(&format!("runtime process {pid} is ready"));
                 self.publish();
                 self.progress(
@@ -944,6 +986,7 @@ impl Worker {
     /// Request a stop: SIGTERM to the process group, then SIGKILL after the
     /// configured timeout.
     fn stop_child(&mut self) {
+        self.invalidate_health_check();
         let Some(mut running) = self.child.take() else {
             return;
         };
@@ -986,6 +1029,103 @@ impl Worker {
         self.since = Some(time::now_rfc3339());
         self.log.info(&format!("runtime process {pid} stopped"));
         self.publish();
+    }
+
+    fn invalidate_health_check(&mut self) {
+        self.health_generation = self.health_generation.wrapping_add(1);
+        self.health_check_in_flight = None;
+        self.next_health_check = None;
+        self.health_failures = 0;
+    }
+
+    fn start_health_check(&mut self) {
+        let Some(target) = &self.readiness else {
+            self.next_health_check = None;
+            return;
+        };
+        if self.child.is_none() {
+            self.next_health_check = None;
+            return;
+        }
+        let generation = self.health_generation;
+        let target = target.clone();
+        let timeout = self.runtime.health_timeout;
+        let sender = self.sender.clone();
+        self.health_check_in_flight = Some(generation);
+        self.next_health_check = None;
+        let spawn = thread::Builder::new()
+            .name("runtime-health-check".to_owned())
+            .spawn(move || {
+                let result = target.check(timeout);
+                let _ = sender.send(Message::HealthResult { generation, result });
+            });
+        if let Err(error) = spawn {
+            self.health_result(
+                generation,
+                Err(format!("could not start health check: {error}")),
+            );
+        }
+    }
+
+    fn health_result(&mut self, generation: u64, result: Result<(), String>) {
+        if self.health_check_in_flight != Some(generation)
+            || self.health_generation != generation
+            || self.child.is_none()
+            || self.suspended
+        {
+            return;
+        }
+        self.health_check_in_flight = None;
+        match result {
+            Ok(()) => {
+                if self.health_failures > 0 {
+                    self.log.record(
+                        Level::Info,
+                        "health.check.recovered",
+                        "runtime readiness check recovered",
+                        serde_json::json!({"consecutive_failures": self.health_failures}),
+                    );
+                }
+                self.health_failures = 0;
+                self.next_health_check = Some(Instant::now() + self.runtime.health_interval);
+            }
+            Err(reason) => {
+                self.health_failures = self.health_failures.saturating_add(1);
+                self.log.record(
+                    Level::Warn,
+                    "health.check.failed",
+                    "runtime readiness check failed",
+                    serde_json::json!({
+                        "pid": self.pid,
+                        "consecutive_failures": self.health_failures,
+                        "failure_threshold": self.runtime.health_failure_threshold,
+                        "reason": reason,
+                    }),
+                );
+                if self.health_failures >= self.runtime.health_failure_threshold {
+                    let failures = self.health_failures;
+                    let failure_reason = format!(
+                        "runtime readiness check failed {failures} consecutive times: {reason}"
+                    );
+                    self.log.record(
+                        Level::Warn,
+                        "runtime.health.restart",
+                        "restarting runtime after consecutive readiness failures",
+                        serde_json::json!({
+                            "pid": self.pid,
+                            "consecutive_failures": failures,
+                            "reason": failure_reason,
+                        }),
+                    );
+                    self.stop_child();
+                    self.runtime_state = RuntimeState::Failed;
+                    self.pid = None;
+                    self.record_failure(failure_reason);
+                } else {
+                    self.next_health_check = Some(Instant::now() + self.runtime.health_interval);
+                }
+            }
+        }
     }
 
     fn record_exit(&mut self, status: ExitStatus, requested: bool) {
@@ -1072,6 +1212,7 @@ impl Worker {
                 Message::Suspend { reply } | Message::Resume { reply, .. } => {
                     let _ = reply.send(Err(shutting_down()));
                 }
+                Message::HealthResult { .. } => {}
                 Message::Shutdown => {}
             }
         }
@@ -1217,5 +1358,176 @@ pub(crate) fn pump_output(reader: impl Read + Send + 'static, stream: &'static s
         });
     if let Err(spawn_error) = spawned {
         eprintln!("miax-supervisor: cannot capture runtime {stream}: {spawn_error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn three_consecutive_readiness_failures_restart_and_count_as_recovery() {
+        let directory =
+            std::env::temp_dir().join(format!("miax-health-recovery-{}", Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let requests = Arc::new(AtomicUsize::new(0));
+        let server_requests = Arc::clone(&requests);
+        let stop_server = Arc::new(AtomicBool::new(false));
+        let server_stop = Arc::clone(&stop_server);
+        let server = thread::spawn(move || {
+            while !server_stop.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let mut request = [0; 1024];
+                        let _ = stream.read(&mut request);
+                        let status = match server_requests.fetch_add(1, Ordering::SeqCst) {
+                            0 | 3 => "200 OK",
+                            _ => "503 Unavailable",
+                        };
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        );
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let config: Config = toml::from_str(&format!(
+            r#"
+            [control]
+            socket = {socket:?}
+            [runtime]
+            command = ["/bin/sleep", "30"]
+            [runtime.readiness]
+            url = "http://{address}/health/ready"
+            timeout_secs = 5
+            interval_ms = 10
+            [runtime.health]
+            interval_secs = 1
+            timeout_secs = 1
+            failure_threshold = 3
+            [recovery]
+            initial_delay_ms = 60000
+            max_delay_secs = 60
+            max_attempts = 5
+            stable_after_secs = 300
+            [logs]
+            directory = {logs:?}
+            [state]
+            directory = {state:?}
+            "#,
+            socket = directory.join("control.sock"),
+            logs = directory.join("logs"),
+            state = directory.join("state"),
+            address = address,
+        ))
+        .unwrap();
+        let state = StateStore::open(&config.state.directory).unwrap();
+        std::fs::create_dir_all(&config.logs.directory).unwrap();
+        let log = Logger::new(
+            crate::logging::RotatingFile::open(
+                config.logs.directory.join("supervisor.log"),
+                1 << 20,
+                2,
+            )
+            .unwrap(),
+        );
+        let runtime_log = Logger::new(
+            crate::logging::RotatingFile::open(
+                config.logs.directory.join("runtime.log"),
+                1 << 20,
+                2,
+            )
+            .unwrap(),
+        );
+        let manager = RuntimeManager::start(&config, state, log, runtime_log);
+
+        let deadline = Instant::now() + Duration::from_secs(12);
+        let status = loop {
+            let status = manager.status_report();
+            if status.as_ref().is_some_and(|status| {
+                status.supervisor.lifecycle == SupervisorLifecycle::Recovering
+            }) {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                break status;
+            }
+            thread::sleep(Duration::from_millis(50));
+        };
+        manager.shutdown();
+        stop_server.store(true, Ordering::SeqCst);
+        server.join().unwrap();
+        let status = status.expect("runtime status should be available");
+        assert_eq!(status.supervisor.lifecycle, SupervisorLifecycle::Recovering);
+        assert_eq!(status.runtime.state, RuntimeState::Failed);
+        assert_eq!(
+            status
+                .supervisor
+                .recovery
+                .as_ref()
+                .map(|recovery| recovery.attempt),
+            Some(1)
+        );
+        let lines = std::fs::read_to_string(directory.join("logs/supervisor.log")).unwrap();
+        let records = lines
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        assert!(records.iter().all(|record| {
+            record["time"].as_str().is_some()
+                && record["level"].as_str().is_some()
+                && record["component"] == "supervisor"
+                && record["logger"] == "miax.supervisor"
+                && record["event"].as_str().is_some()
+                && record["message"].as_str().is_some()
+                && record["attributes"].is_object()
+        }));
+        let failures = records
+            .iter()
+            .filter(|record| record["event"] == "health.check.failed")
+            .collect::<Vec<_>>();
+        assert_eq!(failures.len(), 5);
+        assert_eq!(failures[0]["attributes"]["consecutive_failures"], 1);
+        assert_eq!(failures[1]["attributes"]["consecutive_failures"], 2);
+        assert_eq!(failures[2]["attributes"]["consecutive_failures"], 1);
+        assert_eq!(failures[4]["attributes"]["consecutive_failures"], 3);
+        assert_eq!(
+            records
+                .iter()
+                .filter(|record| record["event"] == "health.check.recovered")
+                .count(),
+            1
+        );
+        assert_eq!(
+            records
+                .iter()
+                .filter(|record| record["event"] == "runtime.health.restart")
+                .count(),
+            1
+        );
+        assert!(
+            records
+                .iter()
+                .find(|record| record["event"] == "runtime.health.restart")
+                .is_some_and(|record| {
+                    record["attributes"]["reason"]
+                        .as_str()
+                        .is_some_and(|reason| reason.contains("3 consecutive times"))
+                })
+        );
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }
