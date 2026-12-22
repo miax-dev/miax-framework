@@ -279,6 +279,39 @@ schema, and hints. Hints are `read_only`, `destructive`, `idempotent`, and
 `miax.tools.system.system_tools()` offers `get_current_time`, marked read-only.
 `NativeTools` hosts in-process functions, synchronous or asynchronous.
 
+Providers may expose optional `guidance: str`. `NativeTools` and `ScopedTools`
+accept it as a keyword argument; merged scoped providers preserve their guidance.
+`ToolEngine.guidance(provider_ids)` returns the selected providers' text. The
+agent runtime supplies only guidance for providers with tools actually offered
+to that agent, including after provider removal. Guidance is not permission.
+
+`FolderTrust(home, store=..., ownership_store=...)` separates folder access
+from ownership. The host-selected home is allocated to the agent. Other
+worktrees and exact branch refs require records created by `create_worktree`;
+prefixes and directory suffixes grant nothing. Records bind repository and
+worktree identities and the branch's creation reflog. Missing or changed
+evidence, switching to an unowned branch, or branch rename/recreation invalidates
+the corresponding authority. A malformed store fails explicitly. The default
+ownership store sits beside the folder-trust store and ordinary tools cannot
+modify it.
+
+`file_tools` supplies `create_worktree(repository, path, branch, start)` and
+`push_owned_branch(repository, branch, remote)`. Creation requires allowed
+folder access and cannot claim an existing branch. First publication uses an
+absent-ref lease and must actually create the remote branch; an existing branch
+at the same commit does not count. Later managed publications use the recorded
+remote URL and commit lease. Direct shell pushes require an explicit configured
+remote and destination ref with recorded ownership; configuration overrides,
+implicit destinations and broad refspecs require confirmation. These checks
+are not an OS sandbox and cannot observe a remote ref's entire lifecycle.
+
+`miax.tools.approval.ApprovalLedger` is a separate host-facing mechanism:
+`propose(action, ttl=...)`, `decide(id, action, approve=...)`, and
+`consume(id, action)`. Actions are immutable JSON, requests expire, and grants
+are consumed before execution. The ledger is bounded and process-local.
+Authentication, conversation interpretation, persistent trust and presentation
+belong to the host; caller role labels are not authorization.
+
 The same provider may register the same name and definition again, and that
 identity stays. A changed definition gets a new identity. `refresh` re-reads
 one provider: new names are added, removed names are dropped, and existing

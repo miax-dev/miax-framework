@@ -47,6 +47,14 @@ class _Job:
 class ProcessTools:
     """A tool provider owning the processes it starts; ``aclose`` stops them all."""
 
+    guidance = (
+        'A shell tool is not an operating-system sandbox. Never use scripts, alternate commands or indirect '
+        'paths to bypass a tool refusal. Confirmation flags are claims about actual user consent, not permission '
+        'to approve your own actions. Keep consequential actions explicit and inspect the effective repository '
+        'and destination ref before publishing. Folder write access does not confer Git branch ownership. '
+        'Follow running processes to completion and report their actual result.'
+    )
+
     def __init__(self, boundary: FolderTrust, *, id: str = 'miax.tools.process', max_wait: float = 25,
                  environment: dict[str, str] | None = None):
         self.id = id

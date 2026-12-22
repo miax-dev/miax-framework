@@ -5,6 +5,7 @@ import shutil
 
 from .boundary import Access, Check, FolderTrust
 from .engine import NativeTools, ToolHints, ToolResult
+from .ownership import OwnershipError
 
 MAX_READ = 12000
 MAX_ENTRIES = 400
@@ -27,7 +28,14 @@ def _blocked(check: Check | None, confirmed: bool = False) -> ToolResult | None:
 
 
 def file_tools(boundary: FolderTrust, *, id: str = 'miax.tools.files') -> NativeTools:
-    tools = NativeTools(id)
+    tools = NativeTools(id, guidance=(
+        'Folder access and ownership are different. Names and folder suffixes never establish ownership. '
+        'Only the host-selected workspace and valid managed worktrees are owned. Other folders need the '
+        "user's read/full/blocked decision; record only the decision actually given. Never use blocked paths. "
+        'Ask for confirmation when a tool requires it; do not invent consent. Use create_worktree to record '
+        'new worktree/branch ownership and push_owned_branch for its initial publication. Use ordinary project '
+        'branch names, not special agent prefixes. Do not edit ownership records or claim existing branches.'
+    ))
 
     @tools.tool('read_file', 'Read a text file. Long files are returned in pages; use offset to continue.',
                 {'type': 'object', 'additionalProperties': False, 'required': ['path'], 'properties': {
@@ -131,12 +139,46 @@ def file_tools(boundary: FolderTrust, *, id: str = 'miax.tools.files') -> Native
         return {'path': str(target), 'action': 'deleted'}
 
     @tools.tool('list_folder_trust', 'List the folders the user trusted (read or full) or blocked. Your workspace '
-                'and worktree containers are always fully trusted.',
+                'and still-valid managed worktrees are trusted; names alone grant no access.',
                 {'type': 'object', 'additionalProperties': False, 'properties': {}},
                 hints=ToolHints(read_only=True, idempotent=True))
     def list_folder_trust():
-        return {'workspace': str(boundary.default), 'worktree_containers': f'*{boundary.worktree_suffix}',
+        return {'workspace': str(boundary.default),
+                'owned_worktrees': [record['worktree'] for record in boundary.ownership.records
+                                    if boundary.ownership.owns(Path(record['worktree']))],
                 'rules': boundary.rules()}
+
+    @tools.tool('create_worktree', 'Create a new worktree and a new normally named branch, recording ownership. '
+                'Existing branches cannot be claimed by this operation.', {
+                    'type': 'object', 'additionalProperties': False,
+                    'required': ['repository', 'path', 'branch', 'start'],
+                    'properties': {key: {'type': 'string'} for key in ('repository', 'path', 'branch', 'start')},
+                })
+    def create_worktree(repository: str, path: str, branch: str, start: str):
+        source, target = boundary.resolve(repository), boundary.resolve(path)
+        for location in (source, target):
+            if denial := _blocked(boundary.check_change(location)):
+                return denial
+        try:
+            return boundary.ownership.create_worktree(source, target, branch, start)
+        except OwnershipError as error:
+            return ToolResult(str(error), code='failed')
+
+    @tools.tool('push_owned_branch', 'Publish a managed branch under its same name to one configured remote. '
+                'First publication requires the remote branch to be absent. Later publication uses an exact '
+                'lease; a changed remote or branch is refused.', {
+                    'type': 'object', 'additionalProperties': False,
+                    'required': ['repository', 'branch', 'remote'],
+                    'properties': {key: {'type': 'string'} for key in ('repository', 'branch', 'remote')},
+                })
+    def push_owned_branch(repository: str, branch: str, remote: str):
+        source = boundary.resolve(repository)
+        if denial := _blocked(boundary.check_change(source)):
+            return denial
+        try:
+            return boundary.ownership.push(source, branch, remote)
+        except OwnershipError as error:
+            return ToolResult(str(error), code='failed')
 
     @tools.tool('set_folder_trust', 'Record the user\'s decision about a folder. Subfolders inherit it; a more '
                 'specific rule overrides it. Use only for a decision the user actually made, never on your own.',

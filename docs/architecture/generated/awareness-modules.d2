@@ -86,10 +86,12 @@ direction: right
 "miax.supervisor": "miax.supervisor" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/supervisor/__init__.py"}
 "miax.supervisor"."miax.supervisor.client": "miax.supervisor.client" {class: component; tooltip: "client.py"; link: "../../../src/miax/supervisor/client.py"}
 "miax.tools": "miax.tools" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/tools/__init__.py"}
+"miax.tools"."miax.tools.approval": "miax.tools.approval" {class: component; tooltip: "approval.py"; link: "../../../src/miax/tools/approval.py"}
 "miax.tools"."miax.tools.boundary": "miax.tools.boundary" {class: component; tooltip: "boundary.py"; link: "../../../src/miax/tools/boundary.py"}
 "miax.tools"."miax.tools.engine": "miax.tools.engine" {class: component; tooltip: "engine.py"; link: "../../../src/miax/tools/engine.py"}
 "miax.tools"."miax.tools.files": "miax.tools.files" {class: component; tooltip: "files.py"; link: "../../../src/miax/tools/files.py"}
 "miax.tools"."miax.tools.module": "miax.tools.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/tools/module.py"}
+"miax.tools"."miax.tools.ownership": "miax.tools.ownership" {class: component; tooltip: "ownership.py"; link: "../../../src/miax/tools/ownership.py"}
 "miax.tools"."miax.tools.process": "miax.tools.process" {class: component; tooltip: "process.py"; link: "../../../src/miax/tools/process.py"}
 "miax.tools"."miax.tools.scoped": "miax.tools.scoped" {class: component; tooltip: "scoped.py"; link: "../../../src/miax/tools/scoped.py"}
 "miax.tools"."miax.tools.system": "miax.tools.system" {class: component; tooltip: "system.py"; link: "../../../src/miax/tools/system.py"}
@@ -354,11 +356,13 @@ direction: right
 "miax.tools" -> "miax.tools"."miax.tools.module" {class: knows}
 "miax.tools" -> "miax.tools"."miax.tools.process" {class: knows}
 "miax.tools" -> "miax.tools"."miax.tools.scoped" {class: knows}
+"miax.tools"."miax.tools.boundary" -> "miax.tools"."miax.tools.ownership" {class: knows}
 "miax.tools"."miax.tools.engine" -> "miax.identity" {class: knows}
 "miax.tools"."miax.tools.engine" -> "miax.observe" {class: knows}
 "miax.tools"."miax.tools.engine" -> "miax.observe"."miax.observe.content" {class: knows}
 "miax.tools"."miax.tools.files" -> "miax.tools"."miax.tools.boundary" {class: knows}
 "miax.tools"."miax.tools.files" -> "miax.tools"."miax.tools.engine" {class: knows}
+"miax.tools"."miax.tools.files" -> "miax.tools"."miax.tools.ownership" {class: knows}
 "miax.tools"."miax.tools.module" -> "miax.core"."miax.core.module" {class: knows}
 "miax.tools"."miax.tools.module" -> "miax.tools"."miax.tools.engine" {class: knows}
 "miax.tools"."miax.tools.process" -> "miax.tools"."miax.tools.boundary" {class: knows}

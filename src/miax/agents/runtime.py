@@ -312,6 +312,12 @@ class AgentRuntime:
         return [ToolSpec(name, definition.description, definition.parameters)
                 for name, definition in definitions.items()]
 
+    def tool_guidance(self, agent: Agent) -> str:
+        definitions, _ = self._offered(agent)
+        if self.tools is None:
+            return ''
+        return self.tools.guidance([definition.provider_id for definition in definitions.values()])
+
     async def call_tool(self, agent: Agent, call: ToolCall, *, inputs: Sequence[Inbound] = ()) -> ToolResult:
         definitions, engine = self._offered(agent)
         if call.name not in definitions:

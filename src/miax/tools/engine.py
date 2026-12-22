@@ -261,8 +261,11 @@ class ContextualToolProvider(Protocol):
 class NativeTools:
     """A tool provider backed by Python functions taking keyword arguments."""
 
-    def __init__(self, id: str):
+    def __init__(self, id: str, *, guidance: str = ''):
+        if not isinstance(guidance, str):
+            raise TypeError('Tool guidance must be text.')
         self.id = id
+        self.guidance = guidance
         self._tools: dict[str, tuple[ToolDefinition, Callable[..., Any | Awaitable[Any]]]] = {}
 
     def add(self, definition: ToolDefinition, function: Callable[..., Any | Awaitable[Any]]):
@@ -497,6 +500,10 @@ class ToolEngine:
             error = ToolError('conflict', f'Another tool provider already uses the id {provider_id}.')
             self._record_provider_failure(provider, error)
             raise error
+        if not isinstance(getattr(provider, 'guidance', ''), str):
+            error = ToolError('invalid_provider', 'Optional tool guidance must be text.')
+            self._record_provider_failure(provider, error)
+            raise error
         self._providers[provider_id] = provider
         return self.refresh(provider)
 
@@ -584,6 +591,18 @@ class ToolEngine:
     def specs(self) -> tuple[RegisteredTool, ...]:
         """Registered tools by provider, then listing order. This does not ask providers again."""
         return tuple(live.tool for live in self._tools.values())
+
+    def guidance(self, providers: Sequence[str]) -> str:
+        """Instructions only for providers whose tools the caller actually offers."""
+        sections = []
+        for identifier in dict.fromkeys(providers):
+            provider = self._providers.get(identifier)
+            text = getattr(provider, 'guidance', '')
+            if not isinstance(text, str):
+                raise ToolError('invalid_provider', 'Optional tool guidance must be text.')
+            if text.strip():
+                sections.append(f'Tool guidance ({identifier}):\n{text.strip()}')
+        return '\n\n'.join(sections)
 
     async def invoke(self, name: str, arguments: Mapping[str, Any], *, provider: str | None = None,
                      context: ToolInvocationContext | None = None) -> ToolResult:
