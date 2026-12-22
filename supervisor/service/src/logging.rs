@@ -21,9 +21,9 @@ pub enum Level {
 impl Level {
     fn as_str(self) -> &'static str {
         match self {
-            Self::Info => "INFO",
-            Self::Warn => "WARN",
-            Self::Error => "ERROR",
+            Self::Info => "info",
+            Self::Warn => "warning",
+            Self::Error => "error",
         }
     }
 }
@@ -42,13 +42,26 @@ impl Logger {
     }
 
     pub fn log(&self, level: Level, message: &str) {
-        let line = format!(
-            "{} {} {}\n",
-            time::rfc3339(SystemTime::now()),
-            level.as_str(),
-            message
-        );
-        self.write_raw(line.as_bytes());
+        self.record(level, "supervisor.log", message, serde_json::json!({}));
+    }
+
+    pub fn record(&self, level: Level, event: &str, message: &str, attributes: serde_json::Value) {
+        let line = serde_json::json!({
+            "time": time::rfc3339_millis(SystemTime::now()),
+            "level": level.as_str(),
+            "component": "supervisor",
+            "logger": "miax.supervisor",
+            "event": event,
+            "message": message,
+            "attributes": attributes,
+        });
+        match serde_json::to_vec(&line) {
+            Ok(mut bytes) => {
+                bytes.push(b'\n');
+                self.write_raw(&bytes);
+            }
+            Err(error) => eprintln!("miax-supervisor: cannot encode log record: {error}"),
+        }
     }
 
     pub fn info(&self, message: &str) {
@@ -70,5 +83,39 @@ impl Logger {
         if let Err(error) = file.write_record(record) {
             eprintln!("miax-supervisor: cannot write log: {error}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn records_use_the_shared_json_lines_shape() {
+        let directory =
+            std::env::temp_dir().join(format!("miax-supervisor-log-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&directory).unwrap();
+        let path = directory.join("supervisor.log");
+        let file = RotatingFile::open(path.clone(), 4096, 2).unwrap();
+        Logger::new(file).record(
+            Level::Warn,
+            "health.check.failed",
+            "runtime readiness check failed",
+            serde_json::json!({"consecutive_failures": 1}),
+        );
+        let contents = fs::read_to_string(&path).unwrap();
+        let record: serde_json::Value = serde_json::from_str(contents.trim()).unwrap();
+        assert_eq!(record["component"], "supervisor");
+        assert_eq!(record["logger"], "miax.supervisor");
+        assert_eq!(record["event"], "health.check.failed");
+        assert_eq!(record["level"], "warning");
+        assert_eq!(record["attributes"]["consecutive_failures"], 1);
+        assert!(
+            record["time"]
+                .as_str()
+                .is_some_and(|time| time.len() == 24 && time.as_bytes()[19] == b'.')
+        );
+        fs::remove_dir_all(directory).unwrap();
     }
 }

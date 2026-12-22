@@ -28,6 +28,11 @@ flow: "" {
       runtime -> supervisor: "200 or not yet" {class: returns}
     }
     supervisor -> supervisor: "ready → running; exit or timeout → failed,\nthen recovering (back-off) or needs_repair" {class: calls}
+    "runtime health polling": {
+      supervisor -> runtime: "HTTP GET readiness URL every 15 s\n(5 s total timeout)" {class: calls}
+      runtime -> supervisor: "200 = healthy; otherwise failed probe" {class: returns}
+      supervisor -> supervisor: "3 consecutive failures → log reason;\ncount toward recovery limit and restart" {class: calls}
+    }
     supervisor -> client: "operation result; status shows runtime + lifecycle" {class: returns}
   }
 }
