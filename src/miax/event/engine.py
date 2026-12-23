@@ -6,12 +6,15 @@ It does not call a handler and it does not wait for ``pull``.
 
 import asyncio
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
+import logging
 import math
 
 from miax.identity import Identity, IdentityError, validate_type_id
 
 EVENT_ENGINE = 'miax.event/1'
+log = logging.getLogger(__name__)
 _LAG = object()
 
 
@@ -172,7 +175,19 @@ class EventEngine:
         self.queue_size = _queue_size(queue_size)
         self._types: dict[str, EventType] = {}
         self._by_type: dict[str, dict[Identity, Subscription]] = {}
+        self._watchers: list[Callable[[Event], None]] = []
         self._closed = False
+
+    def watch(self, listener: Callable[[Event], None]) -> Callable[[], None]:
+        """Call ``listener`` with every published event of any type, for logging and diagnostics.
+
+        The listener runs during ``publish`` and must return quickly. Its failures are
+        logged and never affect delivery. Returns a function that stops watching.
+        """
+        if not callable(listener):
+            raise TypeError('listener must be callable.')
+        self._watchers.append(listener)
+        return lambda: self._watchers.remove(listener) if listener in self._watchers else None
 
     def register_type(self, type_id: str, *, registrar: Identity) -> EventType:
         """Register an event type. The same definition may be registered again."""
@@ -217,12 +232,18 @@ class EventEngine:
             if not subscription._offer(normalized):
                 subscription._mark_lagged()
                 self._end(subscription, 'lagged')
+        for watcher in tuple(self._watchers):
+            try:
+                watcher(Event(normalized.type_id, _copy_payload(normalized.payload), normalized.origin, 1))
+            except Exception:
+                log.exception('An event watcher failed', extra={'event': 'event.watcher_failed'})
 
     def close(self) -> None:
         """Stop accepting events and end every open subscription."""
         if self._closed:
             return
         self._closed = True
+        self._watchers.clear()
         for subscription in self.subscriptions():
             self._end(subscription, 'closed')
 
