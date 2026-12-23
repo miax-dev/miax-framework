@@ -5,10 +5,11 @@ it by hand; regenerate it, including after a merge conflict.
 
 | Name | Tier | Goal | Issue | Next |
 | --- | --- | --- | --- | --- |
+| [branch-from-next](branch-from-next/work.md) | 0 | Sync the shared rule that feature branches start from `origin/next`, not `develop`. | pending | Done once merged into `next`. |
 | [foundation-completion](foundation-completion/work.md) | 1 | Provide Roscoe-independent one-run approval, explicit managed Git ownership, | miax-dev/roscoe-development#12 | Publish this validated provider feature before updating the Core dependency |
 | [module-boundaries](module-boundaries/work.md) | 0 | Let a host load the agent runtime as a module. `AgentRuntimeModule` takes a factory called at start with the active Neural Engine and context service, because the context service only exists once its module runs. This is the framework part of the Roscoe module-boundaries work (design in `roscoe-development/docs/work/module-boundaries/design.md`, D8). | miax-dev/roscoe-development#8 | Open a pull request to `develop` (Ask: framework public API changes). Core then moves its framework submodule to this branch's commit. |
 | [neutral-folder-trust](neutral-folder-trust/work.md) | 1 | Make the reusable folder-trust defaults and confirmation text consumer-neutral. | pending | Complete; the Framework change and its downstream adoption are merged. |
 | [playbook-alignment](playbook-alignment/work.md) | 1 | Merge record for the workspace unit `playbook-alignment`: one home for each kind of workflow knowledge. The primary work record and design are in `roscoe-development/docs/work/playbook-alignment/`. | miax-dev/roscoe-development#11 | Merge into `next`. |
 | [workflow-rollout](workflow-rollout/work.md) | 1 | Adopt the shared development workflow while keeping the framework independently usable. | pending | Complete; graduated to `develop`. |
 
-2 work file(s) have no issue yet (Issue: pending).
+3 work file(s) have no issue yet (Issue: pending).
