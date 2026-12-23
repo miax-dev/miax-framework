@@ -112,13 +112,13 @@ direction: down
 }
 "miax.tools.engine"."ToolError": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L49"
+  link: "../../../src/miax/tools/engine.py#L53"
   "+code": "str"
   "+__init__(code, message)": " "
 }
 "miax.tools.engine"."ToolHints": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L63"
+  link: "../../../src/miax/tools/engine.py#L67"
   "+read_only": "bool"
   "+destructive": "bool"
   "+idempotent": "bool"
@@ -126,7 +126,7 @@ direction: down
 }
 "miax.tools.engine"."ToolDefinition": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L73"
+  link: "../../../src/miax/tools/engine.py#L77"
   "+name": "str"
   "+description": "str"
   "+parameters": "Mapping[str, Any]"
@@ -136,7 +136,7 @@ direction: down
 }
 "miax.tools.engine"."ToolResult": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L97"
+  link: "../../../src/miax/tools/engine.py#L101"
   "+content": "str"
   "+is_error": "bool"
   "+code": "ResultCode"
@@ -146,7 +146,7 @@ direction: down
 }
 "miax.tools.engine"."ToolInput": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L128"
+  link: "../../../src/miax/tools/engine.py#L132"
   "+role": "str"
   "+sender": "str"
   "+content": "str"
@@ -156,18 +156,17 @@ direction: down
 }
 "miax.tools.engine"."ToolInvocationContext": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L140"
-  "+agent_id": "str | None"
-  "+context_id": "str | None"
+  link: "../../../src/miax/tools/engine.py#L144"
+  "+task_id": "str | None"
+  "+conversation_id": "str | None"
   "+request_id": "str | None"
-  "+origin_request_id": "str | None"
   "+inputs": "tuple[ToolInput, ...]"
   "+scope": "Mapping[str, Any]"
   "+__post_init__()": " "
 }
 "miax.tools.engine"."ToolRefusal": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L156"
+  link: "../../../src/miax/tools/engine.py#L159"
   "+provider_id": "str"
   "+name": "str"
   "+code": "RefusalCode"
@@ -175,7 +174,7 @@ direction: down
 }
 "miax.tools.engine"."ProviderFailure": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L166"
+  link: "../../../src/miax/tools/engine.py#L169"
   "+provider": "object"
   "+provider_id": "str | None"
   "+code": "str"
@@ -183,7 +182,7 @@ direction: down
 }
 "miax.tools.engine"."RegisteredTool": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L175"
+  link: "../../../src/miax/tools/engine.py#L178"
   "+__slots__": " "
   "+identity": " "
   "+provider_id": " "
@@ -201,25 +200,25 @@ direction: down
 }
 "miax.tools.engine"."SchemaValidator": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L232"
+  link: "../../../src/miax/tools/engine.py#L235"
   "+check_schema(schema)": "str | None"
   "+errors(schema, value)": "list[str]"
 }
 "miax.tools.engine"."ToolProvider": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L244"
+  link: "../../../src/miax/tools/engine.py#L247"
   "+id": "str"
   "+tools()": "Sequence[ToolDefinition]"
   "+async invoke(name, arguments)": "ToolResult | str | Any"
 }
 "miax.tools.engine"."ContextualToolProvider": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L254"
+  link: "../../../src/miax/tools/engine.py#L257"
   "+async invoke_with_context(name, arguments, context)": "ToolResult | str | Any"
 }
 "miax.tools.engine"."NativeTools": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L261"
+  link: "../../../src/miax/tools/engine.py#L264"
   "+id": "str"
   "+guidance": "str"
   "-_tools": "dict[str, tuple[ToolDefinition, Callable[...,..."
@@ -231,7 +230,7 @@ direction: down
 }
 "miax.tools.engine"."BasicSchemaValidator": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L333"
+  link: "../../../src/miax/tools/engine.py#L336"
   "+check_schema(schema)": "str | None"
   "+errors(schema, value)": "list[str]"
   "-_check(schema, root)": "str | None"
@@ -239,7 +238,7 @@ direction: down
 }
 "miax.tools.engine"."_LiveTool": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L447"
+  link: "../../../src/miax/tools/engine.py#L450"
   "+tool": "RegisteredTool"
   "+provider": "ToolProvider"
   "+parameters": "dict[str, Any]"
@@ -247,7 +246,7 @@ direction: down
 }
 "miax.tools.engine"."ToolEngine": {
   shape: class
-  link: "../../../src/miax/tools/engine.py#L457"
+  link: "../../../src/miax/tools/engine.py#L460"
   "+timeout": "float"
   "+max_result": "int"
   "+shutdown_timeout": "float"
@@ -272,6 +271,8 @@ direction: down
   "-_clear_provider_failure(provider)": "None"
   "+specs()": "tuple[RegisteredTool, ...]"
   "+guidance(providers)": "str"
+  "+offer(offer)": "'OfferedTools'"
+  "+converse(model, messages, offer, context, max_steps, on_limit)": "AsyncIterator['LoopEvent']"
   "+async invoke(name, arguments, provider, context)": "ToolResult"
   "+async aclose()": "None"
   "+open()": "None"
@@ -292,6 +293,46 @@ direction: down
   "-_decode(data)": "str | None"
   "-_blocked(check, confirmed)": "ToolResult | None"
   "+file_tools(boundary, id)": "NativeTools"
+}
+"miax.tools.loop": "miax.tools.loop" {class: boundary; link: "../../../src/miax/tools/loop.py"}
+"miax.tools.loop"."(module)": {
+  shape: class
+  class: module-members
+  label: "loop (module level)"
+  "-_EXPOSED": "constant"
+  "+NOTHING": "constant"
+  "+offer_tools(engine, offer)": "OfferedTools"
+  "+with_guidance(messages, guidance)": "list[Message]"
+  "+tidy(messages)": "list[Message]"
+  "+async converse(engine, model, messages, offer, context, max_steps, on_limit)": "AsyncIterator[LoopEvent]"
+  "-async _call(engine, offered, name, arguments, context)": "'ToolResult'"
+}
+"miax.tools.loop"."Model": {
+  shape: class
+  link: "../../../src/miax/tools/loop.py#L29"
+  "+generate(messages, tools)": "RequestHandle"
+}
+"miax.tools.loop"."ToolOffer": {
+  shape: class
+  link: "../../../src/miax/tools/loop.py#L36"
+  "+providers": "frozenset[str] | None"
+  "+exclude": "frozenset[str]"
+  "+allow": "Callable[['RegisteredTool'], bool] | None"
+  "+includes(tool)": "bool"
+}
+"miax.tools.loop"."OfferedTools": {
+  shape: class
+  link: "../../../src/miax/tools/loop.py#L57"
+  "+specs": "tuple[ToolSpec, ...]"
+  "+guidance": "str"
+  "+routes": "Mapping[str, tuple[str, str]]"
+  "+route(exposed)": "tuple[str, str] | None"
+}
+"miax.tools.loop"."LoopEvent": {
+  shape: class
+  link: "../../../src/miax/tools/loop.py#L70"
+  "+kind": "LoopEventKind"
+  "+data": "Mapping[str, Any]"
 }
 "miax.tools.module": "miax.tools.module" {class: boundary; link: "../../../src/miax/tools/module.py"}
 "miax.tools.module"."(module)": {
@@ -423,6 +464,7 @@ direction: down
 "miax.tools.boundary"."Access" -> external."StrEnum" {class: inherits}
 "miax.tools.approval"."ApprovalError" -> external."Exception" {class: inherits}
 "miax.tools.engine"."ContextualToolProvider" -> external."Protocol" {class: inherits}
+"miax.tools.loop"."Model" -> external."Protocol" {class: inherits}
 "miax.tools.ownership"."OwnershipError" -> external."Exception" {class: inherits}
 "miax.tools.engine"."SchemaValidator" -> external."Protocol" {class: inherits}
 "miax.tools.module"."ToolEngineModule" -> external."Module" {class: inherits}
@@ -443,6 +485,7 @@ direction: down
 "miax.tools.module"."ToolEngineModule" <-> "miax.tools.engine"."ToolEngine": "engine" {class: has}
 "miax.tools.module"."ToolEngineModule" <-> "miax.tools.engine"."ToolProvider": "_contributed" {class: has}
 "miax.tools.engine"."ToolInvocationContext" <-> "miax.tools.engine"."ToolInput": "inputs" {class: has}
+"miax.tools.loop"."ToolOffer" <-> "miax.tools.engine"."RegisteredTool": "allow" {class: has}
 "miax.tools.engine"."_LiveTool" <-> "miax.tools.engine"."RegisteredTool": "tool" {class: has}
 "miax.tools.engine"."_LiveTool" <-> "miax.tools.engine"."ToolProvider": "provider" {class: has}
 external: "Defined elsewhere" {class: boundary}

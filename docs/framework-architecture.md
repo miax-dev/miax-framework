@@ -163,8 +163,8 @@ infrastructure merely to reorganize consumer code.
 - **Observability** (`miax.observe`) carries trace context in context
   variables and records timed steps in the shared JSON-lines
   [record format](contracts/observe-record-v1.md), with secret redaction,
-  background-task guards and opt-in content records. The module manager, agent
-  runtime, Neural Engine, Tool Engine and context service record their steps.
+  background-task guards and opt-in content records. The module manager, Task
+  Engine, tool loop, Neural Engine, Tool Engine and agents record their steps.
   It produces records through standard `logging` and never configures it; the
   host decides where records go. See [observability](observability.md).
 - **Identity** (`miax.identity`) is a value, not a service. `Identity` wraps a
@@ -290,28 +290,24 @@ infrastructure merely to reorganize consumer code.
 - **Supervisor client** (`miax.supervisor.client`) speaks the local control
   protocol independently of any consuming application.
 
-- **Context and memory** (`miax.context`) is one service. A context is an
-  append-only history owned by the service, not by an agent; one agent writes
-  it at a time and it can be handed to another (for example an upgraded
-  agent). Contexts nest, so a task context can sit under the context of the
-  agent that started it. Memories are durable knowledge promoted from contexts;
-  topics are overlapping relevance labels; entities and relations link them.
-  Recall fuses keyword, semantic and topic rankings, with optional reranking.
-  Windows are assembled within a token budget from a summary, recent entries,
-  memories, a topic index and opened topics, so agents see headings first and
-  open what they need. A consolidator summarizes and promotes memories.
-  Storage is `InMemoryStore` or `PostgresStore` (pgvector).
-- **Agents** (`miax.agents`) run profiles (instructions, model, tool globs,
-  context policy, advisory limits) as a supervised tree. Each agent has an
-  inbox and a tool loop over the Neural and Tool engines. Context, runtime and
-  host-supplied scoped tools are registered with the Tool Engine for model
-  calls; automatic window assembly continues independently. Without a Tool
-  Engine, agents offer no tools. Any agent may start, message, stop or replace others.
-  Limits pause the agent and notify its parent rather than stopping it. A work
-  board and schedules coordinate long-running work, and events publish agent
-  activity. `Responder` gives a fast first reply that the deep agent may
-  extend or revise. External agent products (Claude Code, Codex, OpenHands)
-  join the tree through adapters mirrored into a context and a work item.
+- **Task Engine** (`miax.tasks`) tracks and controls all current work:
+  replies, delegated agents, background jobs and scheduled work. Tasks have
+  parents and children; a lane runs its tasks one at a time, while different
+  lanes run concurrently. Work can be sent messages, paused for a decision and
+  stopped with its children. Lifecycle notices go to the Event Engine without
+  content; progress reports stay in-process. The engine knows nothing about
+  what the work is.
+- **Tool loop** (`ToolEngine.converse`): the model answers, the tools it asks
+  for run, the results go back, until it replies. The caller passes the model
+  (`miax.neural.NeuralModel` or anything with `generate`), the messages and
+  which tools to offer, and keeps the conversation itself.
+- **Agents** (`miax.agents`) are delegated workers only: external agent
+  products (Claude Code, Codex, GitHub Copilot CLI, OpenHands) driven through
+  command-line adapters, and internal helpers that run the tool loop with their
+  own instructions. Each instruction runs as a task, so delegations are listed
+  and stopped like other work; listeners hear each result so it can be reported
+  where it was asked for. Agent tools let a model delegate, steer, read and
+  stop delegations.
 
 There is no preassembled assistant persona, conversation policy, chat HTTP app,
 or assistant database. The application assembles the building blocks and owns

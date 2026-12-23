@@ -1,23 +1,20 @@
-"""Agents: profiles, a supervised runtime, a shared work board and a fast responder.
+"""Delegated agents: workers Roscoe can hand work to, each instruction running as a task.
 
-Agents do not own their history. Each writes to a context held by the central
-context service, so work can be inspected, handed over or continued by another agent.
+External coding agents are driven through command-line adapters; helpers are
+internal agents that run the tool loop with their own instructions.
 """
 
-from .agent import NO_FOLLOW_UP, Agent, AgentEvent, AgentInfo, Inbound, render_window
-from .board import InMemoryWorkBoard, PostgresWorkBoard, WorkBoard, WorkItem
-from .external import (
-    CommandAgent, ExternalAgent, ExternalAgentAdapter, ExternalEvent, claude_code, codex, openhands,
+from .adapters import (
+    Agent, AgentOutput, CommandAgent, claude_code, codex, copilot_cli, openhands, parse_claude_code, parse_codex,
+    parse_copilot, parse_openhands,
 )
-from .module import AgentRuntimeModule
-from .profiles import AdvisoryLimits, AgentError, AgentProfile, ContextPolicy, ModelChoice, ProfileRegistry
-from .responder import FAST_INSTRUCTIONS, Responder
-from .runtime import AGENT_EVENT, AGENT_RUNTIME, AgentNode, AgentRuntime, Schedule
-from .tools import runtime_tools
+from .delegation import AGENTS, AgentError, AgentInfo, Agents, Delegation, DelegationListener, TranscriptEntry
+from .helper import Helper
+from .module import AgentsModule
+from .tools import agent_tools
 
 __all__ = [
-    'AGENT_EVENT', 'AGENT_RUNTIME', 'FAST_INSTRUCTIONS', 'NO_FOLLOW_UP', 'AdvisoryLimits', 'Agent', 'AgentError',
-    'AgentEvent', 'AgentInfo', 'CommandAgent', 'ExternalAgent', 'ExternalAgentAdapter', 'ExternalEvent', 'AgentNode', 'AgentProfile', 'AgentRuntime', 'AgentRuntimeModule', 'ContextPolicy',
-    'InMemoryWorkBoard', 'Inbound', 'ModelChoice', 'PostgresWorkBoard', 'ProfileRegistry', 'Responder', 'Schedule',
-    'WorkBoard', 'WorkItem', 'claude_code', 'codex', 'openhands', 'render_window', 'runtime_tools',
+    'AGENTS', 'Agent', 'AgentError', 'AgentInfo', 'AgentOutput', 'Agents', 'AgentsModule', 'CommandAgent',
+    'Delegation', 'DelegationListener', 'Helper', 'TranscriptEntry', 'agent_tools', 'claude_code', 'codex',
+    'copilot_cli', 'openhands', 'parse_claude_code', 'parse_codex', 'parse_copilot', 'parse_openhands',
 ]

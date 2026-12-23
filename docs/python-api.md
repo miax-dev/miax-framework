@@ -60,7 +60,7 @@ metadata; `step.fail(code, error=None)` marks a failure that did not raise;
 `step.cancel()` marks cancellation. `new_trace=True` with `link=context` starts
 a linked trace for background work; `parent=context` continues a captured
 context, and `parent=None` starts a new trace. Keyword ids `request_id`,
-`context_id`, `agent_id` and `module` apply to the step and the steps inside it.
+`conversation_id`, `task_id` and `module` apply to the step and the steps inside it.
 
 `current()` returns the `TraceContext` (`trace_id`, `span_id`,
 `parent_span_id`, `link_trace_id`, `ids`) and `use(context)` runs a block in a
@@ -216,6 +216,10 @@ engine.
 `EventError` codes are `invalid_type`, `unknown_type`, `conflict`,
 `invalid_event`, `cancelled`, `lagged`, and `closed`.
 
+`watch(listener)` calls the listener with a copy of every published event, of
+any type, during `publish`; it returns a function that stops watching. It is for
+logging and diagnostics. A failing watcher is logged and never affects delivery.
+
 Neural observation stays on the request handle. This engine does not carry
 inference events. It has no daemon, callback, acknowledgement, retry, replay,
 or cross-process transport.
@@ -239,21 +243,53 @@ reading = subscription.pull()
 
 ## Tool Engine
 
-The Neural Engine does not provide an agent loop or chat server. A host may
-orchestrate inference directly, or use the optional `miax.agents` runtime.
-A host using the engines directly provides message history and tool definitions to `TextGeneration`
-and gets text and structured tool calls back. `Message`, `ToolSpec`, and
-`ToolCall` live in `miax.neural.text.messages`. The Neural Engine does not
-invoke tools. The Tool Engine does not submit inference.
+The Neural Engine talks to models; it does not invoke tools. The Tool Engine
+runs tools and owns the tool loop: the model answers, every tool it asks for
+runs, the results go back, and this repeats until the model replies. The caller
+supplies the model and the messages and keeps the conversation; the loop keeps
+nothing between calls. `Message`, `ToolSpec`, and `ToolCall` live in
+`miax.neural.text.messages`.
+
+```python
+from miax.neural import ModelChoice, NeuralModel
+from miax.neural.text.messages import Message
+from miax.tools import ToolInvocationContext, ToolOffer
+
+model = NeuralModel(neural_engine, ModelChoice('ollama', 'qwen3:8b'))
+context = ToolInvocationContext(task_id='reply-1', conversation_id='chat:1', request_id='r1')
+async for event in tool_engine.converse(model, [Message('system', 'You are Roscoe.'),
+                                                Message('user', 'What time is it?')],
+                                        offer=ToolOffer(exclude=frozenset({'delegate'})), context=context):
+    if event.kind == 'delta':
+        print(event.data['text'], end='')
+```
+
+`ModelChoice(connection, model, settings)` names a model on a configured
+connection. `NeuralModel(engine, choice).generate(messages, tools)` submits a
+`TextGeneration` and returns its request handle; an unknown connection raises
+`ProviderError('unknown_connection')`. Any object with that `generate` method
+can be passed as the model.
+
+`converse` yields `LoopEvent`s: `delta` (streamed text), `message` (each
+assistant message, with `final`), `tool_call`, `tool_result` (with `code`,
+`is_error` and `content`), `limit`, and last `finished` with the reply `text`,
+`steps`, whether it `stopped` at the limit, and the `messages` it added
+(assistant and tool turns) for the caller to keep. After `max_steps` model calls
+(24 by default) it awaits `on_limit(steps)`; true allows as many more, and
+without it or on false the loop finishes with `stopped`. Cancelling the
+iteration cancels the model request.
+
+`ToolOffer(providers=None, exclude=frozenset(), allow=None)` selects the tools
+offered; `engine.offer(offer)` returns them as `OfferedTools` with model-facing
+`specs`, the selected providers' `guidance` (added to the system message) and
+the route from each exposed name to its tool and provider. A name two providers
+register is exposed as `provider__name`. Calls run through `invoke` with the
+caller's `ToolInvocationContext`. `tidy(messages)` keeps tool calls paired with
+their results and merges adjacent user turns; the loop applies it.
 
 `ToolEngine.specs()` reads the tools already registered with the engine. It
-does not ask providers again. The Tool Engine does not import the Neural
-Engine. A host that offers tools to a model converts each `RegisteredTool`
-itself, for example `ToolSpec(tool.name, tool.description, tool.parameters)`.
-If the host approves a model's request, it calls
-`await engine.invoke(call.name, call.arguments)`.
-The model call id and provider metadata stay on the inference side. The host
-decides whether to feed the result back to the model.
+does not ask providers again. A host may also run one tool directly with
+`await engine.invoke(name, arguments, provider=None, context=None)`.
 
 `ToolEngineModule` provides `miax.tools/1` (`TOOL_ENGINE`). Tools reach it in
 two ways. Plugins are standalone providers the Tool Engine owns, such as file,
@@ -262,8 +298,7 @@ process or web tools: pass them as `ToolEngineModule(plugins=[...])`, or use
 modules; the engine registers them on start and calls their `aclose()`, if
 any, on stop or removal. A module that owns state exposes tools on that state
 by contributing `miax.tools.provider/1` (`TOOL_PROVIDER`), for example
-`ContextServiceModule` (context and memory tools) and `AgentRuntimeModule`
-(agent tools). The Tool Engine subscribes to that contribution and removes the
+`AgentsModule` (delegation tools). The Tool Engine subscribes to that contribution and removes the
 tools when the owner stops; the module manager only routes it. Each accepted tool gets a new
 `Identity`. A tool name is 1-64 characters of letters, digits, `_`, and `-`.
 When a module is replaced, its successor's provider takes over the same id; a provider id that a different module owns still conflicts. A tool is keyed by provider id and name, so two providers may offer the same
@@ -282,8 +317,8 @@ schema, and hints. Hints are `read_only`, `destructive`, `idempotent`, and
 Providers may expose optional `guidance: str`. `NativeTools` and `ScopedTools`
 accept it as a keyword argument; merged scoped providers preserve their guidance.
 `ToolEngine.guidance(provider_ids)` returns the selected providers' text. The
-agent runtime supplies only guidance for providers with tools actually offered
-to that agent, including after provider removal. Guidance is not permission.
+tool loop supplies only guidance for providers with tools actually offered,
+including after provider removal. Guidance is not permission.
 
 `FolderTrust(home, store=..., ownership_store=...)` separates folder access
 from ownership. The host-selected home is allocated to the agent. Other
@@ -916,116 +951,98 @@ provider and host defaults are unchanged. Model research,
 shortlisting and the choice of which permitted model best fits a task remain
 separate work.
 
-## Context and memory
+## Task Engine
+
+`miax.tasks.TaskEngine` tracks and controls all current work: replies,
+delegated agents, background jobs and scheduled work. It knows nothing about
+what the work is.
 
 ```python
-from miax.context import ContextService, InMemoryStore, NewEntry, WindowBudget, assemble
-from miax.context.postgres import PostgresStore   # pip install 'miax-framework[postgres]'
+from miax.tasks import TaskEngine
 
-service = ContextService(InMemoryStore(), device='laptop', embedder=None)
-await service.open()
-context = await service.create_context('task', 'Graphics engine', parent_id=None)
-await service.attach(context.id, 'agent-1')          # one writer at a time
-await service.append(context.id, [NewEntry('user', 'Start the renderer.')], agent_id='agent-1')
-window = await assemble(service, context.id, budget=WindowBudget(tokens=12000), query='renderer')
+tasks = TaskEngine(events=event_engine)       # lifecycle notices, optional
+
+async def reply(control):
+    control.report('delta', text='Hel')       # in-process listeners only
+    extra = control.pending()                 # messages sent while busy
+    if not await control.pause('max_steps', {'steps': 24}):
+        return None
+    return 'Hello.'
+
+info = tasks.start('reply', 'Reply in chat 1', reply, lane='chat:1', owner='roscoe')
+result = await tasks.wait(info.id)
 ```
 
-`attach` raises `ContextError('writer_conflict')` while another agent writes the
-context; `hand_over(context_id, to_agent)` moves the writer and records an
-event entry. `append` checks the writer when `agent_id` is given. History is
-append-only; `summarize(context_id, content, first=, last=)` adds a summary
-entry covering a range instead of rewriting it.
+`start(kind, title, work, parent_id=, lane=, owner=, metadata=, id=,
+inherit_trace=True)` queues the work and returns its `TaskInfo` at once. Work
+is an async function taking a `TaskControl`. Tasks in the same `lane` run one
+at a time in order; different lanes run concurrently. `wait(id)` returns the
+result or raises `TaskError` (`stopped` or `failed`); the failure's own code is
+kept as `info.error`.
 
-Memories (`remember`, `forget`, `memories`), topics (`create_topic`,
-`find_topic`, `tag`, `open_topic`), entities (`note_entity`, `relate`) and
-`recall(query, kinds=...)` share the service. Recall fuses keyword, semantic
-(with an `Embedder`, e.g. `NeuralEmbedder`) and topic rankings and may rerank
-(`NeuralReranker`). `embed_pending` embeds records stored without vectors.
-`Consolidator(service, completer)` summarizes old entries and proposes
-memories under a `ConsolidationPolicy`. `context_tools(service)` exposes
-`list_topics`, `open_topic`, `recall`, `remember`, `forget` and `create_topic`
-as `ScopedTools` bound to the calling agent's context when registered with a
-Tool Engine. `ContextServiceModule`
-runs the service under the module manager and publishes appends.
+`TaskControl` gives the work `receive()` and `pending()` for messages sent with
+`send(id, message)`, `report(kind, **data)` for progress, `update(**metadata)`,
+and `pause(reason, details)`, which waits for `resume(id, proceed)`; stopping a
+paused task answers false. `stop(id, subtree=True, reason=)` stops a task and
+its children; a queued task keeps its place in its lane until the work before
+it ends. `info`, `tasks(include_finished=, kind=, owner=, parent_id=, lane=)`
+and `tree()` list work. Finished tasks are kept up to `history` (200).
 
-`PostgresStore(dsn)` creates its schema (including `CREATE EXTENSION vector`)
-on `open`; the database user must be allowed to create the extension.
+`schedule(kind, title, build, delay=, every=, lane=, owner=)` starts
+`build()` after a delay and, with `every`, repeatedly;
+`cancel_schedule(id)` and `schedules(owner=)` manage them.
+
+`subscribe(listener)` receives every `TaskEvent` in-process, including
+reports, which may carry content. With an Event Engine, lifecycle notices
+(`queued`, `started`, `paused`, `resumed`, `finished`) are published as
+`miax.tasks.task/1` with ids, kinds, status and owner, never titles or
+content. Each run is a `task.run` step with its `task_id`; with
+`inherit_trace=False` it starts a trace linked to the caller's.
+`TaskEngineModule` provides `miax.tasks/1` (`TASK_ENGINE`) and uses the Event
+Engine when present.
 
 ## Agents
 
-```python
-from miax.agents import AgentProfile, AgentRuntime, ModelChoice, ProfileRegistry, Responder
-
-profiles = ProfileRegistry()
-profiles.add(AgentProfile('main', 'Main', 'You are the assistant.',
-                          ModelChoice('ollama', 'qwen3:8b'), tools=('get_weather', 'list_*')))
-runtime = AgentRuntime(neural_engine, context_service, profiles, tools=tool_engine, events=event_engine)
-await runtime.open()
-agent = await runtime.start('main', id='main', title='Main conversation')
-runtime.subscribe(lambda event: print(event.kind, event.data))   # delta, message, tool, paused, ...
-runtime.send('main', 'What is the weather?', request_id='request-1')
-```
-
-Each agent owns an inbox and runs turns: it records pending messages,
-assembles its window, calls `TextGeneration`, runs tool calls and repeats until
-the model answers. A reply of exactly `<no-follow-up/>` is silent. Agents see
-engine tools allowed by their profile globs, including context and runtime tools
-(`start_agent`, `start_external_agent`, `message_agent`, `report`,
-`stop_agent`, `resume_agent`, `replace_agent`, `list_agents`, work item and
-schedule tools); spawning tools are hidden when `can_spawn` is false. The
-runtime's own tools are `runtime.tool_provider`; `AgentRuntimeModule`
-contributes them as `TOOL_PROVIDER`, and context tools come from the context
-service's owner. A host without modules adds them with
-`tool_engine.add_provider(...)`. If no Tool Engine is supplied, agents offer no tools, but automatic
-context assembly and text inference still work.
-
-`AgentRuntimeModule(factory)` (`miax.agents/1`) lets a host load the runtime as a module. It requires
-`miax.neural/1` and `miax.context/1`, which exist only once their modules run, so it takes a
-factory instead of a built runtime. At each start it calls
-`factory(neural_engine, context_service)` with the active providers and fills in the
-Event Engine and Tool Engine if the runtime has none. The host decides everything else the factory
-builds: profiles, work board and external agent adapters. It opens the runtime, provides
-`AGENT_RUNTIME` and the runtime's tools, and closes the runtime on stop, so a restart builds a new one.
-While any agent is running the module is in use, so the module manager refuses to replace it
-(`module_busy`) instead of leaving the agents in the retired runtime.
-
-An optional `request_id` keeps that input separate from other inbox messages
-and is copied to its `AgentEvent.request_id`, including fast-responder events.
-This identifies events; it does not make one agent's turns concurrent. An
-input's `data['origin']` may describe `interface`, `device` and `capabilities`;
-those fields are rendered as bounded user-message data. Child agents inherit
-their creator's request ID for later report routing. Other origin fields,
-including delivery addresses, are not included in the model prompt.
-For each tool invocation, the engine receives the current agent, context,
-request and input provenance where available. Inherited request IDs and agent
-messages do not become direct user approval.
-
-`start(profile, task=, parent_id=)` creates a child with its own context under
-the parent's. Its final reply is reported to the parent as an event message.
-`AdvisoryLimits` (`max_depth`, `max_children`, `max_steps`, `max_tokens`) never
-stop an agent: reaching one pauses it and notifies the parent, which decides
-with `resume(id, proceed)`. `stop(id, subtree=True)` stops a branch;
-`replace(id, profile)` hands the context and children to a new agent.
-`tree()` lists the live hierarchy. `PostgresWorkBoard(store)` persists work
-items; `InMemoryWorkBoard` is the default. `schedule(agent_id, content,
-delay=, every=)` delivers later or recurring messages.
-
-`Responder(runtime, agent_id, fast=ModelChoice(...))` answers quickly with a
-small model, records that reply, then lets the deep agent continue with
-guidance to stay silent, extend or explicitly revise it.
-
-External agents run through adapters:
+`miax.agents` is for delegated workers: other agent products driven through
+their command lines, and internal helpers. Each instruction runs as an `agent`
+task, so delegations are listed, paused and stopped like any other work.
 
 ```python
-from miax.agents import claude_code, codex, openhands
+from miax.agents import Agents, Helper, claude_code, codex, copilot_cli
 
-runtime.adapters['codex'] = codex(allow_cwd=True)
-await runtime.start_external('codex', 'Fix the failing test.', parent_id='main', cwd='/path/to/repo')
+agents = Agents(task_engine, [claude_code(allow_cwd=True), codex(allow_cwd=True), copilot_cli(allow_cwd=True)])
+agents.subscribe(lambda delegation: print(delegation.id, delegation.status, delegation.result))
+record = agents.delegate('codex', 'Fix the failing test.', cwd='/path/to/repo',
+                         parent_task='reply-1', conversation='chat:1')
+agents.send(record.id, 'Also update the changelog.')
 ```
 
-`CommandAgent` runs a JSON-lines command and parses its events; presets cover
+An `Agent` has `id`, `name`, `description`, `available()` and
+`run(instruction, session=, cwd=)`, which yields `AgentOutput` (`session`,
+`text`, `tool`, `result`, `error`). `available()` lists the agents usable on
+this device; `delegate` refuses others (`unavailable`). A delegation started
+from a running task becomes its child, so stopping that task stops it.
+`send` steers a running delegation (handled after its current instruction) or
+continues a finished one's session in a new run. `stop`, `delegation`,
+`delegations(conversation=, running=)` and `transcript(id, last=)` inspect
+and control them. Listeners hear when each run finishes, with its `result` or
+`error`, so the result can be reported where it was asked for.
+
+`CommandAgent` runs a JSON-lines command and parses its output; presets cover
 Claude Code (`claude -p --output-format stream-json`), Codex (`codex exec
---json`) and the legacy OpenHands CLI (`openhands --headless --json`, which
-auto-approves actions). Output is mirrored into an `external` context and a
-work item, and the result is reported to the starting agent. A different `cwd`
-is used only when the adapter sets `allow_cwd`.
+--json`), GitHub Copilot CLI (`copilot -p --output-format json`, with
+`--allow-all-tools` because a prompt-mode run cannot ask) and the legacy
+OpenHands CLI (`openhands --headless --json`, which auto-approves actions). A
+working directory is used only when the adapter sets `allow_cwd`.
+
+`Helper(id, name, description, instructions, tools=, model=, offer=)` is an
+internal agent: it runs the tool loop with its own instructions and keeps a
+short private transcript per session. By default it is not offered the agents
+tools.
+
+`agent_tools(agents)` provides `list_agents`, `delegate`, `list_delegations`,
+`read_delegation`, `message_delegation` and `stop_delegation`, with guidance.
+`delegate` takes the parent task and conversation from the caller's
+`ToolInvocationContext`. `AgentsModule(agents)` provides `miax.agents/1`
+(`AGENTS`) and the tools; it requires the Task Engine, and `agents` may be a
+function of the module context, called at each start.

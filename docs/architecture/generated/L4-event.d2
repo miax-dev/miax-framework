@@ -17,19 +17,19 @@ direction: down
 }
 "miax.event.engine"."EventError": {
   shape: class
-  link: "../../../src/miax/event/engine.py#L18"
+  link: "../../../src/miax/event/engine.py#L21"
   "+code": "str"
   "+__init__(code, message)": " "
 }
 "miax.event.engine"."EventType": {
   shape: class
-  link: "../../../src/miax/event/engine.py#L31"
+  link: "../../../src/miax/event/engine.py#L34"
   "+type_id": "str"
   "+registrar": "Identity"
 }
 "miax.event.engine"."Event": {
   shape: class
-  link: "../../../src/miax/event/engine.py#L39"
+  link: "../../../src/miax/event/engine.py#L42"
   "+type_id": "str"
   "+payload": "object"
   "+origin": "Identity"
@@ -37,7 +37,7 @@ direction: down
 }
 "miax.event.engine"."Subscription": {
   shape: class
-  link: "../../../src/miax/event/engine.py#L95"
+  link: "../../../src/miax/event/engine.py#L98"
   "-_engine": " "
   "+identity": " "
   "+type_id": "str"
@@ -57,12 +57,14 @@ direction: down
 }
 "miax.event.engine"."EventEngine": {
   shape: class
-  link: "../../../src/miax/event/engine.py#L165"
+  link: "../../../src/miax/event/engine.py#L168"
   "+queue_size": "int"
   "-_types": "dict[str, EventType]"
   "-_by_type": "dict[str, dict[Identity, Subscription]]"
+  "-_watchers": "list[Callable[[Event], None]]"
   "-_closed": " "
   "+__init__(queue_size)": " "
+  "+watch(listener)": "Callable[[], None]"
   "+register_type(type_id, registrar)": "EventType"
   "+definition(type_id)": "EventType"
   "+subscribe(type_id, subscriber)": "Subscription"
@@ -90,6 +92,7 @@ direction: down
 
 "miax.event.module"."EventEngineModule" -> external."Module" {class: inherits}
 "miax.event.engine"."EventError" -> external."Exception" {class: inherits}
+"miax.event.engine"."EventEngine" <-> "miax.event.engine"."Event": "_watchers" {class: has}
 "miax.event.engine"."EventEngine" <-> "miax.event.engine"."EventType": "_types" {class: has}
 "miax.event.engine"."EventEngine" <-> "miax.event.engine"."Subscription": "_by_type" {class: has}
 "miax.event.module"."EventEngineModule" <-> "miax.event.engine"."EventEngine": "engine" {class: has}

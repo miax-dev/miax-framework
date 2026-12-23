@@ -50,9 +50,8 @@ class ScopedTools:
         if context is None:
             return ToolResult('This tool needs caller context.', code='unavailable')
         scope = {
-            **context.scope, 'agent_id': context.agent_id, 'context_id': context.context_id,
-            'request_id': context.request_id, 'origin_request_id': context.origin_request_id,
-            'inputs': context.inputs,
+            **context.scope, 'task_id': context.task_id, 'conversation_id': context.conversation_id,
+            'request_id': context.request_id, 'inputs': context.inputs,
         }
         return await self.invoke(name, arguments, scope)
 

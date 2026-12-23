@@ -29,7 +29,7 @@ registration: "Kernel and registration" {
     nem: "Neural Engine module\nNeuralEngineModule" {class: component; link: ../../../src/miax/neural/module.py}
     eem: "Event Engine module\nEventEngineModule" {class: component; link: ../../../src/miax/event/module.py}
     tem: "Tool Engine module\nToolEngineModule" {class: component; tooltip: "Owns tool plugins (standalone providers); they are not modules."; link: ../../../src/miax/tools/module.py}
-    owners: "Modules exposing their own tools\nContextServiceModule, AgentRuntimeModule" {class: component; tooltip: "Tools on the module's own state, contributed while the module runs."}
+    owners: "Modules exposing their own tools\nAgentsModule, host modules" {class: component; tooltip: "Tools on the module's own state, contributed while the module runs."}
   }
   contracts: "Contracts" {
     class: boundary
@@ -63,7 +63,7 @@ capabilities: "Capabilities" {
   }
   tools: "Tool Engine\nToolEngine" {
     class: component
-    tooltip: "Implemented. Registers tools, checks arguments, and runs a named tool when the host calls invoke. An optional host gate may deny the call. Hints are data. Click for internals."
+    tooltip: "Implemented. Registers tools, checks arguments, runs a named tool, and runs the tool loop for a caller-supplied model. An optional host gate may deny a call. Hints are data. Click for internals."
     link: ./L3-tool-engine.svg
   }
   native: "Native tools\nNativeTools, system_tools()" {class: component; tooltip: "Implemented. Python functions as tools. system_tools() offers get_current_time, marked read-only."; link: ../../../src/miax/tools/system.py}
@@ -86,14 +86,14 @@ capabilities: "Capabilities" {
     tooltip: "Implemented. Trace context in context variables, timed steps (spans), the shared JSON-lines record format, secret redaction, background-task guards and opt-in content records. Produces records through standard logging; the host configures where they go."
     link: ../contracts/observe-record-v1.md
   }
-  context: "Context and memory\nContextService" {
+  tasks: "Task Engine\nTaskEngine" {
     class: component
-    tooltip: "Implemented. Append-only contexts owned by the service with one writer at a time and handover, memories, topics, entities and hybrid recall. In-memory or PostgreSQL with pgvector."
-    link: ../../../src/miax/context/service.py
+    tooltip: "Implemented. Tracks and controls all current work as tasks: parents and children, ordered lanes, messages, pauses, stopping a subtree and schedules. Lifecycle notices carry no content."
+    link: ../../../src/miax/tasks/engine.py
   }
-  agents: "Agent runtime\nAgentRuntime, Responder" {
+  agents: "Delegated agents\nAgents" {
     class: component
-    tooltip: "Implemented. Profiles run as a supervised agent tree with inboxes and a tool loop, advisory limits, a work board, schedules, a fast/deep responder and external agent adapters. No persona or interaction policy. Click for internals."
+    tooltip: "Implemented. External agent products through command-line adapters and internal helpers; each instruction runs as a task with a kept transcript. Click for internals."
     link: ./L3-agents.svg
   }
 }
@@ -115,13 +115,14 @@ capabilities.tools -> capabilities.identity: "Identity.new() per tool and call" 
 host -> capabilities.neural: "submit inference" {class: calls}
 host -> capabilities.events: "publish; owning module pulls" {class: calls}
 host -> capabilities.tools: "list specs; invoke by name; optional gate" {class: calls}
-host -> capabilities.agents: "profiles; start, send, stop" {class: calls}
-capabilities.agents -> capabilities.neural: "TextGeneration per step" {class: calls}
-capabilities.agents -> capabilities.tools: "invoke allowed tools" {class: calls}
-capabilities.agents -> capabilities.context: "attach, append, assemble window" {class: calls}
-capabilities.agents -> capabilities.events: "publish agent events" {class: calls}
+host -> capabilities.tasks: "start, list, stop work" {class: calls}
+host -> capabilities.agents: "delegate, send, stop" {class: calls}
+capabilities.tools -> capabilities.neural: "tool loop: generate per step" {class: calls}
+capabilities.agents -> capabilities.tasks: "each instruction is a task" {class: calls}
+capabilities.agents -> capabilities.tools: "helpers run the tool loop" {class: calls}
+capabilities.tasks -> capabilities.events: "lifecycle notices" {class: calls}
 host -> capabilities.observe: "configure handlers, formatter, thresholds" {class: calls}
 registration.manager -> capabilities.observe: "module steps" {class: calls}
-capabilities.agents -> capabilities.observe: "agent turns; trace on messages" {class: calls}
+capabilities.tasks -> capabilities.observe: "task runs; trace per task" {class: calls}
 capabilities.neural -> capabilities.observe: "model calls" {class: calls}
-capabilities.tools -> capabilities.observe: "tool calls" {class: calls}
+capabilities.tools -> capabilities.observe: "tool loops and calls" {class: calls}
