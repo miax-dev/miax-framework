@@ -60,7 +60,8 @@ here. Why each one exists is in the workspace's `docs/standards.md`.
 
 ### Branches
 
-- One unit of work is one `feature/<name>` branch from `develop`. Work across
+- One unit of work is one `feature/<name>` branch from `origin/next`, where
+  finished work collects; `develop` can lag far behind it. Work across
   repositories uses the same name in each. Preserve local changes; do not
   work on a detached checkout.
 - Push your feature branch freely. When `just check` passes and the work file
@@ -89,7 +90,7 @@ here. Why each one exists is in the workspace's `docs/standards.md`.
   obvious. Cross-repository work adds `Requires: <repo> <branch>`; providers
   merge before consumers.
 - `wip:` and `fixup!` commits are fine on a feature branch. Tidy them before
-  merging into `next`: `git rebase -i --autosquash develop`, then
+  merging into `next`: `git rebase -i --autosquash origin/next`, then
   `git push --force-with-lease` (your own feature branch only).
 
 ### Planning
