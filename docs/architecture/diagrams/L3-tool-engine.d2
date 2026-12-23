@@ -4,7 +4,8 @@
 direction: right
 title: "Tool Engine internals (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 
-host: "Application orchestration" {class: external; tooltip: "Decides whether a model's ToolCall becomes invoke. May supply a gate. miax.agents is one such orchestrator."}
+host: "Caller" {class: external; tooltip: "Runs the tool loop with its model and messages, or invokes one tool directly. May supply a gate. Owns the conversation."}
+neural: "Neural Engine" {class: external; link: ./L3-neural.svg}
 core: "MIAX Core registry" {class: external; link: ./L3-core.svg}
 
 tools: "miax.tools" {
@@ -31,13 +32,18 @@ tools: "miax.tools" {
     class: component
     tooltip: "Created for every attempt on a known tool. The result carries it, including denial, invalid arguments, timeout, and a tool exception."
   }
+  loop: "Tool loop\nconverse(model, messages, offer)" {
+    class: component
+    tooltip: "Offers the selected tools with their providers' guidance, lets the model answer, runs every call it makes through invoke with the caller's context, and repeats until it replies. Asks on_limit after max_steps. Yields deltas, messages, calls, results and the messages it added; keeps nothing."
+    link: ../../../src/miax/tools/loop.py
+  }
   invoke: "Invocation\ninvoke(name, arguments, context)" {
     class: component
     tooltip: "Validates detached arguments before invocation. A name offered by several providers is ambiguous without provider=. A tool replaced while the gate waits is changed and does not run. While draining, new calls return unavailable; accepted calls finish before provider shutdown."
   }
   provider: "Tool provider protocol\nToolProvider" {
     class: contract
-    tooltip: "id, tools(), and invoke(); contextual providers may also receive the host-supplied invocation context. Optional guidance text accompanies only the tools actually offered to an agent; it is not execution permission."
+    tooltip: "id, tools(), and invoke(); contextual providers may also receive the host-supplied invocation context. Optional guidance text accompanies only the tools actually offered; it is not execution permission."
   }
   native: "Native tools\nNativeTools" {
     class: component
@@ -77,6 +83,8 @@ tools: "miax.tools" {
   module -> engine: "add_provider() / remove_provider()" {class: calls}
   engine -> registry: "add, refresh, remove" {class: owns}
   engine -> invoke: "" {class: calls}
+  engine -> loop: "converse" {class: calls}
+  loop -> invoke: "each tool call" {class: calls}
   invoke -> gate: "allow before run" {class: calls}
   invoke -> call: "one per attempt" {class: owns}
   registry -> provider: "tools() on refresh" {class: contract-use}
@@ -117,10 +125,11 @@ web.tools -> tools.native: "builds" {class: calls}
 
 mcp: "MCP tool provider" {class: planned; tooltip: "Planned. Would implement the provider protocol. Remote annotations stay untrusted data. No client in this engine."}
 
-host -> tools.engine: "specs() → RegisteredTool\ninvoke(name, arguments, provider, context) → ToolResult" {class: calls}
+host -> tools.engine: "converse(model, messages, offer, context) → LoopEvents\ninvoke(name, arguments, provider, context) → ToolResult" {class: calls}
+tools.loop -> neural: "model.generate(messages, tools)" {class: calls}
 host -> tools.gate: "optional allow or deny" {class: calls}
 host -> tools.approvals: "propose, authenticated decision, consume" {class: calls}
 tools.module -> core: "subscribe(miax.tools.provider/1),\nprovide(miax.tools/1)" {class: contract-use}
-owners: "Modules exposing their own tools\nContextServiceModule, AgentRuntimeModule, host modules" {class: external; tooltip: "Modules that own state contribute miax.tools.provider/1 for tools on that state. The Tool Engine registers them while the owner runs; the module manager only routes the contribution."}
+owners: "Modules exposing their own tools\nAgentsModule, host modules" {class: external; tooltip: "Modules that own state contribute miax.tools.provider/1 for tools on that state. The Tool Engine registers them while the owner runs; the module manager only routes the contribution."}
 owners -> core: "provide(miax.tools.provider/1)" {class: contract-use}
 mcp -> tools.provider: "would implement" {class: planned-edge}

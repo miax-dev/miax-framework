@@ -47,22 +47,25 @@ are not instructions to implement them.
 - `miax.neural` owns connections and inference requests, not conversation,
   memory, model-choice policy, budgets or agent orchestration.
 - Model-facing tool messages are inference data, not execution instructions.
-  Neither engine depends on the other; the caller connects them when needed.
+  The Neural Engine does not run tools; the tool loop connects the two for a
+  caller-supplied model.
 - `miax.event` accepts versioned events onto per-subscription queues. The host
   may add `EventEngineModule` through the module manager. Core does not construct
   the engine. Owners pull; the engine does not call handlers, acknowledge,
   retry, replay, or leave the process.
-- `miax.agents` is the agent mechanism: profiles, a supervised agent tree with
-  per-agent inboxes and a tool loop, a work board, schedules, advisory limits
-  that pause and notify instead of stopping, a fast/deep responder and adapters
-  that mirror external agent products. It ships no persona, chat server or
-  interaction policy; the host supplies profiles and decides what reaches the
-  user. Model-requested context, runtime and host tools use the supplied Tool
-  Engine; without one agents still assemble context but offer no tools.
+- `miax.tasks` tracks and controls all current work as tasks: parents and
+  children, lanes that run in order, messages, pauses for a decision, stopping
+  a subtree, schedules. It knows nothing about what the work is; notices on the
+  Event Engine carry no content.
+- `miax.agents` is for delegated workers only: command-line adapters for
+  external agent products and internal helpers, each instruction running as a
+  task, with a kept transcript and result listeners. It ships no persona, chat
+  server or conversation store; the host decides how results reach the user.
   Recovery and spending controls remain explicit opt-ins.
 - `miax.tools` gives each tool and each attempt its own `Identity`. Tools are
-  keyed by provider and name, and the engine does not depend on `miax.neural`;
-  schema validation is replaceable. The host calls `invoke`
+  keyed by provider and name; schema validation is replaceable. The tool loop
+  (`converse`) runs a caller-supplied model until it replies, using the neural
+  message types; the caller owns the conversation. The host calls `invoke`
   and may set a gate. The engine checks arguments before the function runs,
   returns ordinary failures as results, and does not open a dialog or treat
   hints as permission. An optional context-aware gate and providers receive
@@ -79,11 +82,6 @@ are not instructions to implement them.
   The module id is the module's only identifier. Identities name modules,
   requests, event subscriptions, tools, calls, and later daemons, not product
   or user identity. Catalog weight evidence stays a separate fact.
-- `miax.context` is one service for contexts and memory. Contexts are
-  append-only, owned by the service and written by one attached agent at a
-  time, so they outlive agents and can be handed over. Memories, topics,
-  entities and hybrid recall sit beside them. Storage is replaceable (in-memory
-  or PostgreSQL with pgvector); records carry device and time for later sync.
 - `supervisor/` is the optional Rust workspace. Its `service/` crate supplies
   the Supervisor library and default binary; runtime control, package activation
   and shutdown share the `ManagedRuntime` contract. A host may customize the

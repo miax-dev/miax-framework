@@ -227,6 +227,22 @@ direction: down
   "+__init__(neural, connection, model)": " "
   "+async propose(catalog, source_model_id, target_model_id, evidence)": "ModelMatch"
 }
+"miax.neural.choice": "miax.neural.choice" {class: boundary; link: "../../../src/miax/neural/choice.py"}
+"miax.neural.choice"."ModelChoice": {
+  shape: class
+  link: "../../../src/miax/neural/choice.py#L15"
+  "+connection": "str"
+  "+model": "str"
+  "+settings": "Mapping[str, SettingValue]"
+}
+"miax.neural.choice"."NeuralModel": {
+  shape: class
+  link: "../../../src/miax/neural/choice.py#L23"
+  "+engine": " "
+  "+choice": "ModelChoice"
+  "+__init__(engine, choice)": " "
+  "+generate(messages, tools)": "RequestHandle"
+}
 "miax.neural.engine": "miax.neural.engine" {class: boundary; link: "../../../src/miax/neural/engine.py"}
 "miax.neural.engine"."(module)": {
   shape: class
@@ -990,6 +1006,7 @@ direction: down
 "miax.neural.engine"."NeuralEngine" <-> "miax.neural.providers.contracts"."ModelConnection": "connections" {class: has}
 "miax.neural.engine"."NeuralEngine" <-> "miax.neural.request"."RequestHandle": "_requests" {class: has}
 "miax.neural.module"."NeuralEngineModule" <-> "miax.neural.engine"."NeuralEngine": "engine" {class: has}
+"miax.neural.choice"."NeuralModel" <-> "miax.neural.choice"."ModelChoice": "choice" {class: has}
 "miax.neural.catalog.catalog"."Offering" <-> "miax.neural.providers.capabilities"."Capabilities": "capabilities" {class: has}
 "miax.neural.providers.openai_compatible"."OpenAICompatibleProvider" <-> "miax.neural.providers.capabilities"."Capabilities": "model_capabilities" {class: has}
 "miax.neural.speech.local.piper"."PiperProvider" <-> "miax.neural.speech.synthesis"."VoiceProfile": "profiles" {class: has}
