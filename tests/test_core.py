@@ -958,18 +958,18 @@ class ToolEngineTests(unittest.IsolatedAsyncioTestCase):
 
         @scoped.tool('inspect', 'Inspect caller.')
         def inspect(scope):
-            return scope['agent_id']
+            return scope['task_id']
 
         engine.add_provider(scoped)
         self.assertEqual((await engine.invoke('inspect', {})).code, 'unavailable')
         source = ToolInput('user', 'user', 'Inspect this.', request_id='request-1', interface='chat')
-        context = ToolInvocationContext(agent_id='agent-1', context_id='context-1',
-                                        inputs=(source,), scope={'agent_id': 'forged'})
+        context = ToolInvocationContext(task_id='task-1', conversation_id='chat:1',
+                                        inputs=(source,), scope={'task_id': 'forged'})
         seen = []
         engine.gate = lambda tool, arguments, call: seen.append('gate') or True
         engine.context_gate = lambda tool, arguments, call, caller: seen.append(caller) or True
         result = await engine.invoke('inspect', {}, context=context)
-        self.assertEqual((result.code, result.content), ('ok', 'agent-1'))
+        self.assertEqual((result.code, result.content), ('ok', 'task-1'))
         self.assertEqual(seen, ['gate', context])
         engine.context_gate = lambda tool, arguments, call, caller: False
         self.assertEqual((await engine.invoke('inspect', {}, context=context)).code, 'denied')
