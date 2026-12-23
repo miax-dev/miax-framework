@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from miax.core import ContractRegistry, ModuleManager
+from miax.core import ContractRegistry, CoreError, ModuleManager
 from miax.event import EVENT_ENGINE, EventEngine
 from miax.event.module import EventEngineModule
 from miax.identity import Identity
@@ -211,6 +211,9 @@ class TaskEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(registry.first(TASK_ENGINE), tasks.engine)
         self.assertIs(tasks.engine.events, events.engine)
         self.assertIs(registry.first(EVENT_ENGINE), events.engine)
+        with self.assertRaises(CoreError) as busy:
+            await manager.replace_module('miax.tasks', TaskEngineModule())
+        self.assertEqual(busy.exception.code, 'module_busy')
         await manager.stop()
         self.assertIsNone(tasks.engine.events)
 

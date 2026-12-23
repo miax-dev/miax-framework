@@ -25,8 +25,8 @@ class TaskEngineModule(Module):
         context.provide(TASK_ENGINE, self.engine)
 
     def in_use(self) -> bool:
-        """Running work belongs to this engine and would be lost by a swap."""
-        return bool(self.engine.tasks())
+        """Consumers hold this engine and the work in it, so it is replaced by restarting, not swapped."""
+        return self.running
 
     async def stop(self) -> None:
         self.running = False
