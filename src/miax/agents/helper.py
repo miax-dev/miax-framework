@@ -1,0 +1,66 @@
+"""Internal helpers: a model with a narrow instruction, some tools and a short private transcript."""
+
+from collections import OrderedDict
+from collections.abc import AsyncIterator, Callable
+from uuid import uuid4
+
+from miax.neural.text.messages import Message
+from miax.tools import ToolEngine, ToolOffer
+from miax.tools.loop import Model
+
+from .adapters import AgentOutput
+
+MAX_SESSIONS = 32
+MAX_MESSAGES = 200
+
+
+def _not_agent_tools(tool) -> bool:
+    return tool.provider_id != 'miax.agents'
+
+
+class Helper:
+    """An agent that runs the tool loop with its own instructions.
+
+    ``model`` may be a callable so the helper uses whichever model is chosen when it
+    runs. Helpers cannot delegate further unless ``offer`` allows the agents tools.
+    """
+
+    def __init__(self, id: str, name: str, description: str, instructions: str, *, tools: ToolEngine,
+                 model: Model | Callable[[], Model], offer: ToolOffer | None = None, max_steps: int = 24):
+        self.id, self.name, self.description, self.instructions = id, name, description, instructions
+        self.tools, self._model, self.max_steps = tools, model, max_steps
+        self.offer = offer or ToolOffer(allow=_not_agent_tools)
+        self._sessions: OrderedDict[str, list[Message]] = OrderedDict()
+
+    def available(self) -> bool:
+        return True
+
+    @property
+    def model(self) -> Model:
+        return self._model if hasattr(self._model, 'generate') else self._model()
+
+    async def run(self, instruction: str, *, session: str | None = None, cwd: str | None = None
+                  ) -> AsyncIterator[AgentOutput]:
+        if cwd:
+            yield AgentOutput('error', f'{self.name} does not accept a working directory.')
+            return
+        session = session if session in self._sessions else uuid4().hex
+        history = self._sessions.pop(session, [])
+        self._sessions[session] = history
+        while len(self._sessions) > MAX_SESSIONS:
+            self._sessions.popitem(last=False)
+        yield AgentOutput('session', session)
+        history.append(Message('user', instruction))
+        messages = [Message('system', self.instructions), *history]
+        async for event in self.tools.converse(self.model, messages, offer=self.offer, max_steps=self.max_steps):
+            if event.kind == 'tool_call':
+                yield AgentOutput('tool', event.data['name'], {'arguments': event.data['arguments']})
+            elif event.kind == 'message' and event.data['text'] and not event.data['final']:
+                yield AgentOutput('text', event.data['text'])
+            elif event.kind == 'finished':
+                history.extend(event.data['messages'])
+                del history[:-MAX_MESSAGES]
+                if event.data['stopped']:
+                    yield AgentOutput('error', f'{self.name} reached its step limit.')
+                else:
+                    yield AgentOutput('result', event.data['text'])
