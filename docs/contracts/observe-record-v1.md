@@ -18,7 +18,7 @@ component. Additive fields are allowed. Readers ignore fields they do not know.
 | `trace_id` | no | 32 lowercase hex characters (W3C trace context) |
 | `span_id`, `parent_span_id` | no | 16 lowercase hex characters; a step and the step it belongs to |
 | `link_trace_id` | no | The trace that caused this one, for background and delegated work |
-| `request_id`, `context_id`, `agent_id`, `module` | no | Identifiers of the work, when known |
+| `request_id`, `conversation_id`, `task_id`, `module` | no | Identifiers of the work, when known |
 | `duration_ms` | no | On the record that ends a step |
 | `error` | no | `{type, code?, message, stack?}` |
 | `attributes` | no | Event-specific metadata (model, tokens, sizes, status, outcome) |
@@ -31,9 +31,9 @@ A failed result that did not raise carries `attributes.code`. A step that took
 longer than its configured threshold carries `attributes.slow` and
 `attributes.slow_threshold_ms` and is at least a warning.
 
-Step names in use: `http.request`, `interaction.turn`, `agent.turn`,
+Step names in use: `http.request`, `task.run`, `tool.loop`, `agent.run`,
 `model.call`, `tool.call`, `module.start`, `module.stop`, `module.replace`,
-`module.load`, `context.append`, `context.recall`.
+`module.load`.
 
 ## Content
 
