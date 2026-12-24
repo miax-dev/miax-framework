@@ -8,6 +8,22 @@ from miax.neural.knowledge import ModelEvidence, ModelKnowledge
 
 
 class ModelKnowledgeTests(unittest.TestCase):
+    def test_outcome_evidence_preserves_attribution_and_rejects_replays(self):
+        now = datetime.now(UTC)
+        with ModelKnowledge(':memory:') as store:
+            store.record_outcome('reply', 'connection/model', 'coding', observed_at=now)
+            self.assertTrue(store.record_outcome_evidence(
+                'reply', identifier='retry:next', source='implicit-retry', value=0, uncertainty=.9,
+                observed_at=now))
+            evidence = store.evidence('connection/model', 'coding')
+            self.assertEqual((evidence[0].id, evidence[0].source), ('retry:next', 'implicit-retry'))
+            with self.assertRaises(sqlite3.IntegrityError):
+                store.record_outcome_evidence('reply', identifier='retry:next', source='implicit-retry',
+                                              value=0, uncertainty=.9, observed_at=now)
+            self.assertFalse(store.record_outcome_evidence(
+                'unknown', identifier='retry:missing', source='implicit-retry', value=0, uncertainty=.9,
+                observed_at=now))
+
     def test_persistence_disagreement_and_aging(self):
         now = datetime(2026, 12, 24, tzinfo=UTC)
         with tempfile.TemporaryDirectory() as directory:

@@ -756,6 +756,9 @@ identity mapping, evidence collection, privacy and selection policy. The host ca
 also record an outcome ID and attach one explicit boolean rating with an optional
 note; the rating and corresponding `user-feedback` evidence are written
 atomically. Notes are private data: the host protects the database file.
+`record_outcome_evidence` attaches another attributed observation to a known
+outcome without changing its explicit feedback; the host defines its meaning and
+weight.
 
 `miax.neural.selection.ModelSelector` is a separate, opt-in selection mechanism.
 The host supplies candidates with explicitly known cost class, capabilities,

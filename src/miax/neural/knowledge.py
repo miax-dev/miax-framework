@@ -1,7 +1,7 @@
 """Caller-owned, attributed model evidence and time-weighted estimates."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 import math
 from pathlib import Path
@@ -122,6 +122,26 @@ class ModelKnowledge:
             self._db.execute('INSERT INTO evidence VALUES (?, ?, ?, ?, ?, ?, ?)',
                              (f'feedback:{identifier}', outcome[0], outcome[1], 'user-feedback',
                               float(positive), 0.1, observed_at.isoformat()))
+
+    def record_outcome_evidence(self, outcome_id: str, *, identifier: str, source: str, value: float,
+                                uncertainty: float, observed_at: datetime) -> bool:
+        """Append a host-supplied observation for an outcome; return false if it is unknown."""
+        if not isinstance(outcome_id, str) or not outcome_id.strip():
+            raise ValueError('Outcome ID is required.')
+        prototype = ModelEvidence('_', '_', source, value, uncertainty, observed_at, identifier)
+        observed_at = prototype.observed_at
+        with self._db:
+            outcome = self._db.execute('SELECT model, area, observed_at FROM outcomes WHERE id=?',
+                                       (outcome_id,)).fetchone()
+            if outcome is None:
+                return False
+            if observed_at < datetime.fromisoformat(outcome[2]):
+                raise ValueError('Evidence cannot precede its outcome.')
+            evidence = replace(prototype, model=outcome[0], area=outcome[1])
+            self._db.execute('INSERT INTO evidence VALUES (?, ?, ?, ?, ?, ?, ?)',
+                             (evidence.id, evidence.model, evidence.area, evidence.source, evidence.value,
+                              evidence.uncertainty, evidence.observed_at.isoformat()))
+        return True
 
     def estimate(self, model: str, area: str, *, now: datetime, half_life: timedelta,
                  source_weights: Mapping[str, float] | None = None) -> ModelEstimate | None:
