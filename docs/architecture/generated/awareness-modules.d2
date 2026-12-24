@@ -37,6 +37,7 @@ direction: right
 "miax.neural"."miax.neural.choice": "miax.neural.choice" {class: component; tooltip: "choice.py"; link: "../../../src/miax/neural/choice.py"}
 "miax.neural"."miax.neural.engine": "miax.neural.engine" {class: component; tooltip: "engine.py"; link: "../../../src/miax/neural/engine.py"}
 "miax.neural"."miax.neural.errors": "miax.neural.errors" {class: component; tooltip: "errors.py"; link: "../../../src/miax/neural/errors.py"}
+"miax.neural"."miax.neural.knowledge": "miax.neural.knowledge" {class: component; tooltip: "knowledge.py"; link: "../../../src/miax/neural/knowledge.py"}
 "miax.neural"."miax.neural.module": "miax.neural.module" {class: component; tooltip: "module.py"; link: "../../../src/miax/neural/module.py"}
 "miax.neural"."miax.neural.operation": "miax.neural.operation" {class: component; tooltip: "operation.py"; link: "../../../src/miax/neural/operation.py"}
 "miax.neural"."miax.neural.providers": "miax.neural.providers" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/providers/__init__.py"}
@@ -50,6 +51,7 @@ direction: right
 "miax.neural"."miax.neural.providers.openrouter": "miax.neural.providers.openrouter" {class: component; tooltip: "openrouter.py"; link: "../../../src/miax/neural/providers/openrouter.py"}
 "miax.neural"."miax.neural.recovery": "miax.neural.recovery" {class: component; tooltip: "recovery.py"; link: "../../../src/miax/neural/recovery.py"}
 "miax.neural"."miax.neural.request": "miax.neural.request" {class: component; tooltip: "request.py"; link: "../../../src/miax/neural/request.py"}
+"miax.neural"."miax.neural.selection": "miax.neural.selection" {class: component; tooltip: "selection.py"; link: "../../../src/miax/neural/selection.py"}
 "miax.neural"."miax.neural.speech": "miax.neural.speech" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/speech/__init__.py"}
 "miax.neural"."miax.neural.speech.contracts": "miax.neural.speech.contracts" {class: component; tooltip: "contracts.py"; link: "../../../src/miax/neural/speech/contracts.py"}
 "miax.neural"."miax.neural.speech.local": "miax.neural.speech.local" {class: component; tooltip: "__init__.py"; link: "../../../src/miax/neural/speech/local/__init__.py"}
@@ -225,6 +227,9 @@ direction: right
 "miax.neural"."miax.neural.request" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}
 "miax.neural"."miax.neural.request" -> "miax.observe" {class: knows}
 "miax.neural"."miax.neural.request" -> "miax.observe"."miax.observe.content" {class: knows}
+"miax.neural"."miax.neural.selection" -> "miax.neural"."miax.neural.choice" {class: knows}
+"miax.neural"."miax.neural.selection" -> "miax.neural"."miax.neural.errors" {class: knows}
+"miax.neural"."miax.neural.selection" -> "miax.neural"."miax.neural.knowledge" {class: knows}
 "miax.neural"."miax.neural.speech.contracts" -> "miax.audio" {class: knows}
 "miax.neural"."miax.neural.speech.contracts" -> "miax.neural"."miax.neural.errors" {class: knows}
 "miax.neural"."miax.neural.speech.contracts" -> "miax.neural"."miax.neural.providers.capabilities" {class: knows}

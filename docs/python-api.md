@@ -745,6 +745,28 @@ automatic model-selection policy remain separate.
 
 ### Inference-assisted model matching
 
+`miax.neural.knowledge.ModelKnowledge` is a separate, optional SQLite store for
+dated `ModelEvidence` (model ID, task area, source, normalized value and
+uncertainty). `record()` appends evidence; `evidence()` retains attribution and
+conflicting observations. `estimate()` uses a caller-supplied time, half-life
+and optional per-source weights, excludes future observations, and returns
+`None` if no observation has usable weight. Its uncertainty reflects age and
+disagreement; it is a heuristic, not a calibrated probability. The host owns
+identity mapping, evidence collection, privacy and selection policy.
+
+`miax.neural.selection.ModelSelector` is a separate, opt-in selection mechanism.
+The host supplies candidates with explicitly known cost class, capabilities,
+availability, data-policy permission, quota and optional `ModelEstimate`.
+Unknown cost requires explicit paid approval, as does a paid offering. Exact
+choices still pass eligibility checks and produce no alternative model. Known
+exhausted or reserved quota, unconfirmed features, forbidden data policies and
+missing required strength are ineligible. Evidence-backed candidates rank by
+estimate minus uncertainty; a sticky eligible choice takes precedence. Without
+evidence, a supplied free router is preferred and the result is provisional.
+The result includes eligible alternatives but never runs or retries inference.
+The host must source current facts, scope approval and enforce spending at
+submission time; selection is not a billing guarantee.
+
 `ModelMatcher` compares two explicit catalog model IDs using a caller-selected
 inference connection/model and caller-supplied, dated source excerpts:
 

@@ -18,6 +18,8 @@ provider: "Configured provider adapter" {class: external; link: ./L4-neural.svg}
 snapshot: "Current snapshot\noutput, status, error, receipt" {class: component; tooltip: "Submitted/running/succeeded/failed/cancelled, monotonic revisions. Lifecycle timing and available provider evidence, including on failure. No full event replay."}
 queue: "Bounded queue per observer" {class: component; tooltip: "Snapshot first, then live events. Atomic registration. Overflow raises ObserverLagged for this observer only; resubscribe to get a current snapshot. Never stalls inference."}
 catalog: "ModelCatalog (SQLite)\nfamily / model / variant / offering" {class: store; tooltip: "Host-selected path. Stable editable local IDs, aliases, conservative matching and transactional discovery. Host owns lifetime; synchronization external."; link: ./data-neural-catalog.svg}
+knowledge: "Optional ModelKnowledge (SQLite)\nattributed, dated model evidence" {class: store; tooltip: "Caller supplies normalized observations and weighting policy. Estimates retain source evidence and account for age and disagreement; no discovery, inference or model selection."; link: ../../../src/miax/neural/knowledge.py}
+auto: "Optional ModelSelector\ncaller-supplied candidates and policy" {class: component; tooltip: "Ranks eligible candidates with explicit cost, quota, feature and data-policy facts. Exact choices remain constrained; no inference, approval collection or automatic retry."; link: ../../../src/miax/neural/selection.py}
 matcher: "ModelMatcher\nexplicit inference-assisted proposals" {class: component; tooltip: "Caller selects inference target and supplies dated source excerpts. Same/different/uncertain proposals retain citations and inference provenance. Never accepts its own judgment or proves variant equality."; link: ../../../src/miax/neural/catalog/matching.py}
 selection: "Exact resolution\nordered allowed providers" {class: component; tooltip: "Preserves model/variant/settings/requirements. No strict flag. Unknown is not equivalent. Metadata-only preflight; failures list rejected criteria. No runtime retry."; link: ./flow-neural-selection.svg}
 receipts: "Capabilities and provider receipts" {class: component; tooltip: "Supported/unsupported/unknown; configurable/fixed/unsupported/unknown settings. Requested vs sent vs confirmed. Actual model/provider/usage/cost unknown if not disclosed."; link: ../../../src/miax/neural/providers/capabilities.py}
@@ -48,6 +50,8 @@ caller -> matcher: "explicit model pair + dated evidence" {class: calls}
 matcher -> engine: "one caller-selected research inference" {class: calls}
 matcher -> catalog: "persist proposal with unchanged candidate snapshots" {class: calls}
 caller -> catalog: "explicit accept / reject / revoke;\nreversible model-only links" {class: calls}
+caller -> knowledge: "record observations; request estimates" {class: calls}
+caller -> auto: "explicit requirements and candidate evidence" {class: calls}
 caller -> selection: "ModelReference + constraints" {class: calls}
 selection -> catalog: "eligible exact offerings" {class: calls}
 selection -> provider: "metadata-only preflight" {class: calls}
