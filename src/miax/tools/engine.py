@@ -1,12 +1,12 @@
 """MIAX Tool Engine: discovery and execution across tool providers.
 
-The engine registers tools and runs one when the host asks. The host decides
-whether a model's tool call becomes an invocation and converts registered
-tools into whatever its model expects. There is no agent loop.
+The engine registers tools and runs them. ``converse`` runs the tool loop for a
+model the caller supplies (see ``miax.tools.loop``); the caller owns the
+conversation and decides which tools are offered.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 import inspect
 import json
@@ -14,10 +14,14 @@ import logging
 import math
 import re
 from types import MappingProxyType
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from miax.identity import Identity
 from miax.observe import Span, content, content_enabled, span
+
+if TYPE_CHECKING:
+    from miax.neural.text.messages import Message
+    from .loop import LoopEvent, Model, OfferedTools, ToolOffer
 
 log = logging.getLogger(__name__)
 
@@ -140,10 +144,9 @@ class ToolInput:
 class ToolInvocationContext:
     """In-process caller information supplied by the host, not by the model."""
 
-    agent_id: str | None = None
-    context_id: str | None = None
+    task_id: str | None = None
+    conversation_id: str | None = None
     request_id: str | None = None
-    origin_request_id: str | None = None
     inputs: tuple[ToolInput, ...] = ()
     scope: Mapping[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
@@ -261,8 +264,11 @@ class ContextualToolProvider(Protocol):
 class NativeTools:
     """A tool provider backed by Python functions taking keyword arguments."""
 
-    def __init__(self, id: str):
+    def __init__(self, id: str, *, guidance: str = ''):
+        if not isinstance(guidance, str):
+            raise TypeError('Tool guidance must be text.')
         self.id = id
+        self.guidance = guidance
         self._tools: dict[str, tuple[ToolDefinition, Callable[..., Any | Awaitable[Any]]]] = {}
 
     def add(self, definition: ToolDefinition, function: Callable[..., Any | Awaitable[Any]]):
@@ -497,6 +503,10 @@ class ToolEngine:
             error = ToolError('conflict', f'Another tool provider already uses the id {provider_id}.')
             self._record_provider_failure(provider, error)
             raise error
+        if not isinstance(getattr(provider, 'guidance', ''), str):
+            error = ToolError('invalid_provider', 'Optional tool guidance must be text.')
+            self._record_provider_failure(provider, error)
+            raise error
         self._providers[provider_id] = provider
         return self.refresh(provider)
 
@@ -585,6 +595,35 @@ class ToolEngine:
         """Registered tools by provider, then listing order. This does not ask providers again."""
         return tuple(live.tool for live in self._tools.values())
 
+    def guidance(self, providers: Sequence[str]) -> str:
+        """Instructions only for providers whose tools the caller actually offers."""
+        sections = []
+        for identifier in dict.fromkeys(providers):
+            provider = self._providers.get(identifier)
+            text = getattr(provider, 'guidance', '')
+            if not isinstance(text, str):
+                raise ToolError('invalid_provider', 'Optional tool guidance must be text.')
+            if text.strip():
+                sections.append(f'Tool guidance ({identifier}):\n{text.strip()}')
+        return '\n\n'.join(sections)
+
+    def offer(self, offer: 'ToolOffer | None' = None) -> 'OfferedTools':
+        """The tools ``offer`` selects, named for a model, with their providers' guidance."""
+        from .loop import ToolOffer, offer_tools
+        return offer_tools(self, offer or ToolOffer())
+
+    def converse(self, model: 'Model', messages: Sequence['Message'], *, offer: 'ToolOffer | None' = None,
+                 context: ToolInvocationContext | None = None, max_steps: int = 24,
+                 on_limit: Callable[[int], Awaitable[bool]] | None = None) -> AsyncIterator['LoopEvent']:
+        """Run the tool loop: the model answers and every tool it calls runs, until it replies.
+
+        After ``max_steps`` model calls the loop asks ``on_limit``; without it, or
+        when it answers no, the loop finishes with ``stopped``.
+        """
+        from .loop import ToolOffer, converse
+        return converse(self, model, messages, offer=offer or ToolOffer(), context=context,
+                        max_steps=max_steps, on_limit=on_limit)
+
     async def invoke(self, name: str, arguments: Mapping[str, Any], *, provider: str | None = None,
                      context: ToolInvocationContext | None = None) -> ToolResult:
         """Run one named tool. Ordinary failures are results and are not raised.
@@ -631,7 +670,7 @@ class ToolEngine:
 
     async def _invoke(self, name: str, snapshot: object, *, provider: str | None,
                       context: ToolInvocationContext | None) -> ToolResult:
-        ids = {} if context is None else {'agent_id': context.agent_id, 'context_id': context.context_id,
+        ids = {} if context is None else {'task_id': context.task_id, 'conversation_id': context.conversation_id,
                                           'request_id': context.request_id}
         with span('tool.call', logger=log, tool=name, provider=provider, **ids) as step:
             if content_enabled():

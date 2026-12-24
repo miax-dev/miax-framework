@@ -12,4 +12,4 @@ description: Plan and validate a change to an API, IPC, CLI, schema or other cro
    agreed interface. Update provider docs, schema and representative fixtures.
 3. Verify that the provider produces and consumers parse the contract. Record
    the integration order and migration requirements.
-4. Use the Ask route and wait for review before integration.
+4. A contract change is Ask work (`AGENTS.md`, Show and Ask); record it so.

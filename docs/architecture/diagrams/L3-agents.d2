@@ -1,66 +1,45 @@
-# L3: inside the agent runtime. Code level: L4-agents.
+# L3: inside delegated agents. Code level: L4-agents.
 ...@_style
 ...@_legend-structure
 direction: right
-title: "Agent runtime internals (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
+title: "Delegated agents internals (L3)" {near: top-center; shape: text; style: {font-size: 22; bold: true}}
 
-host: "Consuming application" {class: external; tooltip: "Supplies profiles and persona, decides what reaches the user, and may use Responder for fast replies."}
-neural: "Neural Engine" {class: external; link: ./L3-neural.svg}
+host: "Consuming application" {class: external; tooltip: "Chooses which agents exist, and decides how delegation results reach the user."}
+tasks: "Task Engine" {class: external; link: ../../../src/miax/tasks/engine.py}
 tool_engine: "Tool Engine" {class: external; link: ./L3-tool-engine.svg}
-events: "Event Engine" {class: external; link: ./L3-event.svg}
-products: "External agent products\nClaude Code, Codex, OpenHands" {class: external}
+products: "External agent products\nClaude Code, Codex, Copilot CLI, OpenHands" {class: external}
 
 agents: "miax.agents" {
   class: boundary
-  runtime: "AgentRuntime" {
+  service: "Agents" {
     class: component
-    tooltip: "Starts, messages, pauses, resumes, stops (whole subtrees) and replaces agents. Holds the agent tree, adapters and schedules, and routes tool calls."
-    link: ../../../src/miax/agents/runtime.py
+    tooltip: "Lists available agents; delegates an instruction and optional explicit model as an agent task, optionally waits for a host approval, steers or continues it, stops it, and keeps a bounded transcript. Listeners hear each finished run with its result or error."
+    link: ../../../src/miax/agents/delegation.py
   }
-  profiles: "ProfileRegistry\nAgentProfile" {
+  adapters: "CommandAgent adapters" {
     class: component
-    tooltip: "Instructions, model choice, tool globs, context policy and advisory limits. Ad-hoc profiles derive from a base."
-    link: ../../../src/miax/agents/profiles.py
+    tooltip: "Runs a JSON-lines agent command per instruction and parses its output into session, text, tool, result and error. Supported adapters pass explicit model choices; unsupported choices are rejected."
+    link: ../../../src/miax/agents/adapters.py
   }
-  agent: "Agent\ninbox + tool loop" {
+  helper: "Helper" {
     class: component
-    tooltip: "Batches uncorrelated inbox messages; identified requests stay separate and their events carry request IDs. Assembles a window, calls TextGeneration, runs tool calls and repeats. Reaching an advisory limit pauses and notifies the parent."
-    link: ../../../src/miax/agents/agent.py
+    tooltip: "An internal agent: its own instructions, the tool loop and a short private transcript per session. A host resolver can support explicit model selection. Not offered the agents tools by default."
+    link: ../../../src/miax/agents/helper.py
   }
-  external: "ExternalAgent\nCommandAgent adapters" {
+  tools: "Agent tools" {
     class: component
-    tooltip: "Runs a JSON-lines agent command, mirrors its progress into a context and a work item, and reports the result to the starting agent."
-    link: ../../../src/miax/agents/external.py
-  }
-  board: "Work board\nInMemory / Postgres" {class: store; link: ../../../src/miax/agents/board.py}
-  responder: "Responder\nfast then deep" {
-    class: component
-    tooltip: "A small model replies first; the deep agent then stays silent, extends or explicitly revises it."
-    link: ../../../src/miax/agents/responder.py
-  }
-  tools: "Runtime tools" {
-    class: component
-    tooltip: "Runtime, context and host-scoped tools register as Tool Engine providers. Each invocation carries caller scope; without the engine, agents offer no tools."
+    tooltip: "list_agents, delegate, list_delegations, read_delegation, message_delegation, stop_delegation. delegate takes the parent task and conversation from the caller's context."
     link: ../../../src/miax/agents/tools.py
   }
-  runtime -> profiles: "resolve" {class: knows}
-  runtime -> agent: "start, send, stop" {class: owns}
-  runtime -> external: "start_external" {class: owns}
-  runtime -> board: "work items" {class: calls}
-  agent -> runtime: "call_tool, report, limit reached" {class: calls}
-  tools -> runtime: "spawn, message, stop" {class: calls}
-  responder -> runtime: "send with guidance" {class: calls}
+  module: "AgentsModule (miax.agents)" {class: component; link: ../../../src/miax/agents/module.py}
+  service -> adapters: "run(instruction, session, cwd)" {class: calls}
+  service -> helper: "run(instruction, session, model)" {class: calls}
+  tools -> service: "delegate, send, stop, read" {class: calls}
+  module -> service: "builds at start" {class: owns}
 }
 
-context: "Context service" {class: external; link: ../../../src/miax/context/service.py}
-
-host -> agents.runtime: "profiles, start, send" {class: calls}
-host -> agents.responder: "respond(content)" {class: calls}
-agents.agent -> neural: "TextGeneration" {class: calls}
-agents.runtime -> tool_engine: "register providers;\ninvoke allowed tools + caller context" {class: calls}
+host -> agents.service: "agents; subscribe to results" {class: calls}
+agents.service -> tasks: "start an agent task per run;\nsend, stop" {class: calls}
+agents.adapters -> products: "run command" {class: calls}
+agents.helper -> tool_engine: "converse" {class: calls}
 tool_engine -> agents.tools: "validated, gated calls" {class: calls}
-tool_engine -> context: "context tools" {class: calls}
-agents.agent -> context: "append, assemble window" {class: calls}
-agents.external -> context: "mirror progress" {class: calls}
-agents.external -> products: "run command" {class: calls}
-agents.runtime -> events: "publish agent events" {class: calls}

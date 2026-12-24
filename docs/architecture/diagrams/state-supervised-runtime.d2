@@ -14,7 +14,7 @@ runtime: "runtime.state (the process)" {
   stopped -> starting: "start / restart / repair" {class: transition}
   starting -> running: "HTTP 200 before timeout" {class: transition}
   starting -> failed: "exit or timeout" {class: transition}
-  running -> failed: "unexpected exit" {class: transition}
+  running -> failed: "unexpected exit or 3 consecutive\nreadiness failures" {class: transition}
   running -> stopping: "stop / disable / restart" {class: transition}
   stopping -> stopped: "exited" {class: transition}
 }
@@ -31,7 +31,7 @@ lifecycle: "supervisor.lifecycle (the policy; supervisor/src/runtime.rs)" {
   boot -> needs_repair: "persisted failures > max" {class: transition}
   boot -> running: "autostart" {class: transition}
   boot -> stopped: "no autostart" {class: transition}
-  running -> recovering: "runtime failed" {class: transition}
+  running -> recovering: "runtime failed or repeated\nreadiness failures" {class: transition}
   recovering -> running: "attempt started" {class: transition}
   recovering -> needs_repair: "failures > max_attempts" {class: transition}
   needs_repair -> running: "repair or start\n(resets failures)" {class: transition}

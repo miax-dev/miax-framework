@@ -9,14 +9,13 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 
 from miax import observe
-from miax.agents import AgentRuntime, ProfileRegistry
-from miax.context import ContextService, InMemoryStore
-from miax.neural import NeuralEngine
+from miax.neural import ModelChoice, NeuralEngine, NeuralModel
 from miax.neural.providers.contracts import ModelConnection
-from miax.neural.text.messages import ToolCall
-from miax.tools import NativeTools, ToolEngine
+from miax.neural.text.messages import Message, ToolCall
+from miax.tasks import TaskEngine
+from miax.tools import NativeTools, ToolEngine, ToolInvocationContext
 
-from test_agents import Scripted, profile
+from test_tool_loop import Scripted
 
 CONTRACTS = Path(__file__).resolve().parents[1] / 'docs' / 'contracts'
 
@@ -173,7 +172,7 @@ class RecordTests(unittest.TestCase):
         with Capture('miax.test.contract', 'miax.trace') as capture:
             logger.info('plain')
             try:
-                with observe.span('step', agent_id='a1', size=2):
+                with observe.span('step', task_id='reply-1', size=2):
                     raise ValueError('bad')
             except ValueError:
                 pass
@@ -213,56 +212,60 @@ class TaskAndContentTests(unittest.IsolatedAsyncioTestCase):
 
 
 class InstrumentationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_model_and_tool_steps_nest_under_the_callers_agent_turn(self):
+    async def test_model_and_tool_steps_nest_under_the_task_that_runs_the_loop(self):
         tools = NativeTools('test.tools')
 
         @tools.tool('lookup', 'Look something up.')
         def lookup():
             return 'found'
 
-        provider = Scripted({'main': [[ToolCall('c1', 'lookup', {})], ['Done.']]})
-        engine = NeuralEngine({'test': ModelConnection('test', 'Test', 'controlled', provider)})
-        runtime = AgentRuntime(engine, ContextService(InMemoryStore()), ProfileRegistry([profile('main', 'main')]),
-                               tools=ToolEngine())
-        runtime.tools.add_provider(tools)
-        await runtime.open()
-        self.addAsyncCleanup(runtime.close)
+        provider = Scripted([[ToolCall('c1', 'lookup', {})], ['Done.']])
+        model = NeuralModel(NeuralEngine({'test': ModelConnection('test', 'Test', 'controlled', provider)}),
+                            ModelChoice('test', 'main'))
+        engine = ToolEngine()
+        engine.add_provider(tools)
+        tasks = TaskEngine()
+        self.addAsyncCleanup(tasks.close)
+
+        async def reply(control):
+            context = ToolInvocationContext(task_id=control.id, conversation_id='chat:1', request_id='r1')
+            async for _ in engine.converse(model, [Message('user', 'Look it up.')], context=context):
+                pass
+
         with Capture() as capture:
-            agent = await runtime.start('main', id='main')
             with observe.span('request', request_id='r1') as request:
-                runtime.send('main', 'Look it up.', request_id='r1')
-            await agent.idle()
-        (turn,) = capture.events('agent.turn')
-        self.assertEqual((turn['trace_id'], turn['parent_span_id']), (request.context.trace_id,
-                                                                       request.context.span_id))
-        self.assertEqual((turn['agent_id'], turn['request_id']), ('main', 'r1'))
+                task = tasks.start('reply', 'reply', reply, id='reply-1')
+            await tasks.wait(task.id)
+        (run,) = capture.events('task.run')
+        self.assertEqual((run['trace_id'], run['parent_span_id']), (request.context.trace_id,
+                                                                     request.context.span_id))
+        self.assertEqual(run['task_id'], 'reply-1')
+        (loop,) = capture.events('tool.loop')
+        self.assertEqual((loop['parent_span_id'], loop['conversation_id']), (run['span_id'], 'chat:1'))
         calls = capture.events('model.call')
         (tool,) = capture.events('tool.call')
         self.assertEqual(len(calls), 2)
         for step in (*calls, tool):
-            self.assertEqual((step['trace_id'], step['parent_span_id']), (turn['trace_id'], turn['span_id']))
+            self.assertEqual((step['trace_id'], step['parent_span_id']), (loop['trace_id'], loop['span_id']))
         self.assertEqual((tool['attributes']['tool'], tool['attributes']['provider']), ('lookup', 'test.tools'))
+        self.assertEqual(tool['task_id'], 'reply-1')
         self.assertEqual(calls[0]['attributes']['model'], 'main')
         self.assertIn('time_to_first_token_ms', calls[0]['attributes'])
 
-    async def test_delegated_work_runs_in_a_linked_trace(self):
-        provider = Scripted({'worker': [['Working.']], 'main': [['Noted.']]})
-        engine = NeuralEngine({'test': ModelConnection('test', 'Test', 'controlled', provider)})
-        runtime = AgentRuntime(engine, ContextService(InMemoryStore()),
-                               ProfileRegistry([profile('main', 'main'), profile('worker', 'worker')]))
-        await runtime.open()
-        self.addAsyncCleanup(runtime.close)
-        main = await runtime.start('main', id='main')
+    async def test_background_work_runs_in_a_linked_trace(self):
+        tasks = TaskEngine()
+        self.addAsyncCleanup(tasks.close)
+
+        async def work(control):
+            return None
+
         with Capture() as capture:
             with observe.span('request') as request:
-                child = await runtime.start('worker', id='child', parent_id=main.id, task='Do it.')
-            await child.idle()
-            await main.idle()
-        turn = next(record for record in capture.events('agent.turn') if record['agent_id'] == 'child')
-        self.assertNotEqual(turn['trace_id'], request.context.trace_id)
-        self.assertEqual(turn['link_trace_id'], request.context.trace_id)
-        report = next(record for record in capture.events('agent.turn') if record['agent_id'] == 'main')
-        self.assertEqual(report['link_trace_id'], turn['trace_id'])
+                task = tasks.start('agent', 'delegated', work, inherit_trace=False)
+            await tasks.wait(task.id)
+        (run,) = capture.events('task.run')
+        self.assertNotEqual(run['trace_id'], request.context.trace_id)
+        self.assertEqual(run['link_trace_id'], request.context.trace_id)
 
     async def test_a_failing_module_start_is_recorded_with_its_module(self):
         from miax.core import ContractRegistry, ModuleManager

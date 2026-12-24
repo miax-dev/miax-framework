@@ -1,47 +1,42 @@
-"""The agent runtime as a MIAX module."""
+"""Delegated agents as a MIAX module."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
-from miax.context import CONTEXT_SERVICE, ContextService
 from miax.core.module import Module, ModuleContext
-from miax.event import EVENT_ENGINE
-from miax.neural import NEURAL_ENGINE, NeuralEngine
-from miax.tools import TOOL_ENGINE, TOOL_PROVIDER
+from miax.tasks import TASK_ENGINE
+from miax.tools import TOOL_PROVIDER
 
-from .runtime import AGENT_RUNTIME, AgentRuntime
+from .adapters import Agent
+from .delegation import AGENTS, Agents
+from .tools import agent_tools
 
-RuntimeFactory = Callable[[NeuralEngine, ContextService], AgentRuntime]
+type AgentFactory = Callable[[ModuleContext], Iterable[Agent]]
 
 
-class AgentRuntimeModule(Module):
-    """Builds the runtime from the active Neural Engine and context service each time it starts."""
+class AgentsModule(Module):
+    """Provides ``Agents`` and its tools. ``agents`` lists the agents, or builds them when the module starts."""
 
     id = 'miax.agents'
     version = '1'
-    provides = (AGENT_RUNTIME, TOOL_PROVIDER)
-    requires = (NEURAL_ENGINE, CONTEXT_SERVICE)
-    uses = (EVENT_ENGINE, TOOL_ENGINE)
+    provides = (AGENTS, TOOL_PROVIDER)
+    requires = (TASK_ENGINE,)
 
-    def __init__(self, factory: RuntimeFactory):
-        self.factory = factory
-        self.runtime: AgentRuntime | None = None
+    def __init__(self, agents: Iterable[Agent] | AgentFactory = (), *, requires_approval=None):
+        self.factory = agents if callable(agents) else (lambda _context, items=tuple(agents): items)
+        self.requires_approval = requires_approval
+        self.agents: Agents | None = None
 
     async def start(self, context: ModuleContext) -> None:
-        runtime = self.factory(context.require(NEURAL_ENGINE), context.require(CONTEXT_SERVICE))
-        if runtime.events is None:
-            runtime.events = context.optional(EVENT_ENGINE)
-        if runtime.tools is None:
-            runtime.tools = context.optional(TOOL_ENGINE)
-        await runtime.open()
-        self.runtime = runtime
-        context.provide(AGENT_RUNTIME, runtime)
-        context.provide(TOOL_PROVIDER, runtime.tool_provider)
+        agents = Agents(context.require(TASK_ENGINE), self.factory(context), requires_approval=self.requires_approval)
+        self.agents = agents
+        context.provide(AGENTS, agents)
+        context.provide(TOOL_PROVIDER, agent_tools(agents))
 
     def in_use(self) -> bool:
-        """Running agents belong to this runtime and would be lost by a swap."""
-        return self.runtime is not None and bool(self.runtime.agents())
+        """Running delegations would be lost by a swap."""
+        return self.agents is not None and bool(self.agents.delegations(running=True))
 
     async def stop(self) -> None:
-        runtime, self.runtime = self.runtime, None
-        if runtime is not None:
-            await runtime.close()
+        agents, self.agents = self.agents, None
+        if agents is not None:
+            await agents.close()

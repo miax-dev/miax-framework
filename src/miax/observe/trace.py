@@ -15,7 +15,7 @@ from typing import Any
 
 log = logging.getLogger('miax.trace')
 
-ID_FIELDS = ('request_id', 'context_id', 'agent_id', 'module')
+ID_FIELDS = ('request_id', 'conversation_id', 'task_id', 'module')
 _TRACEPARENT = re.compile(r'^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$')
 _CURRENT = object()
 
@@ -215,7 +215,7 @@ def span(name: str, *, level: int = logging.INFO, logger: logging.Logger | None 
     names the trace that caused it; a new trace starts without the ids of its
     parent. ``parent`` replaces the current context, for
     example with one carried by a message; ``None`` starts a new trace. Id
-    keywords (``request_id``, ``context_id``, ``agent_id``, ``module``) become
+    keywords (``request_id``, ``conversation_id``, ``task_id``, ``module``) become
     ids; others become attributes.
     """
     return Span(name, level=level, logger=logger, new_trace=new_trace, link=link, parent=parent,

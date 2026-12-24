@@ -17,8 +17,8 @@
     "span_id": {"$ref": "#/$defs/span_id"},
     "parent_span_id": {"$ref": "#/$defs/span_id"},
     "request_id": {"type": "string", "minLength": 1},
-    "context_id": {"type": "string", "minLength": 1},
-    "agent_id": {"type": "string", "minLength": 1},
+    "conversation_id": {"type": "string", "minLength": 1},
+    "task_id": {"type": "string", "minLength": 1},
     "module": {"type": "string", "minLength": 1},
     "duration_ms": {"type": "number", "minimum": 0},
     "error": {

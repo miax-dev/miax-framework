@@ -95,6 +95,26 @@ pub struct RuntimeConfig {
     #[serde(default = "default_stop_timeout_secs")]
     pub stop_timeout_secs: u64,
     pub readiness: Option<ReadinessConfig>,
+    #[serde(default)]
+    pub health: RuntimeHealthConfig,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct RuntimeHealthConfig {
+    pub interval_secs: u64,
+    pub timeout_secs: u64,
+    pub failure_threshold: u32,
+}
+
+impl Default for RuntimeHealthConfig {
+    fn default() -> Self {
+        Self {
+            interval_secs: 15,
+            timeout_secs: 5,
+            failure_threshold: 3,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -198,6 +218,13 @@ impl Config {
                     "runtime.readiness.interval_ms must be positive".to_owned(),
                 ));
             }
+        }
+        let health = &self.runtime.health;
+        if health.interval_secs == 0 || health.timeout_secs == 0 || health.failure_threshold == 0 {
+            return Err(ConfigError(
+                "runtime.health interval_secs, timeout_secs and failure_threshold must be positive"
+                    .to_owned(),
+            ));
         }
         let mut names = std::collections::BTreeSet::new();
         for service in &self.services {
@@ -317,5 +344,37 @@ mod tests {
         assert!(config.validate().is_err());
         config.packages.as_mut().unwrap().local_bundle_directory = None;
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn runtime_health_defaults_and_rejects_zero_limits() {
+        let config: RuntimeConfig = toml::from_str(
+            r#"
+            command = ["/usr/bin/false"]
+        "#,
+        )
+        .unwrap();
+        assert_eq!(config.health.interval_secs, 15);
+        assert_eq!(config.health.timeout_secs, 5);
+        assert_eq!(config.health.failure_threshold, 3);
+
+        let mut config: Config = toml::from_str(
+            r#"
+            [control]
+            socket = "/tmp/local-test.sock"
+            [runtime]
+            command = ["/usr/bin/false"]
+            [runtime.health]
+            failure_threshold = 0
+            [logs]
+            directory = "/tmp/local-test-logs"
+            [state]
+            directory = "/tmp/local-test-state"
+        "#,
+        )
+        .unwrap();
+        assert!(config.validate().is_err());
+        config.runtime.health.failure_threshold = 1;
+        assert!(config.validate().is_ok());
     }
 }

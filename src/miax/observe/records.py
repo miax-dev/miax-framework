@@ -15,7 +15,7 @@ from .trace import TraceContext, current, fields
 FORMAT_VERSION = 1
 _LEVELS = {logging.DEBUG: 'debug', logging.INFO: 'info', logging.WARNING: 'warning', logging.ERROR: 'error'}
 _ORDER = ('time', 'level', 'component', 'logger', 'event', 'message', 'trace_id', 'span_id', 'parent_span_id',
-          'link_trace_id', 'request_id', 'context_id', 'agent_id', 'module', 'duration_ms', 'error', 'attributes')
+          'link_trace_id', 'request_id', 'conversation_id', 'task_id', 'module', 'duration_ms', 'error', 'attributes')
 REDACTED = '[redacted]'
 _SECRET_KEY = re.compile(r'^(.*[_\-])?(pass(word|wd|phrase)?|secret|token|api[_\-]?key|authorization|credentials?'
                          r'|private[_\-]?key|cookie|session[_\-]?key)$', re.IGNORECASE)

@@ -67,6 +67,24 @@ class EventEngineTests(unittest.TestCase):
         self.assertEqual(engine.subscriptions(READING), (first, second))
         self.assertIsNone(first.pull())
 
+    def test_watchers_see_every_event_and_cannot_break_delivery(self):
+        engine = self.engine()
+        seen = []
+
+        def broken(_event):
+            raise RuntimeError('watcher bug')
+
+        engine.watch(broken)
+        stop = engine.watch(seen.append)
+        subscription = engine.subscribe(READING, subscriber=SOURCE)
+        with self.assertLogs('miax.event.engine', 'ERROR'):
+            engine.publish(Event(READING, {'n': 1}, SOURCE))
+        self.assertEqual([event.payload['n'] for event in seen], [1])
+        self.assertEqual(subscription.pull().payload['n'], 1)
+        stop()
+        engine.publish(Event(READING, {'n': 2}, SOURCE))
+        self.assertEqual(len(seen), 1)
+
     def test_exact_delivery_and_no_replay(self):
         engine = self.engine()
         engine.register_type(READING_V2, registrar=SOURCE)

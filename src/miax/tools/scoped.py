@@ -15,8 +15,11 @@ type ScopedHandler = Callable[..., Any | Awaitable[Any]]
 
 
 class ScopedTools:
-    def __init__(self, id: str):
+    def __init__(self, id: str, *, guidance: str = ''):
+        if not isinstance(guidance, str):
+            raise TypeError('Tool guidance must be text.')
         self.id = id
+        self.guidance = guidance
         self._tools: dict[str, tuple[ToolDefinition, ScopedHandler]] = {}
 
     def tool(self, name: str, description: str, parameters: Mapping[str, Any] | None = None, *,
@@ -30,7 +33,8 @@ class ScopedTools:
         return register
 
     def merge(self, *others: 'ScopedTools') -> 'ScopedTools':
-        merged = ScopedTools(self.id)
+        merged = ScopedTools(self.id, guidance='\n\n'.join(
+            dict.fromkeys(source.guidance for source in (self, *others) if source.guidance)))
         for source in (self, *others):
             merged._tools.update(source._tools)
         return merged
@@ -46,9 +50,8 @@ class ScopedTools:
         if context is None:
             return ToolResult('This tool needs caller context.', code='unavailable')
         scope = {
-            **context.scope, 'agent_id': context.agent_id, 'context_id': context.context_id,
-            'request_id': context.request_id, 'origin_request_id': context.origin_request_id,
-            'inputs': context.inputs,
+            **context.scope, 'task_id': context.task_id, 'conversation_id': context.conversation_id,
+            'request_id': context.request_id, 'inputs': context.inputs,
         }
         return await self.invoke(name, arguments, scope)
 

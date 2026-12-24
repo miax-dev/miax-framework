@@ -49,6 +49,14 @@ pub fn rfc3339(time: SystemTime) -> String {
     )
 }
 
+/// RFC 3339 UTC timestamp with millisecond precision for shared log records.
+pub fn rfc3339_millis(time: SystemTime) -> String {
+    let millis = time
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.subsec_millis());
+    format!("{}.{millis:03}Z", rfc3339(time).trim_end_matches('Z'))
+}
+
 /// Sortable, filesystem-safe UTC timestamp, e.g. `20261109T162754Z`.
 pub fn compact(time: SystemTime) -> String {
     let c = civil(time);
