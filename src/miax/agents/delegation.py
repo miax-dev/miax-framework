@@ -34,6 +34,7 @@ class AgentInfo:
     name: str
     description: str
     available: bool
+    supports_model_selection: bool = False
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,8 @@ class Delegation:
     error: str | None = None
     cwd: str | None = None
     started_at: datetime | None = None
+    model: str | None = None
+    approval_required: bool = False
 
     @property
     def running(self) -> bool:
@@ -86,7 +89,8 @@ class Agents:
     its result can be reported where it was asked for.
     """
 
-    def __init__(self, tasks: TaskEngine, agents: Iterable[Agent] = (), *, transcript_limit: int = TRANSCRIPT_LIMIT):
+    def __init__(self, tasks: TaskEngine, agents: Iterable[Agent] = (), *, transcript_limit: int = TRANSCRIPT_LIMIT,
+                 requires_approval: Callable[[Agent, str | None], bool] | None = None):
         self.tasks = tasks
         self._agents: dict[str, Agent] = {}
         self._delegations: dict[str, Delegation] = {}
@@ -94,6 +98,7 @@ class Agents:
         self._by_task: dict[str, str] = {}
         self._listeners: list[DelegationListener] = []
         self._limit = transcript_limit
+        self._requires_approval = requires_approval
         self._unsubscribe = tasks.subscribe(self._task_event)
         for agent in agents:
             self.add(agent)
@@ -123,7 +128,8 @@ class Agents:
                 log.exception('Checking agent %s failed', agent.id, extra={'event': 'agent.check_failed'})
                 ready = False
             if ready or include_unavailable:
-                infos.append(AgentInfo(agent.id, agent.name, agent.description, ready))
+                infos.append(AgentInfo(agent.id, agent.name, agent.description, ready,
+                                       bool(getattr(agent, 'supports_model_selection', False))))
         return tuple(infos)
 
     # Delegations
@@ -135,17 +141,24 @@ class Agents:
 
     def delegate(self, agent_id: str, instruction: str, *, title: str | None = None, cwd: str | None = None,
                  parent_task: str | None = None, conversation: str | None = None,
-                 owner: str | None = None) -> Delegation:
+                 owner: str | None = None, model: str | None = None) -> Delegation:
         agent = self.agent(agent_id)
         if not agent.available():
             raise AgentError('unavailable', f'{agent.name} is not available on this device.')
         if not isinstance(instruction, str) or not instruction.strip():
             raise AgentError('invalid_instruction', 'A delegation needs an instruction.')
+        if model is not None:
+            if (not isinstance(model, str) or not model or model != model.strip() or len(model) > 256
+                    or any(ord(char) < 32 or ord(char) == 127 for char in model)):
+                raise AgentError('invalid_model', 'A model must be a non-empty name of at most 256 characters.')
+            if not getattr(agent, 'supports_model_selection', False):
+                raise AgentError('model_unsupported', f'{agent.name} does not support selecting a model.')
         delegation_id = f'delegation-{uuid4().hex[:12]}'
         title = (title or instruction).strip()[:80]
         self._transcripts[delegation_id] = deque(maxlen=self._limit)
         record = Delegation(delegation_id, agent.id, title, '', 'queued', parent_task=parent_task,
-                            conversation=conversation, cwd=cwd, started_at=_now())
+                            conversation=conversation, cwd=cwd, started_at=_now(), model=model,
+                            approval_required=bool(self._requires_approval and self._requires_approval(agent, model)))
         self._delegations[delegation_id] = record
         try:
             return self._run(record, instruction, owner=owner)
@@ -211,6 +224,9 @@ class Agents:
                 parent = None
 
         async def work(control: TaskControl) -> str:
+            if record.approval_required and not await control.pause(
+                    'agent_spending_approval', {'agent': agent.id, 'model': record.model}):
+                raise AgentError('approval_declined', 'External agent use was not approved.')
             text = instruction
             result = ''
             while True:
@@ -222,7 +238,8 @@ class Agents:
                 text = '\n\n'.join(str(item) for item in pending)
 
         info = self.tasks.start('agent', record.title, work, parent_id=parent, lane=record.id, owner=owner,
-                                metadata={'agent': agent.id, 'delegation': record.id}, inherit_trace=False)
+                                metadata={'agent': agent.id, 'delegation': record.id, 'model': record.model,
+                                          'approval_required': record.approval_required}, inherit_trace=False)
         self._by_task[info.id] = record.id
         updated = replace(record, task_id=info.id, status=info.status, result=None, error=None)
         self._delegations[record.id] = updated
@@ -233,7 +250,7 @@ class Agents:
         self._append(delegation_id, 'instruction', instruction)
         final, failure, last = None, None, None
         with span('agent.run', logger=log, task_id=control.id, agent=agent.id) as step:
-            async for output in agent.run(instruction, session=record.session, cwd=record.cwd):
+            async for output in agent.run(instruction, session=record.session, cwd=record.cwd, model=record.model):
                 if output.kind == 'session':
                     self._delegations[delegation_id] = replace(self._delegations[delegation_id], session=output.text)
                 elif output.kind == 'text' and output.text:
@@ -291,7 +308,8 @@ class Agents:
 
 def describe(record: Delegation) -> dict[str, Any]:
     return {'id': record.id, 'agent': record.agent, 'title': record.title, 'status': record.status,
-            'task_id': record.task_id, 'result': record.result, 'error': record.error}
+            'task_id': record.task_id, 'result': record.result, 'error': record.error,
+            'model': record.model, 'approval_required': record.approval_required}
 
 
 def describe_all(records: Sequence[Delegation]) -> list[dict[str, Any]]:

@@ -39,8 +39,11 @@ class Helper:
     def model(self) -> Model:
         return self._model if hasattr(self._model, 'generate') else self._model()
 
-    async def run(self, instruction: str, *, session: str | None = None, cwd: str | None = None
+    async def run(self, instruction: str, *, session: str | None = None, cwd: str | None = None, model: str | None = None
                   ) -> AsyncIterator[AgentOutput]:
+        if model is not None:
+            yield AgentOutput('error', f'{self.name} does not support selecting a model.')
+            return
         if cwd:
             yield AgentOutput('error', f'{self.name} does not accept a working directory.')
             return

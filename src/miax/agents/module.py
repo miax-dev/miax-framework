@@ -21,12 +21,13 @@ class AgentsModule(Module):
     provides = (AGENTS, TOOL_PROVIDER)
     requires = (TASK_ENGINE,)
 
-    def __init__(self, agents: Iterable[Agent] | AgentFactory = ()):
+    def __init__(self, agents: Iterable[Agent] | AgentFactory = (), *, requires_approval=None):
         self.factory = agents if callable(agents) else (lambda _context, items=tuple(agents): items)
+        self.requires_approval = requires_approval
         self.agents: Agents | None = None
 
     async def start(self, context: ModuleContext) -> None:
-        agents = Agents(context.require(TASK_ENGINE), self.factory(context))
+        agents = Agents(context.require(TASK_ENGINE), self.factory(context), requires_approval=self.requires_approval)
         self.agents = agents
         context.provide(AGENTS, agents)
         context.provide(TOOL_PROVIDER, agent_tools(agents))

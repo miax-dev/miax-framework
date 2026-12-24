@@ -28,7 +28,8 @@ def agent_tools(agents: 'Agents') -> ScopedTools:
     @tools.tool('list_agents', 'List the agents available for delegation on this device.',
                 hints=ToolHints(read_only=True))
     def list_agents(scope):
-        return {'agents': [{'id': info.id, 'name': info.name, 'description': info.description}
+        return {'agents': [{'id': info.id, 'name': info.name, 'description': info.description,
+                            'supports_model_selection': info.supports_model_selection}
                            for info in agents.available()]}
 
     @tools.tool('delegate', 'Give an agent a task to work on by itself. Its result is reported back later.', {
@@ -36,11 +37,12 @@ def agent_tools(agents: 'Agents') -> ScopedTools:
             'agent': _string('Agent id from list_agents.'),
             'instruction': _string('Complete, self-contained instruction.'),
             'title': _string('Short title for the work.'),
-            'cwd': _string('Project folder to work in, for agents that accept one.')},
+            'cwd': _string('Project folder to work in, for agents that accept one.'),
+            'model': _string('Optional model name for an agent that supports selecting one.')},
         'required': ['agent', 'instruction']}, hints=ToolHints(open_world=True))
-    def delegate(scope, agent, instruction, title=None, cwd=None):
+    def delegate(scope, agent, instruction, title=None, cwd=None, model=None):
         record = agents.delegate(agent, instruction, title=title, cwd=cwd, parent_task=scope.get('task_id'),
-                                 conversation=scope.get('conversation_id'))
+                                 conversation=scope.get('conversation_id'), model=model)
         return describe(record)
 
     @tools.tool('list_delegations', 'List work delegated from this conversation, or everywhere with all=true.', {

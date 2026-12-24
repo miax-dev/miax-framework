@@ -1043,7 +1043,7 @@ agents.send(record.id, 'Also update the changelog.')
 ```
 
 An `Agent` has `id`, `name`, `description`, `available()` and
-`run(instruction, session=, cwd=)`, which yields `AgentOutput` (`session`,
+`run(instruction, session=, cwd=, model=)`, which yields `AgentOutput` (`session`,
 `text`, `tool`, `result`, `error`). `available()` lists the agents usable on
 this device; `delegate` refuses others (`unavailable`). A delegation started
 from a running task becomes its child, so stopping that task stops it.
@@ -1059,6 +1059,14 @@ Claude Code (`claude -p --output-format stream-json`), Codex (`codex exec
 `--allow-all-tools` because a prompt-mode run cannot ask) and the legacy
 OpenHands CLI (`openhands --headless --json`, which auto-approves actions). A
 working directory is used only when the adapter sets `allow_cwd`.
+Claude Code, Codex and Copilot CLI accept an explicit model via `delegate(...,
+model=...)`. Unsupported agents reject it; it is never silently ignored. The
+model remains attached to continuation runs. `Agents(..., requires_approval=)`
+or `AgentsModule(..., requires_approval=)` can supply a host policy receiving
+the agent and model. When true, each run pauses as `agent_spending_approval`
+before the agent starts. The host must authenticate and bind its decision to
+that exact task and choice before calling `TaskEngine.resume`; the framework
+does not determine external billing or authenticate the decision.
 
 `Helper(id, name, description, instructions, tools=, model=, offer=)` is an
 internal agent: it runs the tool loop with its own instructions and keeps a

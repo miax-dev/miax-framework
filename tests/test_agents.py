@@ -43,7 +43,7 @@ class Fake:
     def available(self):
         return self.ready
 
-    async def run(self, instruction, *, session=None, cwd=None):
+    async def run(self, instruction, *, session=None, cwd=None, model=None):
         self.calls.append((instruction, session, cwd))
         if self.gate is not None:
             await self.gate.wait()
@@ -160,7 +160,7 @@ class AgentsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_command_agents_parse_their_output(self):
         claude = claude_code(executable=sys.executable)
-        claude.command = lambda task, session: script_command([
+        claude.command = lambda task, session, model: script_command([
             {'type': 'system', 'subtype': 'init', 'session_id': 's1'},
             {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Edit', 'input': {}}]}},
             {'type': 'result', 'result': 'Fixed the bug.', 'session_id': 's1'}])
@@ -183,9 +183,56 @@ class AgentsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(output.kind, output.text) for output in outputs],
                          [('session', 'abc'), ('tool', 'bash'), ('text', 'OK'), ('error', 'Model unavailable'),
                           ('result', '')])
-        command = copilot_cli().command('Fix it', 'abc')
+        command = copilot_cli().command('Fix it', 'abc', None)
         self.assertEqual(command[:5], ['copilot', '-p', 'Fix it', '--output-format', 'json'])
         self.assertIn('--resume', command)
+
+    async def test_model_selection_waits_for_host_approval_and_remains_pinned_on_resume(self):
+        fake = Fake(outputs=[[AgentOutput('session', 's1'), AgentOutput('result', 'One.')],
+                             [AgentOutput('result', 'Two.')]])
+        fake.supports_model_selection = True
+        seen = []
+        original = fake.run
+
+        async def run(instruction, *, session=None, cwd=None, model=None):
+            seen.append(model)
+            async for event in original(instruction, session=session, cwd=cwd, model=model):
+                yield event
+        fake.run = run
+        agents = Agents(self.tasks, [fake], requires_approval=lambda agent, model: True)
+        self.addAsyncCleanup(agents.close)
+        record = agents.delegate('fake', 'First.', model='specific-model')
+        await asyncio.sleep(.01)
+        self.assertEqual(self.tasks.info(record.task_id).paused_for, 'agent_spending_approval')
+        self.assertEqual(seen, [])
+        self.assertTrue(self.tasks.resume(record.task_id))
+        await self.tasks.wait(record.task_id)
+        again = agents.send(record.id, 'Continue.')
+        await asyncio.sleep(.01)
+        self.assertEqual(self.tasks.info(again.task_id).paused_for, 'agent_spending_approval')
+        self.tasks.resume(again.task_id)
+        await self.tasks.wait(again.task_id)
+        self.assertEqual(seen, ['specific-model', 'specific-model'])
+
+    async def test_unsupported_model_and_declined_approval_never_run_agent(self):
+        fake = Fake()
+        agents = Agents(self.tasks, [fake], requires_approval=lambda agent, model: True)
+        self.addAsyncCleanup(agents.close)
+        with self.assertRaises(AgentError) as caught:
+            agents.delegate('fake', 'First.', model='m')
+        self.assertEqual(caught.exception.code, 'model_unsupported')
+        record = agents.delegate('fake', 'First.')
+        await asyncio.sleep(.01)
+        self.tasks.resume(record.task_id, False)
+        with self.assertRaises(Exception):
+            await self.tasks.wait(record.task_id)
+        self.assertEqual(fake.calls, [])
+
+    def test_external_adapters_forward_models_as_single_arguments(self):
+        from miax.agents import codex, openhands
+        for agent in (claude_code(), codex(), copilot_cli()):
+            self.assertIn('--model=provider/model', agent.command('work', 'session', 'provider/model'))
+        self.assertFalse(openhands().supports_model_selection)
 
     async def test_the_module_provides_agents_and_tools(self):
         registry = ContractRegistry()
