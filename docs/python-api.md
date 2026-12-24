@@ -770,7 +770,9 @@ choices still pass eligibility checks and produce no alternative model. Known
 exhausted or reserved quota, unconfirmed features, forbidden data policies and
 missing required strength are ineligible. Evidence-backed candidates rank by
 estimate minus uncertainty; a sticky eligible choice takes precedence. Without
-evidence, a supplied free router is preferred and the result is provisional.
+evidence, a host-supplied `prior` (0 to 1, from quick facts such as context
+size or tool support) ranks candidates; without one, a supplied free router is
+preferred. Either result is provisional.
 The result includes eligible alternatives but never runs or retries inference.
 The host must source current facts, scope approval and enforce spending at
 submission time; selection is not a billing guarantee.

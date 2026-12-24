@@ -41,6 +41,13 @@ class ModelSelectionTests(unittest.TestCase):
         result = self.selector.select(ModelRequirement('reply', 'chat'), (unknown, router))
         self.assertEqual(result.candidate, router)
         self.assertTrue(result.provisional)
+        facts = Candidate(ModelChoice('one', 'facts'), 'free', frozenset(), available=True, data_allowed=True,
+                          prior=.4)
+        result = self.selector.select(ModelRequirement('reply', 'chat'), (router, facts, unknown))
+        self.assertEqual((result.candidate, result.reason), (facts, 'provisional choice from quick model facts'))
+        self.assertTrue(result.provisional)
+        with self.assertRaises(ValueError):
+            Candidate(ModelChoice('one', 'x'), 'free', frozenset(), prior=1.5)
         with self.assertRaises(ProviderError):
             self.selector.select(ModelRequirement('reply', 'chat', minimum_strength=.7), (router,))
         limited = Candidate(self.fast.choice, 'free', frozenset(), available=True, data_allowed=True, quota_remaining=2)

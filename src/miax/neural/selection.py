@@ -22,12 +22,16 @@ class Candidate:
     estimate: ModelEstimate | None = None
     free_router: bool = False
     reliability: ModelEstimate | None = None
+    prior: float | None = None
 
     def __post_init__(self):
         if self.cost not in {'free', 'included', 'paid', 'unknown'}:
             raise ValueError('Unknown cost class.')
         if any(type(value) is not bool for value in (self.available, self.data_allowed, self.free_router)):
             raise ValueError('Availability, data policy and router flags must be booleans.')
+        if self.prior is not None and (isinstance(self.prior, bool) or not isinstance(self.prior, (int, float))
+                                       or not 0 <= self.prior <= 1):
+            raise ValueError('A prior must be between 0 and 1.')
         if self.quota_remaining is not None and (type(self.quota_remaining) is not int or self.quota_remaining < 0):
             raise ValueError('Remaining quota must be a nonnegative integer or unknown.')
         for estimate in (self.estimate, self.reliability):
@@ -106,7 +110,8 @@ class ModelSelector:
             reliability = candidate.reliability
             adjustment = ((reliability.value - .5) * (1 - reliability.uncertainty) * .1
                           if reliability is not None else 0)
-            return (candidate.estimate is not None, quality + adjustment,
+            prior = candidate.prior if candidate.estimate is None and candidate.prior is not None else -1
+            return (candidate.estimate is not None, quality + adjustment, prior,
                     candidate.free_router, candidate.choice.connection, candidate.choice.model)
 
         eligible.sort(key=rank, reverse=True)
@@ -118,6 +123,7 @@ class ModelSelector:
                   else 'highest quality estimate adjusted for uncertainty and observed reliability'
                   if selected.estimate is not None and selected.reliability is not None
                   else 'highest evidence estimate adjusted for uncertainty' if selected.estimate is not None
+                  else 'provisional choice from quick model facts' if selected.prior is not None
                   else 'provisional choice without model evidence')
         return Selection(selected, requirement.role, requirement.area, reason, selected.estimate is None,
                          pinned, sticky is not None and selected.choice != sticky, alternatives)
