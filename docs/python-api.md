@@ -620,7 +620,7 @@ Provider adapters (all HTTP clients remain caller-owned):
 | Adapter | Discovery and capability evidence | Generation and receipts |
 | --- | --- | --- |
 | `providers.ollama.OllamaProvider` | Installed local models and `/api/show` capabilities/quantization. Cloud aliases are rejected; nothing is pulled. | Complete/NDJSON text and tools; reported token counts. Monetary cost and actual quantization stay unknown unless attested. |
-| `providers.openai_compatible.OpenAICompatibleProvider` | Explicitly enabled models from `/models`. Supply per-model `model_capabilities` for endpoint-specific settings/tools; absent information stays unknown. | Complete/SSE text and tools; reported model and usage. Enable `stream_usage=True` only for endpoints supporting that option. |
+| `providers.openai_compatible.OpenAICompatibleProvider` | Explicitly enabled models from `/models`. Supply per-model `model_capabilities` for endpoint-specific settings/tools; absent information stays unknown. | Complete/SSE text and tools; reported model and usage. Enable `stream_usage=True` only for endpoints supporting that option. An optional `response_observer(headers, status)` sees each chat response's headers, for example rate-limit reports; it cannot change the response. |
 | `providers.openrouter.OpenRouterProvider` | Enabled `/models` offerings, supported parameters and upstream identity aliases. A Hugging Face ID can identify a model, not an identical quantization. | Compatible transport plus actual upstream provider, usage and reported cost in `openrouter_credits`. Missing accounting remains unknown, including on free variants. |
 | `providers.gemini.GeminiProvider` | Paginated native model discovery and native model metadata, restricted to configured IDs. Tool support is unknown unless supplied in `model_capabilities`; discovery does not claim unsupported per-model facts. | Native `generateContent` / SSE `streamGenerateContent`, system instructions, function calls/results and opaque function-call signatures; model version and token usage including reasoning/cache counts. Cost stays unknown. |
 
@@ -774,6 +774,16 @@ evidence, a supplied free router is preferred and the result is provisional.
 The result includes eligible alternatives but never runs or retries inference.
 The host must source current facts, scope approval and enforce spending at
 submission time; selection is not a billing guarantee.
+
+`miax.neural.quota.QuotaTracker` keeps each connection's remaining request
+allowance from provider reports: `report(connection, remaining, reset_in=)`,
+`observe_headers(connection, headers)` for `x-ratelimit-remaining-requests`
+(and its `-day`/`-minute` forms with their reset headers), `used(connection)`
+for each request made since the report, and `limited(connection,
+retry_after=)` for a refusal, which cools the connection down and treats a
+known allowance as exhausted. A connection without a report has unknown
+quota, never an assumed one. Pass `remaining()` to a `Candidate` and a role's
+reserve as `ModelRequirement.quota_reserve`.
 
 `ModelMatcher` compares two explicit catalog model IDs using a caller-selected
 inference connection/model and caller-supplied, dated source excerpts:

@@ -546,8 +546,10 @@ direction: down
   "+api_key": "str"
   "+model_capabilities": "Mapping[str, Capabilities]"
   "+stream_usage": "bool"
+  "+response_observer": "Callable[[Mapping[str, str], int], None] | None"
   "+__post_init__()": " "
   "-_headers (property)": "dict[str, str]"
+  "-_observe(response)": "None"
   "-async _request(path, payload)": "dict"
   "+async discover()": "Sequence[ProviderModel]"
   "+async capabilities(model)": "Capabilities"
@@ -586,6 +588,39 @@ direction: down
   "-_payload(messages, model, tools, stream, settings)": "dict"
   "-_vector_payload(model, settings, operation)": "dict"
   "-_receipt(body, previous)": "ProviderReceipt"
+}
+"miax.neural.quota": "miax.neural.quota" {class: boundary; link: "../../../src/miax/neural/quota.py"}
+"miax.neural.quota"."(module)": {
+  shape: class
+  class: module-members
+  label: "quota (module level)"
+  "+REMAINING_HEADERS": "constant"
+  "+RESET_HEADERS": "constant"
+  "-_seconds(value)": "float | None"
+}
+"miax.neural.quota"."QuotaState": {
+  shape: class
+  link: "../../../src/miax/neural/quota.py#L47"
+  "+remaining": "int | None"
+  "+reset_at": "float | None"
+  "+cooling_until": "float"
+  "+source": "str | None"
+}
+"miax.neural.quota"."QuotaTracker": {
+  shape: class
+  link: "../../../src/miax/neural/quota.py#L54"
+  "-_clock": " "
+  "-_reported": "dict[str, tuple[int, float | None, str]]"
+  "-_used": "dict[str, int]"
+  "-_cooling": "dict[str, float]"
+  "+__init__(clock)": " "
+  "+report(connection, remaining, reset_in, source)": "None"
+  "+observe_headers(connection, headers)": "bool"
+  "+used(connection)": "None"
+  "+limited(connection, retry_after)": "None"
+  "+state(connection)": "QuotaState"
+  "+available(connection)": "bool"
+  "+remaining(connection)": "int | None"
 }
 "miax.neural.recovery": "miax.neural.recovery" {class: boundary; link: "../../../src/miax/neural/recovery.py"}
 "miax.neural.recovery"."(module)": {
