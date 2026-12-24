@@ -146,6 +146,17 @@ class TaskEngineTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TaskError):
             self.engine.start('agent', 'late', parent_work, parent_id=parent.id)
 
+    async def test_active_child_stays_visible_when_its_parent_finishes(self):
+        release = asyncio.Event()
+        parent = self.engine.start('reply', 'parent', lambda control: asyncio.sleep(0))
+        child = self.engine.start('agent', 'child', lambda control: release.wait(), parent_id=parent.id)
+        await self.engine.wait(parent.id)
+        self.assertEqual([node.info.id for node in self.engine.tree()], [child.id])
+        roots = self.engine.tree(include_finished=True)
+        self.assertEqual((roots[0].info.id, roots[0].children[0].info.id), (parent.id, child.id))
+        release.set()
+        await self.engine.wait(child.id)
+
     async def test_notices_go_to_the_event_engine_without_reported_content(self):
         events = EventEngine()
         engine = TaskEngine(events=events)

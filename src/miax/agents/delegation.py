@@ -224,12 +224,15 @@ class Agents:
                 parent = None
 
         async def work(control: TaskControl) -> str:
-            if record.approval_required and not await control.pause(
-                    'agent_spending_approval', {'agent': agent.id, 'model': record.model}):
-                raise AgentError('approval_declined', 'External agent use was not approved.')
             text = instruction
             result = ''
             while True:
+                if record.approval_required:
+                    approval_id = uuid4().hex
+                    control.update(approval_id=approval_id)
+                    if not await control.pause('agent_spending_approval', {
+                            'agent': agent.id, 'model': record.model, 'approval_id': approval_id}):
+                        raise AgentError('approval_declined', 'External agent use was not approved.')
                 result = await self._turn(agent, record.id, text, control)
                 pending = control.pending()
                 if not pending:

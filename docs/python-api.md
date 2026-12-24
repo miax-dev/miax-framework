@@ -1066,7 +1066,9 @@ or `AgentsModule(..., requires_approval=)` can supply a host policy receiving
 the agent and model. When true, each run pauses as `agent_spending_approval`
 before the agent starts. The host must authenticate and bind its decision to
 that exact task and choice before calling `TaskEngine.resume`; the framework
-does not determine external billing or authenticate the decision.
+does not determine external billing or authenticate the decision. Each
+individual instruction, including queued follow-ups, has a fresh `approval_id`
+in task metadata, so a host can reject stale or replayed decisions.
 
 `Helper(id, name, description, instructions, tools=, model=, offer=)` is an
 internal agent: it runs the tool loop with its own instructions and keeps a

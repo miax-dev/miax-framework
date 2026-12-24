@@ -228,6 +228,29 @@ class AgentsTests(unittest.IsolatedAsyncioTestCase):
             await self.tasks.wait(record.task_id)
         self.assertEqual(fake.calls, [])
 
+    async def test_queued_agent_instructions_require_fresh_approval(self):
+        gate = asyncio.Event()
+        fake = Fake(gate=gate, outputs=[[AgentOutput('result', 'One.')], [AgentOutput('result', 'Two.')]])
+        agents = Agents(self.tasks, [fake], requires_approval=lambda agent, model: True)
+        self.addAsyncCleanup(agents.close)
+        record = agents.delegate('fake', 'First.')
+        await asyncio.sleep(.01)
+        first_id = self.tasks.info(record.task_id).metadata['approval_id']
+        self.tasks.resume(record.task_id)
+        await asyncio.sleep(.01)
+        agents.send(record.id, 'More work.')
+        gate.set()
+        for _ in range(100):
+            info = self.tasks.info(record.task_id)
+            if info.paused_for and info.metadata['approval_id'] != first_id:
+                break
+            await asyncio.sleep(.01)
+        self.assertEqual(len(fake.calls), 1)
+        self.assertNotEqual(info.metadata['approval_id'], first_id)
+        self.tasks.resume(record.task_id)
+        await self.tasks.wait(record.task_id)
+        self.assertEqual(len(fake.calls), 2)
+
     def test_external_adapters_forward_models_as_single_arguments(self):
         from miax.agents import codex, openhands
         for agent in (claude_code(), codex(), copilot_cli()):
