@@ -158,6 +158,43 @@ class AgentsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([message.role for message in provider.seen[2][0]],
                          ['system', 'user', 'assistant', 'tool', 'assistant', 'user'])
 
+    async def test_helper_resolves_explicit_model_and_keeps_it_for_followups(self):
+        tools = ToolEngine()
+        default = Scripted([['Default.']])
+        selected = Scripted([['First.'], ['Second.']])
+        engine = NeuralEngine({
+            'default': ModelConnection('default', 'Default', 'controlled', default),
+            'chosen': ModelConnection('chosen', 'Chosen', 'controlled', selected),
+        })
+        resolved = []
+
+        def resolve(name):
+            resolved.append(name)
+            if name != 'chosen/model':
+                raise ValueError('Unknown model.')
+            return NeuralModel(engine, ModelChoice('chosen', 'model'))
+
+        helper = Helper('helper', 'Helper', 'Helps.', 'Help.', tools=tools,
+                        model=NeuralModel(engine, ModelChoice('default', 'model')), resolve_model=resolve)
+        agents = self.service(helper)
+        self.assertTrue(agents.available()[0].supports_model_selection)
+        record = agents.delegate('helper', 'Do this.', model='chosen/model')
+        self.assertEqual(await self.tasks.wait(record.task_id), 'First.')
+        again = agents.send(record.id, 'And this.')
+        self.assertEqual(await self.tasks.wait(again.task_id), 'Second.')
+        self.assertEqual(resolved, ['chosen/model', 'chosen/model'])
+        self.assertEqual(default.seen, [])
+        unsupported = Helper('fixed', 'Fixed', 'Fixed model.', 'Help.', tools=tools,
+                             model=NeuralModel(engine, ModelChoice('default', 'model')))
+        agents.add(unsupported)
+        with self.assertRaises(AgentError) as error:
+            agents.delegate('fixed', 'Do this.', model='chosen/model')
+        self.assertEqual(error.exception.code, 'model_unsupported')
+        invalid = agents.delegate('helper', 'Do this.', model='unknown')
+        with self.assertRaises(Exception):
+            await self.tasks.wait(invalid.task_id)
+        self.assertEqual(default.seen, [])
+
     async def test_command_agents_parse_their_output(self):
         claude = claude_code(executable=sys.executable)
         claude.command = lambda task, session, model: script_command([

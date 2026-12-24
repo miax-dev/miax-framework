@@ -23,7 +23,7 @@ agents: "miax.agents" {
   }
   helper: "Helper" {
     class: component
-    tooltip: "An internal agent: its own instructions, the tool loop and a short private transcript per session. Not offered the agents tools by default."
+    tooltip: "An internal agent: its own instructions, the tool loop and a short private transcript per session. A host resolver can support explicit model selection. Not offered the agents tools by default."
     link: ../../../src/miax/agents/helper.py
   }
   tools: "Agent tools" {
@@ -33,7 +33,7 @@ agents: "miax.agents" {
   }
   module: "AgentsModule (miax.agents)" {class: component; link: ../../../src/miax/agents/module.py}
   service -> adapters: "run(instruction, session, cwd)" {class: calls}
-  service -> helper: "run(instruction, session)" {class: calls}
+  service -> helper: "run(instruction, session, model)" {class: calls}
   tools -> service: "delegate, send, stop, read" {class: calls}
   module -> service: "builds at start" {class: owns}
 }

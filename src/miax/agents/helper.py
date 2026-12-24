@@ -26,11 +26,17 @@ class Helper:
     """
 
     def __init__(self, id: str, name: str, description: str, instructions: str, *, tools: ToolEngine,
-                 model: Model | Callable[[], Model], offer: ToolOffer | None = None, max_steps: int = 24):
+                 model: Model | Callable[[], Model], offer: ToolOffer | None = None, max_steps: int = 24,
+                 resolve_model: Callable[[str], Model] | None = None):
         self.id, self.name, self.description, self.instructions = id, name, description, instructions
         self.tools, self._model, self.max_steps = tools, model, max_steps
+        self._resolve_model = resolve_model
         self.offer = offer or ToolOffer(allow=_not_agent_tools)
         self._sessions: OrderedDict[str, list[Message]] = OrderedDict()
+
+    @property
+    def supports_model_selection(self) -> bool:
+        return self._resolve_model is not None
 
     def available(self) -> bool:
         return True
@@ -41,12 +47,13 @@ class Helper:
 
     async def run(self, instruction: str, *, session: str | None = None, cwd: str | None = None, model: str | None = None
                   ) -> AsyncIterator[AgentOutput]:
-        if model is not None:
+        if model is not None and self._resolve_model is None:
             yield AgentOutput('error', f'{self.name} does not support selecting a model.')
             return
         if cwd:
             yield AgentOutput('error', f'{self.name} does not accept a working directory.')
             return
+        selected = self._resolve_model(model) if model is not None else self.model
         session = session if session in self._sessions else uuid4().hex
         history = self._sessions.pop(session, [])
         self._sessions[session] = history
@@ -55,7 +62,7 @@ class Helper:
         yield AgentOutput('session', session)
         history.append(Message('user', instruction))
         messages = [Message('system', self.instructions), *history]
-        async for event in self.tools.converse(self.model, messages, offer=self.offer, max_steps=self.max_steps):
+        async for event in self.tools.converse(selected, messages, offer=self.offer, max_steps=self.max_steps):
             if event.kind == 'tool_call':
                 yield AgentOutput('tool', event.data['name'], {'arguments': event.data['arguments']})
             elif event.kind == 'message' and event.data['text'] and not event.data['final']:

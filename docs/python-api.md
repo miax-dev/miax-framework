@@ -1070,10 +1070,12 @@ does not determine external billing or authenticate the decision. Each
 individual instruction, including queued follow-ups, has a fresh `approval_id`
 in task metadata, so a host can reject stale or replayed decisions.
 
-`Helper(id, name, description, instructions, tools=, model=, offer=)` is an
+`Helper(id, name, description, instructions, tools=, model=, offer=, resolve_model=)` is an
 internal agent: it runs the tool loop with its own instructions and keeps a
 short private transcript per session. By default it is not offered the agents
-tools.
+tools. An optional host-provided `resolve_model(name)` returns a model for an
+explicit delegation choice; without it, explicit choices are rejected. The host
+resolver and approval policy must enforce availability and spending rules.
 
 `agent_tools(agents)` provides `list_agents`, `delegate`, `list_delegations`,
 `read_delegation`, `message_delegation` and `stop_delegation`, with guidance.
