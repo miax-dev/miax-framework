@@ -115,7 +115,9 @@ class ModelSelector:
         selected = retained if retained is not None and not pinned else eligible[0]
         alternatives = () if pinned else tuple(candidate for candidate in eligible if candidate is not selected)
         reason = ('exact choice' if pinned else 'conversation choice retained' if retained is selected
-                  else 'highest quality estimate adjusted for uncertainty and observed reliability' if selected.estimate is not None
+                  else 'highest quality estimate adjusted for uncertainty and observed reliability'
+                  if selected.estimate is not None and selected.reliability is not None
+                  else 'highest evidence estimate adjusted for uncertainty' if selected.estimate is not None
                   else 'provisional choice without model evidence')
         return Selection(selected, requirement.role, requirement.area, reason, selected.estimate is None,
                          pinned, sticky is not None and selected.choice != sticky, alternatives)
