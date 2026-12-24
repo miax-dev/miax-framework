@@ -195,6 +195,42 @@ class AgentsTests(unittest.IsolatedAsyncioTestCase):
             await self.tasks.wait(invalid.task_id)
         self.assertEqual(default.seen, [])
 
+    async def test_helper_chooses_model_by_needs_asynchronously(self):
+        from miax.agents import ModelNeeds
+
+        tools = ToolEngine()
+        chosen = Scripted([['Done.']])
+        engine = NeuralEngine({'chosen': ModelConnection('chosen', 'Chosen', 'controlled', chosen)})
+        seen = []
+
+        async def resolve(needs):
+            seen.append(needs)
+            return NeuralModel(engine, ModelChoice('chosen', 'model'))
+
+        helper = Helper('helper', 'Helper', 'Helps.', 'Help.', tools=tools,
+                        model=NeuralModel(engine, ModelChoice('chosen', 'model')), resolve_needs=resolve)
+        agents = self.service(helper)
+        tools.add_provider(agent_tools(agents))
+        self.assertTrue(agents.available()[0].supports_model_requirements)
+        result = await tools.invoke('delegate', {'agent': 'helper', 'instruction': 'Do this.',
+                                                 'task_area': 'coding', 'minimum_strength': .6},
+                                    context=ToolInvocationContext())
+        self.assertFalse(result.is_error, result.content)
+        (record,) = agents.delegations()
+        self.assertEqual(agents.delegation(record.id).needs, ModelNeeds('coding', .6))
+        self.assertEqual(await self.tasks.wait(record.task_id), 'Done.')
+        self.assertEqual(seen, [ModelNeeds('coding', .6)])
+        with self.assertRaises(AgentError) as error:
+            agents.delegate('helper', 'Do this.', model='x', needs=ModelNeeds('coding'))
+        self.assertEqual(error.exception.code, 'invalid_model')
+        with self.assertRaises(AgentError):
+            ModelNeeds(minimum_strength=2)
+        agents.add(Helper('fixed', 'Fixed', 'Fixed.', 'Help.', tools=tools,
+                          model=NeuralModel(engine, ModelChoice('chosen', 'model'))))
+        with self.assertRaises(AgentError) as error:
+            agents.delegate('fixed', 'Do this.', needs=ModelNeeds('coding'))
+        self.assertEqual(error.exception.code, 'model_unsupported')
+
     async def test_command_agents_parse_their_output(self):
         claude = claude_code(executable=sys.executable)
         claude.command = lambda task, session, model: script_command([

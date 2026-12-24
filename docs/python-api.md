@@ -1058,7 +1058,8 @@ agents.send(record.id, 'Also update the changelog.')
 ```
 
 An `Agent` has `id`, `name`, `description`, `available()` and
-`run(instruction, session=, cwd=, model=)`, which yields `AgentOutput` (`session`,
+`run(instruction, session=, cwd=, model=)` (and `needs=` when it sets
+`supports_model_requirements`), which yields `AgentOutput` (`session`,
 `text`, `tool`, `result`, `error`). `available()` lists the agents usable on
 this device; `delegate` refuses others (`unavailable`). A delegation started
 from a running task becomes its child, so stopping that task stops it.
@@ -1085,12 +1086,18 @@ does not determine external billing or authenticate the decision. Each
 individual instruction, including queued follow-ups, has a fresh `approval_id`
 in task metadata, so a host can reject stale or replayed decisions.
 
-`Helper(id, name, description, instructions, tools=, model=, offer=, resolve_model=)` is an
-internal agent: it runs the tool loop with its own instructions and keeps a
+`Helper(id, name, description, instructions, tools=, model=, offer=, resolve_model=, resolve_needs=)`
+is an internal agent: it runs the tool loop with its own instructions and keeps a
 short private transcript per session. By default it is not offered the agents
 tools. An optional host-provided `resolve_model(name)` returns a model for an
-explicit delegation choice; without it, explicit choices are rejected. The host
-resolver and approval policy must enforce availability and spending rules.
+explicit delegation choice; without it, explicit choices are rejected. An
+optional `resolve_needs(ModelNeeds)` chooses a model for a delegation that
+names what it needs (`task_area`, `minimum_strength` from 0 to 1) instead of a
+model; `delegate(..., needs=)` and the `delegate` tool's `task_area` and
+`minimum_strength` fields reach it, and agents without it reject needs
+(`model_unsupported`). A delegation takes an exact model or needs, not both.
+Either resolver may be async. The host resolvers and approval policy must
+enforce availability and spending rules.
 
 `agent_tools(agents)` provides `list_agents`, `delegate`, `list_delegations`,
 `read_delegation`, `message_delegation` and `stop_delegation`, with guidance.

@@ -35,6 +35,29 @@ class AgentInfo:
     description: str
     available: bool
     supports_model_selection: bool = False
+    supports_model_requirements: bool = False
+
+
+@dataclass(frozen=True)
+class ModelNeeds:
+    """What a delegation's model must be good at, for agents that choose their own model.
+
+    ``task_area`` names the kind of work (for example ``coding``); ``minimum_strength``
+    is the lowest acceptable quality estimate, from 0 to 1.
+    """
+
+    task_area: str | None = None
+    minimum_strength: float | None = None
+
+    def __post_init__(self):
+        if self.task_area is not None and (
+                not isinstance(self.task_area, str) or not self.task_area.strip() or len(self.task_area) > 64
+                or any(ord(char) < 32 or ord(char) == 127 for char in self.task_area)):
+            raise AgentError('invalid_model', 'A task area must be a short name.')
+        if self.minimum_strength is not None and (
+                isinstance(self.minimum_strength, bool) or not isinstance(self.minimum_strength, (int, float))
+                or not 0 <= self.minimum_strength <= 1):
+            raise AgentError('invalid_model', 'Minimum strength must be between 0 and 1.')
 
 
 @dataclass(frozen=True)
@@ -55,6 +78,7 @@ class Delegation:
     started_at: datetime | None = None
     model: str | None = None
     approval_required: bool = False
+    needs: ModelNeeds | None = None
 
     @property
     def running(self) -> bool:
@@ -129,7 +153,8 @@ class Agents:
                 ready = False
             if ready or include_unavailable:
                 infos.append(AgentInfo(agent.id, agent.name, agent.description, ready,
-                                       bool(getattr(agent, 'supports_model_selection', False))))
+                                       bool(getattr(agent, 'supports_model_selection', False)),
+                                       bool(getattr(agent, 'supports_model_requirements', False))))
         return tuple(infos)
 
     # Delegations
@@ -141,23 +166,31 @@ class Agents:
 
     def delegate(self, agent_id: str, instruction: str, *, title: str | None = None, cwd: str | None = None,
                  parent_task: str | None = None, conversation: str | None = None,
-                 owner: str | None = None, model: str | None = None) -> Delegation:
+                 owner: str | None = None, model: str | None = None,
+                 needs: ModelNeeds | None = None) -> Delegation:
         agent = self.agent(agent_id)
         if not agent.available():
             raise AgentError('unavailable', f'{agent.name} is not available on this device.')
         if not isinstance(instruction, str) or not instruction.strip():
             raise AgentError('invalid_instruction', 'A delegation needs an instruction.')
+        if model is not None and needs is not None:
+            raise AgentError('invalid_model', 'Give either an exact model or model needs, not both.')
         if model is not None:
             if (not isinstance(model, str) or not model or model != model.strip() or len(model) > 256
                     or any(ord(char) < 32 or ord(char) == 127 for char in model)):
                 raise AgentError('invalid_model', 'A model must be a non-empty name of at most 256 characters.')
             if not getattr(agent, 'supports_model_selection', False):
                 raise AgentError('model_unsupported', f'{agent.name} does not support selecting a model.')
+        if needs is not None:
+            if not isinstance(needs, ModelNeeds):
+                raise AgentError('invalid_model', 'Model needs must be a ModelNeeds value.')
+            if not getattr(agent, 'supports_model_requirements', False):
+                raise AgentError('model_unsupported', f'{agent.name} does not choose models by need.')
         delegation_id = f'delegation-{uuid4().hex[:12]}'
         title = (title or instruction).strip()[:80]
         self._transcripts[delegation_id] = deque(maxlen=self._limit)
         record = Delegation(delegation_id, agent.id, title, '', 'queued', parent_task=parent_task,
-                            conversation=conversation, cwd=cwd, started_at=_now(), model=model,
+                            conversation=conversation, cwd=cwd, started_at=_now(), model=model, needs=needs,
                             approval_required=bool(self._requires_approval and self._requires_approval(agent, model)))
         self._delegations[delegation_id] = record
         try:
@@ -253,7 +286,9 @@ class Agents:
         self._append(delegation_id, 'instruction', instruction)
         final, failure, last = None, None, None
         with span('agent.run', logger=log, task_id=control.id, agent=agent.id) as step:
-            async for output in agent.run(instruction, session=record.session, cwd=record.cwd, model=record.model):
+            extra = {'needs': record.needs} if record.needs is not None else {}
+            async for output in agent.run(instruction, session=record.session, cwd=record.cwd, model=record.model,
+                                          **extra):
                 if output.kind == 'session':
                     self._delegations[delegation_id] = replace(self._delegations[delegation_id], session=output.text)
                 elif output.kind == 'text' and output.text:
@@ -312,7 +347,9 @@ class Agents:
 def describe(record: Delegation) -> dict[str, Any]:
     return {'id': record.id, 'agent': record.agent, 'title': record.title, 'status': record.status,
             'task_id': record.task_id, 'result': record.result, 'error': record.error,
-            'model': record.model, 'approval_required': record.approval_required}
+            'model': record.model, 'approval_required': record.approval_required,
+            'needs': ({'task_area': record.needs.task_area, 'minimum_strength': record.needs.minimum_strength}
+                      if record.needs is not None else None)}
 
 
 def describe_all(records: Sequence[Delegation]) -> list[dict[str, Any]]:
