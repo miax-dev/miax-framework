@@ -77,10 +77,18 @@ direction: down
   "+description": "str"
   "+available": "bool"
   "+supports_model_selection": "bool"
+  "+supports_model_requirements": "bool"
+}
+"miax.agents.delegation"."ModelNeeds": {
+  shape: class
+  link: "../../../src/miax/agents/delegation.py#L42"
+  "+task_area": "str | None"
+  "+minimum_strength": "float | None"
+  "+__post_init__()": " "
 }
 "miax.agents.delegation"."Delegation": {
   shape: class
-  link: "../../../src/miax/agents/delegation.py#L41"
+  link: "../../../src/miax/agents/delegation.py#L64"
   "+id": "str"
   "+agent": "str"
   "+title": "str"
@@ -95,11 +103,12 @@ direction: down
   "+started_at": "datetime | None"
   "+model": "str | None"
   "+approval_required": "bool"
+  "+needs": "ModelNeeds | None"
   "+running (property)": "bool"
 }
 "miax.agents.delegation"."TranscriptEntry": {
   shape: class
-  link: "../../../src/miax/agents/delegation.py#L65"
+  link: "../../../src/miax/agents/delegation.py#L89"
   "+role": "Literal['instruction', 'text', 'tool', 'resul..."
   "+text": "str"
   "+at": "datetime"
@@ -107,7 +116,7 @@ direction: down
 }
 "miax.agents.delegation"."Agents": {
   shape: class
-  link: "../../../src/miax/agents/delegation.py#L84"
+  link: "../../../src/miax/agents/delegation.py#L108"
   "+tasks": "TaskEngine"
   "-_agents": "dict[str, Agent]"
   "-_delegations": "dict[str, Delegation]"
@@ -123,7 +132,7 @@ direction: down
   "+agent(agent_id)": "Agent"
   "+available(include_unavailable)": "tuple[AgentInfo, ...]"
   "+subscribe(listener)": "Callable[[], None]"
-  "+delegate(agent_id, instruction, title, cwd, parent_task, conversation, owner, model)": "Delegation"
+  "+delegate(agent_id, instruction, title, cwd, parent_task, conversation, owner, model, needs)": "Delegation"
   "+send(delegation_id, message)": "Delegation"
   "+async stop(delegation_id)": "Delegation"
   "+delegation(delegation_id)": "Delegation"
@@ -147,7 +156,7 @@ direction: down
 }
 "miax.agents.helper"."Helper": {
   shape: class
-  link: "../../../src/miax/agents/helper.py#L21"
+  link: "../../../src/miax/agents/helper.py#L23"
   "+id": "str"
   "+name": "str"
   "+description": "str"
@@ -155,14 +164,16 @@ direction: down
   "+tools": "ToolEngine"
   "-_model": "Model | Callable[[], Model]"
   "+max_steps": "int"
-  "-_resolve_model": " "
+  "-_resolve_model": "Callable[[str], Model | Awaitable[Model]] | None"
+  "-_resolve_needs": "Callable[[ModelNeeds], Model | Awaitable[Mode..."
   "+offer": "ToolOffer | None"
   "-_sessions": "OrderedDict[str, list[Message]]"
-  "+__init__(id, name, description, instructions, tools, model, offer, max_steps, resolve_model)": " "
+  "+__init__(id, name, description, instructions, tools, model, offer, max_steps, resolve_model, resolve_needs)": " "
   "+supports_model_selection (property)": "bool"
+  "+supports_model_requirements (property)": "bool"
   "+available()": "bool"
   "+model (property)": "Model"
-  "+async run(instruction, session, cwd, model)": "AsyncIterator[AgentOutput]"
+  "+async run(instruction, session, cwd, model, needs)": "AsyncIterator[AgentOutput]"
 }
 "miax.agents.module": "miax.agents.module" {class: boundary; link: "../../../src/miax/agents/module.py"}
 "miax.agents.module"."AgentsModule": {
@@ -197,6 +208,8 @@ direction: down
 "miax.agents.delegation"."Agents" <-> "miax.agents.delegation"."Delegation": "_delegations" {class: has}
 "miax.agents.delegation"."Agents" <-> "miax.agents.delegation"."TranscriptEntry": "_transcripts" {class: has}
 "miax.agents.module"."AgentsModule" <-> "miax.agents.delegation"."Agents": "agents" {class: has}
+"miax.agents.delegation"."Delegation" <-> "miax.agents.delegation"."ModelNeeds": "needs" {class: has}
+"miax.agents.helper"."Helper" <-> "miax.agents.delegation"."ModelNeeds": "_resolve_needs" {class: has}
 external: "Defined elsewhere" {class: boundary}
 external."Exception": "Exception" {class: external}
 external."Module": "Module" {class: external}

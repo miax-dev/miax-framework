@@ -773,11 +773,13 @@ direction: down
   "+estimate": "ModelEstimate | None"
   "+free_router": "bool"
   "+reliability": "ModelEstimate | None"
+  "+prior": "float | None"
+  "+speed": "ModelEstimate | None"
   "+__post_init__()": " "
 }
 "miax.neural.selection"."ModelRequirement": {
   shape: class
-  link: "../../../src/miax/neural/selection.py#L44"
+  link: "../../../src/miax/neural/selection.py#L49"
   "+role": "str"
   "+area": "str"
   "+features": "frozenset[str]"
@@ -789,7 +791,7 @@ direction: down
 }
 "miax.neural.selection"."Selection": {
   shape: class
-  link: "../../../src/miax/neural/selection.py#L68"
+  link: "../../../src/miax/neural/selection.py#L73"
   "+candidate": "Candidate"
   "+role": "str"
   "+area": "str"
@@ -801,7 +803,7 @@ direction: down
 }
 "miax.neural.selection"."ModelSelector": {
   shape: class
-  link: "../../../src/miax/neural/selection.py#L79"
+  link: "../../../src/miax/neural/selection.py#L84"
   "+select(requirement, candidates, sticky)": "Selection"
 }
 "miax.neural.speech.contracts": "miax.neural.speech.contracts" {class: boundary; link: "../../../src/miax/neural/speech/contracts.py"}
