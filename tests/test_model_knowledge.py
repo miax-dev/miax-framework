@@ -12,11 +12,13 @@ class ModelKnowledgeTests(unittest.TestCase):
         now = datetime.now(UTC)
         with ModelKnowledge(':memory:') as store:
             store.record_outcome('reply', 'connection/model', 'coding', observed_at=now)
+            store.record_outcome('other', 'connection/other', 'coding', observed_at=now)
             self.assertTrue(store.record_outcome_evidence(
                 'reply', identifier='retry:next', source='implicit-retry', value=0, uncertainty=.9,
                 observed_at=now))
             evidence = store.evidence('connection/model', 'coding')
             self.assertEqual((evidence[0].id, evidence[0].source), ('retry:next', 'implicit-retry'))
+            self.assertEqual(store.evidence('connection/other', 'coding'), ())
             with self.assertRaises(sqlite3.IntegrityError):
                 store.record_outcome_evidence('reply', identifier='retry:next', source='implicit-retry',
                                               value=0, uncertainty=.9, observed_at=now)
