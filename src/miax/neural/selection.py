@@ -21,6 +21,7 @@ class Candidate:
     quota_remaining: int | None = None
     estimate: ModelEstimate | None = None
     free_router: bool = False
+    reliability: ModelEstimate | None = None
 
     def __post_init__(self):
         if self.cost not in {'free', 'included', 'paid', 'unknown'}:
@@ -29,10 +30,11 @@ class Candidate:
             raise ValueError('Availability, data policy and router flags must be booleans.')
         if self.quota_remaining is not None and (type(self.quota_remaining) is not int or self.quota_remaining < 0):
             raise ValueError('Remaining quota must be a nonnegative integer or unknown.')
-        if self.estimate is not None and any(
-                not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value)
-                or not 0 <= value <= 1 for value in (self.estimate.value, self.estimate.uncertainty)):
-            raise ValueError('Estimate value and uncertainty must be between 0 and 1.')
+        for estimate in (self.estimate, self.reliability):
+            if estimate is not None and any(
+                    not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value)
+                    or not 0 <= value <= 1 for value in (estimate.value, estimate.uncertainty)):
+                raise ValueError('Estimate value and uncertainty must be between 0 and 1.')
         if self.free_router and self.cost != 'free':
             raise ValueError('A free router requires explicit free pricing evidence.')
         object.__setattr__(self, 'features', frozenset(self.features))
@@ -98,15 +100,22 @@ class ModelSelector:
         if not eligible:
             raise ProviderError('selection_unavailable', 'No model meets the requested eligibility requirements.')
 
-        eligible.sort(key=lambda c: (c.estimate is not None,
-                                     c.estimate.value - c.estimate.uncertainty if c.estimate is not None else -1,
-                                     c.free_router, c.choice.connection, c.choice.model), reverse=True)
+        def rank(candidate: Candidate):
+            quality = (candidate.estimate.value - candidate.estimate.uncertainty
+                       if candidate.estimate is not None else -1)
+            reliability = candidate.reliability
+            adjustment = ((reliability.value - .5) * (1 - reliability.uncertainty) * .1
+                          if reliability is not None else 0)
+            return (candidate.estimate is not None, quality + adjustment,
+                    candidate.free_router, candidate.choice.connection, candidate.choice.model)
+
+        eligible.sort(key=rank, reverse=True)
         pinned = requirement.exact is not None
         retained = next((candidate for candidate in eligible if candidate.choice == sticky), None)
         selected = retained if retained is not None and not pinned else eligible[0]
         alternatives = () if pinned else tuple(candidate for candidate in eligible if candidate is not selected)
         reason = ('exact choice' if pinned else 'conversation choice retained' if retained is selected
-                  else 'highest evidence estimate adjusted for uncertainty' if selected.estimate is not None
+                  else 'highest quality estimate adjusted for uncertainty and observed reliability' if selected.estimate is not None
                   else 'provisional choice without model evidence')
         return Selection(selected, requirement.role, requirement.area, reason, selected.estimate is None,
                          pinned, sticky is not None and selected.choice != sticky, alternatives)

@@ -52,3 +52,14 @@ class ModelSelectionTests(unittest.TestCase):
             ModelRequirement('reply', 'chat', paid_approved='yes')
         with self.assertRaises(ValueError):
             Candidate(ModelChoice('one', 'router'), 'unknown', frozenset(), free_router=True)
+
+    def test_reliability_breaks_close_quality_ties_without_overriding_clear_quality(self):
+        strong = Candidate(self.strong.choice, 'free', self.strong.features, available=True, data_allowed=True,
+                           estimate=ModelEstimate(.9, .2, ()), reliability=ModelEstimate(0, .1, ()))
+        close = Candidate(self.fast.choice, 'free', self.fast.features, available=True, data_allowed=True,
+                          estimate=ModelEstimate(.88, .2, ()), reliability=ModelEstimate(1, .1, ()))
+        result = self.selector.select(ModelRequirement('reply', 'coding'), (strong, close))
+        self.assertEqual(result.candidate, close)
+        weak = Candidate(self.fast.choice, 'free', self.fast.features, available=True, data_allowed=True,
+                         estimate=ModelEstimate(.4, .2, ()), reliability=ModelEstimate(1, .1, ()))
+        self.assertEqual(self.selector.select(ModelRequirement('reply', 'coding'), (strong, weak)).candidate, strong)

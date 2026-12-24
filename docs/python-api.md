@@ -759,7 +759,9 @@ atomically. Notes are private data: the host protects the database file.
 
 `miax.neural.selection.ModelSelector` is a separate, opt-in selection mechanism.
 The host supplies candidates with explicitly known cost class, capabilities,
-availability, data-policy permission, quota and optional `ModelEstimate`.
+availability, data-policy permission, quota and optional quality and reliability
+`ModelEstimate`s. Reliability is a bounded, secondary adjustment to quality,
+not evidence that an answer is correct.
 Unknown cost requires explicit paid approval, as does a paid offering. Exact
 choices still pass eligibility checks and produce no alternative model. Known
 exhausted or reserved quota, unconfirmed features, forbidden data policies and
