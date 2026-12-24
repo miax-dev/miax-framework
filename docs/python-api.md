@@ -752,7 +752,10 @@ conflicting observations. `estimate()` uses a caller-supplied time, half-life
 and optional per-source weights, excludes future observations, and returns
 `None` if no observation has usable weight. Its uncertainty reflects age and
 disagreement; it is a heuristic, not a calibrated probability. The host owns
-identity mapping, evidence collection, privacy and selection policy.
+identity mapping, evidence collection, privacy and selection policy. The host can
+also record an outcome ID and attach one explicit boolean rating with an optional
+note; the rating and corresponding `user-feedback` evidence are written
+atomically. Notes are private data: the host protects the database file.
 
 `miax.neural.selection.ModelSelector` is a separate, opt-in selection mechanism.
 The host supplies candidates with explicitly known cost class, capabilities,

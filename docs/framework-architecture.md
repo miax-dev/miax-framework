@@ -226,8 +226,9 @@ infrastructure merely to reorganize consumer code.
 - **Model evidence** (`miax.neural.knowledge`) is an optional caller-owned
   SQLite store for attributed, dated observations and estimates by model and
   task area. Callers supply source weights and the ageing half-life; conflicting
-  evidence remains visible. It does not discover models, run inference, choose
-  models, or assert model identity.
+  evidence remains visible. Explicit outcome feedback and its evidence commit
+  atomically. It does not discover models, run inference, choose models, or
+  assert model identity.
 - **Model selector** (`miax.neural.selection`) is an opt-in caller-owned
   mechanism using supplied eligibility facts and evidence estimates. It
   neither runs inference nor collects spending approval; the caller owns

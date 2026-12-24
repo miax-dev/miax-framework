@@ -52,3 +52,15 @@ class ModelKnowledgeTests(unittest.TestCase):
                 db.execute('CREATE TABLE unrelated (id INTEGER)')
             with self.assertRaises(ValueError):
                 ModelKnowledge(path)
+
+    def test_feedback_is_atomic_and_requires_a_known_outcome(self):
+        now = datetime(2026, 12, 24, tzinfo=UTC)
+        with ModelKnowledge(':memory:') as store:
+            store.record_outcome('reply', 'connection/model', 'coding', observed_at=now)
+            with self.assertRaises(KeyError):
+                store.record_feedback('missing', positive=True, observed_at=now)
+            store.record_feedback('reply', positive=False, observed_at=now, note='Not helpful')
+            self.assertEqual(store.evidence('connection/model', 'coding')[0].value, 0)
+            with self.assertRaises(ValueError):
+                store.record_feedback('reply', positive=True, observed_at=now)
+            self.assertEqual(len(store.evidence('connection/model', 'coding')), 1)
