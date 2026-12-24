@@ -31,7 +31,10 @@ const STOP_POLL: Duration = Duration::from_millis(100);
 const READINESS_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_OUTPUT_LINE: u64 = 16 * 1024;
 
-pub const SUPERVISOR_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const SUPERVISOR_VERSION: &str = match option_env!("ROSCOE_SUPERVISOR_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 /// Local package builds keep the product version and add an immutable build identity.
 pub fn installed_supervisor_version() -> &'static str {
