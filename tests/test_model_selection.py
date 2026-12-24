@@ -60,6 +60,16 @@ class ModelSelectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Candidate(ModelChoice('one', 'router'), 'unknown', frozenset(), free_router=True)
 
+    def test_speed_only_breaks_near_ties(self):
+        slow = Candidate(self.strong.choice, 'free', frozenset(), available=True, data_allowed=True,
+                         estimate=ModelEstimate(.8, .1, ()), speed=ModelEstimate(0, .1, ()))
+        quick = Candidate(self.fast.choice, 'free', frozenset(), available=True, data_allowed=True,
+                          estimate=ModelEstimate(.79, .1, ()), speed=ModelEstimate(1, .1, ()))
+        self.assertEqual(self.selector.select(ModelRequirement('reply', 'chat'), (slow, quick)).candidate, quick)
+        weaker = Candidate(self.fast.choice, 'free', frozenset(), available=True, data_allowed=True,
+                           estimate=ModelEstimate(.7, .1, ()), speed=ModelEstimate(1, .1, ()))
+        self.assertEqual(self.selector.select(ModelRequirement('reply', 'chat'), (slow, weaker)).candidate, slow)
+
     def test_reliability_breaks_close_quality_ties_without_overriding_clear_quality(self):
         strong = Candidate(self.strong.choice, 'free', self.strong.features, available=True, data_allowed=True,
                            estimate=ModelEstimate(.9, .2, ()), reliability=ModelEstimate(0, .1, ()))

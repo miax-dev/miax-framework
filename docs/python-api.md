@@ -764,7 +764,8 @@ weight.
 The host supplies candidates with explicitly known cost class, capabilities,
 availability, data-policy permission, quota and optional quality and reliability
 `ModelEstimate`s. Reliability is a bounded, secondary adjustment to quality,
-not evidence that an answer is correct.
+not evidence that an answer is correct; an optional `speed` estimate (1 fast,
+0 slow) is a smaller one.
 Unknown cost requires explicit paid approval, as does a paid offering. Exact
 choices still pass eligibility checks and produce no alternative model. Known
 exhausted or reserved quota, unconfirmed features, forbidden data policies and

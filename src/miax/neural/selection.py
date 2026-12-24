@@ -23,6 +23,7 @@ class Candidate:
     free_router: bool = False
     reliability: ModelEstimate | None = None
     prior: float | None = None
+    speed: ModelEstimate | None = None
 
     def __post_init__(self):
         if self.cost not in {'free', 'included', 'paid', 'unknown'}:
@@ -34,7 +35,7 @@ class Candidate:
             raise ValueError('A prior must be between 0 and 1.')
         if self.quota_remaining is not None and (type(self.quota_remaining) is not int or self.quota_remaining < 0):
             raise ValueError('Remaining quota must be a nonnegative integer or unknown.')
-        for estimate in (self.estimate, self.reliability):
+        for estimate in (self.estimate, self.reliability, self.speed):
             if estimate is not None and any(
                     not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value)
                     or not 0 <= value <= 1 for value in (estimate.value, estimate.uncertainty)):
@@ -110,6 +111,8 @@ class ModelSelector:
             reliability = candidate.reliability
             adjustment = ((reliability.value - .5) * (1 - reliability.uncertainty) * .1
                           if reliability is not None else 0)
+            speed = candidate.speed
+            adjustment += (speed.value - .5) * (1 - speed.uncertainty) * .05 if speed is not None else 0
             prior = candidate.prior if candidate.estimate is None and candidate.prior is not None else -1
             return (candidate.estimate is not None, quality + adjustment, prior,
                     candidate.free_router, candidate.choice.connection, candidate.choice.model)
