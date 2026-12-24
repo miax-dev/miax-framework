@@ -38,11 +38,11 @@ class Agent(Protocol):
 
     def available(self) -> bool: ...
 
-    def run(self, instruction: str, *, session: str | None = None, cwd: str | None = None
+    def run(self, instruction: str, *, session: str | None = None, cwd: str | None = None, model: str | None = None
             ) -> AsyncIterator[AgentOutput]: ...
 
 
-type CommandBuilder = Callable[[str, str | None], Sequence[str]]
+type CommandBuilder = Callable[[str, str | None, str | None], Sequence[str]]
 type LineParser = Callable[[Mapping[str, Any]], Iterable[AgentOutput]]
 
 
@@ -51,21 +51,25 @@ class CommandAgent:
 
     def __init__(self, id: str, name: str, command: CommandBuilder, parse: LineParser, *, description: str = '',
                  executable: str | None = None, cwd: str | None = None, env: Mapping[str, str] | None = None,
-                 allow_cwd: bool = False):
+                 allow_cwd: bool = False, supports_model_selection: bool = False):
         self.id, self.name, self.description = id, name, description
         self.command, self.parse, self.cwd, self.env, self.allow_cwd = command, parse, cwd, dict(env or {}), allow_cwd
         self.executable = executable
+        self.supports_model_selection = supports_model_selection
 
     def available(self) -> bool:
         """Whether the command can be found. An adapter without a known executable is assumed available."""
         return self.executable is None or shutil.which(self.executable) is not None
 
-    async def run(self, task: str, *, session: str | None = None, cwd: str | None = None
+    async def run(self, task: str, *, session: str | None = None, cwd: str | None = None, model: str | None = None
                   ) -> AsyncIterator[AgentOutput]:
         if cwd and not self.allow_cwd:
             yield AgentOutput('error', f'{self.name} does not accept a working directory.')
             return
-        argv = list(self.command(task, session))
+        if model is not None and not self.supports_model_selection:
+            yield AgentOutput('error', f'{self.name} does not support selecting a model.')
+            return
+        argv = list(self.command(task, session, model))
         try:
             process = await asyncio.create_subprocess_exec(
                 *argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
@@ -186,25 +190,27 @@ def parse_copilot(item: Mapping[str, Any]) -> Iterable[AgentOutput]:
 
 
 def claude_code(*, executable: str = 'claude', arguments: Sequence[str] = (), **options) -> CommandAgent:
-    def command(task, session):
+    def command(task, session, model):
         return [executable, '-p', task, '--output-format', 'stream-json', '--verbose',
-                *(('--resume', session) if session else ()), *arguments]
+                *(('--resume', session) if session else ()), *((f'--model={model}',) if model else ()), *arguments]
     return CommandAgent('claude-code', 'Claude Code', command, parse_claude_code,
-                        description='Anthropic Claude Code coding agent.', executable=executable, **options)
+                        description='Anthropic Claude Code coding agent.', executable=executable,
+                        supports_model_selection=True, **options)
 
 
 def codex(*, executable: str = 'codex', arguments: Sequence[str] = (), **options) -> CommandAgent:
-    def command(task, session):
+    def command(task, session, model):
+        chosen = (f'--model={model}',) if model else ()
         if session:
-            return [executable, 'exec', 'resume', session, '--json', *arguments, task]
-        return [executable, 'exec', '--json', *arguments, task]
+            return [executable, 'exec', 'resume', session, '--json', *chosen, *arguments, task]
+        return [executable, 'exec', '--json', *chosen, *arguments, task]
     return CommandAgent('codex', 'Codex', command, parse_codex, description='OpenAI Codex coding agent.',
-                        executable=executable, **options)
+                        executable=executable, supports_model_selection=True, **options)
 
 
 def openhands(*, executable: str = 'openhands', arguments: Sequence[str] = (), **options) -> CommandAgent:
     """The legacy OpenHands CLI; headless mode approves every action, so sandbox it."""
-    def command(task, session):
+    def command(task, session, model):
         return [executable, '--headless', '--json', *arguments, '-t', task]
     return CommandAgent('openhands', 'OpenHands', command, parse_openhands,
                         description='OpenHands software agent (headless CLI).', executable=executable, **options)
@@ -213,8 +219,9 @@ def openhands(*, executable: str = 'openhands', arguments: Sequence[str] = (), *
 def copilot_cli(*, executable: str = 'copilot', arguments: Sequence[str] = ('--allow-all-tools',),
                 **options) -> CommandAgent:
     """GitHub Copilot CLI in prompt mode. A non-interactive run cannot ask, so tool permission is granted up front."""
-    def command(task, session):
+    def command(task, session, model):
         return [executable, '-p', task, '--output-format', 'json', *(('--resume', session) if session else ()),
-                *arguments]
+                *((f'--model={model}',) if model else ()), *arguments]
     return CommandAgent('copilot', 'GitHub Copilot CLI', command, parse_copilot,
-                        description='GitHub Copilot CLI coding agent.', executable=executable, **options)
+                        description='GitHub Copilot CLI coding agent.', executable=executable,
+                        supports_model_selection=True, **options)

@@ -1,6 +1,6 @@
 """Text chat through an explicitly configured OpenAI-compatible HTTP endpoint."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 import json
@@ -51,6 +51,8 @@ class OpenAICompatibleProvider:
     api_key: str = field(default="", repr=False)
     model_capabilities: Mapping[str, Capabilities] = field(default_factory=dict)
     stream_usage: bool = False
+    # Receives each chat response's headers and status, for example to track rate-limit reports.
+    response_observer: Callable[[Mapping[str, str], int], None] | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         object.__setattr__(self, 'models', tuple(self.models))
@@ -59,6 +61,14 @@ class OpenAICompatibleProvider:
     @property
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+
+    def _observe(self, response: httpx.Response) -> None:
+        if self.response_observer is None:
+            return
+        try:
+            self.response_observer(dict(response.headers), response.status_code)
+        except Exception:  # noqa: BLE001 - observation never changes the response
+            pass
 
     async def _request(self, path: str, payload: dict | None = None) -> dict:
         headers = self._headers
@@ -72,6 +82,8 @@ class OpenAICompatibleProvider:
             raise ProviderError("provider_timeout", "The provider did not respond before the deadline.") from error
         except httpx.RequestError as error:
             raise ProviderError("provider_unavailable", "The provider is unreachable.") from error
+        if payload is not None and path == '/chat/completions':
+            self._observe(response)
         if response.status_code in {401, 403}:
             raise ProviderError("provider_auth", "Provider authentication failed.")
         if response.status_code == 429:
@@ -251,6 +263,7 @@ class OpenAICompatibleProvider:
         try:
             async with self.client.stream("POST", self.base_url.rstrip("/") + "/chat/completions", headers=self._headers,
                                           json=payload, timeout=120) as response:
+                self._observe(response)
                 check_status(response)
                 finished = False
                 # Tool-call fragments accumulate by index until the turn finishes.

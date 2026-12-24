@@ -213,7 +213,8 @@ class TaskEngine:
         if root is not None:
             return (node(self.info(root)),)
         return tuple(node(task.info) for task in self._tasks.values()
-                     if (task.info.parent_id is None or task.info.parent_id not in self._tasks)
+                     if (task.info.parent_id is None or task.info.parent_id not in self._tasks
+                         or (not include_finished and self._tasks[task.info.parent_id].info.finished))
                      and (include_finished or not task.info.finished))
 
     # Lifecycle

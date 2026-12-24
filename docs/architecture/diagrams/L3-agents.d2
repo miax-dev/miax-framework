@@ -13,17 +13,17 @@ agents: "miax.agents" {
   class: boundary
   service: "Agents" {
     class: component
-    tooltip: "Lists available agents; delegates an instruction as an agent task, steers or continues it, stops it, and keeps a bounded transcript. Listeners hear each finished run with its result or error."
+    tooltip: "Lists available agents; delegates an instruction and optional explicit model as an agent task, optionally waits for a host approval, steers or continues it, stops it, and keeps a bounded transcript. Listeners hear each finished run with its result or error."
     link: ../../../src/miax/agents/delegation.py
   }
   adapters: "CommandAgent adapters" {
     class: component
-    tooltip: "Runs a JSON-lines agent command per instruction and parses its output into session, text, tool, result and error. Available only when its executable is found."
+    tooltip: "Runs a JSON-lines agent command per instruction and parses its output into session, text, tool, result and error. Supported adapters pass explicit model choices; unsupported choices are rejected."
     link: ../../../src/miax/agents/adapters.py
   }
   helper: "Helper" {
     class: component
-    tooltip: "An internal agent: its own instructions, the tool loop and a short private transcript per session. Not offered the agents tools by default."
+    tooltip: "An internal agent: its own instructions, the tool loop and a short private transcript per session. A host resolver can support explicit model selection. Not offered the agents tools by default."
     link: ../../../src/miax/agents/helper.py
   }
   tools: "Agent tools" {
@@ -33,7 +33,7 @@ agents: "miax.agents" {
   }
   module: "AgentsModule (miax.agents)" {class: component; link: ../../../src/miax/agents/module.py}
   service -> adapters: "run(instruction, session, cwd)" {class: calls}
-  service -> helper: "run(instruction, session)" {class: calls}
+  service -> helper: "run(instruction, session, model)" {class: calls}
   tools -> service: "delegate, send, stop, read" {class: calls}
   module -> service: "builds at start" {class: owns}
 }

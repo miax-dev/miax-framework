@@ -620,7 +620,7 @@ Provider adapters (all HTTP clients remain caller-owned):
 | Adapter | Discovery and capability evidence | Generation and receipts |
 | --- | --- | --- |
 | `providers.ollama.OllamaProvider` | Installed local models and `/api/show` capabilities/quantization. Cloud aliases are rejected; nothing is pulled. | Complete/NDJSON text and tools; reported token counts. Monetary cost and actual quantization stay unknown unless attested. |
-| `providers.openai_compatible.OpenAICompatibleProvider` | Explicitly enabled models from `/models`. Supply per-model `model_capabilities` for endpoint-specific settings/tools; absent information stays unknown. | Complete/SSE text and tools; reported model and usage. Enable `stream_usage=True` only for endpoints supporting that option. |
+| `providers.openai_compatible.OpenAICompatibleProvider` | Explicitly enabled models from `/models`. Supply per-model `model_capabilities` for endpoint-specific settings/tools; absent information stays unknown. | Complete/SSE text and tools; reported model and usage. Enable `stream_usage=True` only for endpoints supporting that option. An optional `response_observer(headers, status)` sees each chat response's headers, for example rate-limit reports; it cannot change the response. |
 | `providers.openrouter.OpenRouterProvider` | Enabled `/models` offerings, supported parameters and upstream identity aliases. A Hugging Face ID can identify a model, not an identical quantization. | Compatible transport plus actual upstream provider, usage and reported cost in `openrouter_credits`. Missing accounting remains unknown, including on free variants. |
 | `providers.gemini.GeminiProvider` | Paginated native model discovery and native model metadata, restricted to configured IDs. Tool support is unknown unless supplied in `model_capabilities`; discovery does not claim unsupported per-model facts. | Native `generateContent` / SSE `streamGenerateContent`, system instructions, function calls/results and opaque function-call signatures; model version and token usage including reasoning/cache counts. Cost stays unknown. |
 
@@ -744,6 +744,49 @@ API. Inference-assisted proposals add an explicit review step; research and
 automatic model-selection policy remain separate.
 
 ### Inference-assisted model matching
+
+`miax.neural.knowledge.ModelKnowledge` is a separate, optional SQLite store for
+dated `ModelEvidence` (model ID, task area, source, normalized value and
+uncertainty). `record()` appends evidence; `evidence()` retains attribution and
+conflicting observations. `estimate()` uses a caller-supplied time, half-life
+and optional per-source weights, excludes future observations, and returns
+`None` if no observation has usable weight. Its uncertainty reflects age and
+disagreement; it is a heuristic, not a calibrated probability. The host owns
+identity mapping, evidence collection, privacy and selection policy. The host can
+also record an outcome ID and attach one explicit boolean rating with an optional
+note; the rating and corresponding `user-feedback` evidence are written
+atomically. Notes are private data: the host protects the database file.
+`record_outcome_evidence` attaches another attributed observation to a known
+outcome without changing its explicit feedback; the host defines its meaning and
+weight.
+
+`miax.neural.selection.ModelSelector` is a separate, opt-in selection mechanism.
+The host supplies candidates with explicitly known cost class, capabilities,
+availability, data-policy permission, quota and optional quality and reliability
+`ModelEstimate`s. Reliability is a bounded, secondary adjustment to quality,
+not evidence that an answer is correct; an optional `speed` estimate (1 fast,
+0 slow) is a smaller one.
+Unknown cost requires explicit paid approval, as does a paid offering. Exact
+choices still pass eligibility checks and produce no alternative model. Known
+exhausted or reserved quota, unconfirmed features, forbidden data policies and
+missing required strength are ineligible. Evidence-backed candidates rank by
+estimate minus uncertainty; a sticky eligible choice takes precedence. Without
+evidence, a host-supplied `prior` (0 to 1, from quick facts such as context
+size or tool support) ranks candidates; without one, a supplied free router is
+preferred. Either result is provisional.
+The result includes eligible alternatives but never runs or retries inference.
+The host must source current facts, scope approval and enforce spending at
+submission time; selection is not a billing guarantee.
+
+`miax.neural.quota.QuotaTracker` keeps each connection's remaining request
+allowance from provider reports: `report(connection, remaining, reset_in=)`,
+`observe_headers(connection, headers)` for `x-ratelimit-remaining-requests`
+(and its `-day`/`-minute` forms with their reset headers), `used(connection)`
+for each request made since the report, and `limited(connection,
+retry_after=)` for a refusal, which cools the connection down and treats a
+known allowance as exhausted. A connection without a report has unknown
+quota, never an assumed one. Pass `remaining()` to a `Candidate` and a role's
+reserve as `ModelRequirement.quota_reserve`.
 
 `ModelMatcher` compares two explicit catalog model IDs using a caller-selected
 inference connection/model and caller-supplied, dated source excerpts:
@@ -1018,7 +1061,8 @@ agents.send(record.id, 'Also update the changelog.')
 ```
 
 An `Agent` has `id`, `name`, `description`, `available()` and
-`run(instruction, session=, cwd=)`, which yields `AgentOutput` (`session`,
+`run(instruction, session=, cwd=, model=)` (and `needs=` when it sets
+`supports_model_requirements`), which yields `AgentOutput` (`session`,
 `text`, `tool`, `result`, `error`). `available()` lists the agents usable on
 this device; `delegate` refuses others (`unavailable`). A delegation started
 from a running task becomes its child, so stopping that task stops it.
@@ -1034,11 +1078,29 @@ Claude Code (`claude -p --output-format stream-json`), Codex (`codex exec
 `--allow-all-tools` because a prompt-mode run cannot ask) and the legacy
 OpenHands CLI (`openhands --headless --json`, which auto-approves actions). A
 working directory is used only when the adapter sets `allow_cwd`.
+Claude Code, Codex and Copilot CLI accept an explicit model via `delegate(...,
+model=...)`. Unsupported agents reject it; it is never silently ignored. The
+model remains attached to continuation runs. `Agents(..., requires_approval=)`
+or `AgentsModule(..., requires_approval=)` can supply a host policy receiving
+the agent and model. When true, each run pauses as `agent_spending_approval`
+before the agent starts. The host must authenticate and bind its decision to
+that exact task and choice before calling `TaskEngine.resume`; the framework
+does not determine external billing or authenticate the decision. Each
+individual instruction, including queued follow-ups, has a fresh `approval_id`
+in task metadata, so a host can reject stale or replayed decisions.
 
-`Helper(id, name, description, instructions, tools=, model=, offer=)` is an
-internal agent: it runs the tool loop with its own instructions and keeps a
+`Helper(id, name, description, instructions, tools=, model=, offer=, resolve_model=, resolve_needs=)`
+is an internal agent: it runs the tool loop with its own instructions and keeps a
 short private transcript per session. By default it is not offered the agents
-tools.
+tools. An optional host-provided `resolve_model(name)` returns a model for an
+explicit delegation choice; without it, explicit choices are rejected. An
+optional `resolve_needs(ModelNeeds)` chooses a model for a delegation that
+names what it needs (`task_area`, `minimum_strength` from 0 to 1) instead of a
+model; `delegate(..., needs=)` and the `delegate` tool's `task_area` and
+`minimum_strength` fields reach it, and agents without it reject needs
+(`model_unsupported`). A delegation takes an exact model or needs, not both.
+Either resolver may be async. The host resolvers and approval policy must
+enforce availability and spending rules.
 
 `agent_tools(agents)` provides `list_agents`, `delegate`, `list_delegations`,
 `read_delegation`, `message_delegation` and `stop_delegation`, with guidance.

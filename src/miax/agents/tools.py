@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from miax.tools import ScopedTools, ToolHints
 
-from .delegation import AgentError, describe, describe_all
+from .delegation import AgentError, ModelNeeds, describe, describe_all
 
 if TYPE_CHECKING:
     from .delegation import Agents
@@ -28,7 +28,9 @@ def agent_tools(agents: 'Agents') -> ScopedTools:
     @tools.tool('list_agents', 'List the agents available for delegation on this device.',
                 hints=ToolHints(read_only=True))
     def list_agents(scope):
-        return {'agents': [{'id': info.id, 'name': info.name, 'description': info.description}
+        return {'agents': [{'id': info.id, 'name': info.name, 'description': info.description,
+                            'supports_model_selection': info.supports_model_selection,
+                            'supports_model_requirements': info.supports_model_requirements}
                            for info in agents.available()]}
 
     @tools.tool('delegate', 'Give an agent a task to work on by itself. Its result is reported back later.', {
@@ -36,11 +38,19 @@ def agent_tools(agents: 'Agents') -> ScopedTools:
             'agent': _string('Agent id from list_agents.'),
             'instruction': _string('Complete, self-contained instruction.'),
             'title': _string('Short title for the work.'),
-            'cwd': _string('Project folder to work in, for agents that accept one.')},
+            'cwd': _string('Project folder to work in, for agents that accept one.'),
+            'model': _string('Optional exact model name for an agent that supports selecting one.'),
+            'task_area': _string('Optional kind of work, such as coding, for an agent that chooses its model by '
+                                 'need. Do not combine with model.'),
+            'minimum_strength': {'type': 'number', 'minimum': 0, 'maximum': 1,
+                                 'description': 'Optional lowest acceptable model quality from 0 to 1, for an agent '
+                                                'that chooses its model by need.'}},
         'required': ['agent', 'instruction']}, hints=ToolHints(open_world=True))
-    def delegate(scope, agent, instruction, title=None, cwd=None):
+    def delegate(scope, agent, instruction, title=None, cwd=None, model=None, task_area=None, minimum_strength=None):
+        needs = (ModelNeeds(task_area, minimum_strength)
+                 if task_area is not None or minimum_strength is not None else None)
         record = agents.delegate(agent, instruction, title=title, cwd=cwd, parent_task=scope.get('task_id'),
-                                 conversation=scope.get('conversation_id'))
+                                 conversation=scope.get('conversation_id'), model=model, needs=needs)
         return describe(record)
 
     @tools.tool('list_delegations', 'List work delegated from this conversation, or everywhere with all=true.', {

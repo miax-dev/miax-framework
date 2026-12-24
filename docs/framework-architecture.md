@@ -223,6 +223,16 @@ infrastructure merely to reorganize consumer code.
   follow-up work. Caller-owned recovery is a separate inference mechanism.
   Provider disclosures do not prove weight identity
   or that unacknowledged settings were applied.
+- **Model evidence** (`miax.neural.knowledge`) is an optional caller-owned
+  SQLite store for attributed, dated observations and estimates by model and
+  task area. Callers supply source weights and the ageing half-life; conflicting
+  evidence remains visible. Explicit outcome feedback and its evidence commit
+  atomically. It does not discover models, run inference, choose models, or
+  assert model identity.
+- **Model selector** (`miax.neural.selection`) is an opt-in caller-owned
+  mechanism using supplied eligibility facts and evidence estimates. It
+  neither runs inference nor collects spending approval; the caller owns
+  policy, submission and any failover.
 - **Embedding and reranking operations** (`miax.neural.vectors`) reuse the
   generic request lifecycle and exact catalog selection. Typed immutable vector
   and relevance-score events preserve input indexes and provider evidence.
