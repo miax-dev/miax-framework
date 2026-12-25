@@ -15,6 +15,11 @@ miax-supervisor --version
 SIGTERM or SIGINT stops the control server, stops the runtime and then the
 services gracefully, and records a clean shutdown.
 
+`--version` and `supervisor.version` report the binary's product version.
+Standalone MIAX builds default to the supervisor crate version; a consuming
+product sets `ROSCOE_SUPERVISOR_VERSION` for Cargo builds so the reported
+version matches its package directory and release metadata.
+
 ## Library composition
 
 The binary is a minimal CLI over `miax_supervisor::service::run(config_path)`.
